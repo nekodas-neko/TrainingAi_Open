@@ -2,7 +2,8 @@
 // over a database that has since gained things the backup doesn't hold.
 //
 // Runs only where there is a local server (DATABASE_URL on this machine), gpg, and Postgres client
-// tools at least as new as it. It makes and drops its own databases and roles, all named dbr_*.
+// tools of its major version. With a DATABASE_URL in CI, a missing one fails instead of skipping.
+// It makes and drops its own databases and roles, all named dbr_*.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -150,6 +151,12 @@ function restore(extra: Record<string, string> = {}) {
   return spawnSync('bash', [path.join(SCRIPTS, 'db-restore.sh')], { encoding: 'utf8', env: restoreEnv(extra) })
 }
 
+/** Run one of the repo's scripts; a failure carries what it printed, not a byte count. */
+function script(name: string, env: NodeJS.ProcessEnv): void {
+  const result = spawnSync('bash', [path.join(SCRIPTS, name)], { encoding: 'utf8', env })
+  if (result.status !== 0) throw new Error(`${name} exited ${result.status}\n${result.stdout}${result.stderr}`)
+}
+
 /** A PG_BIN whose `swapped` tool is the given bash, with the real one as `$REAL`; the others are untouched. */
 function binWith(swapped: string, body: string): string {
   const dir = mkdtempSync(path.join(root, 'bin-'))
@@ -170,6 +177,12 @@ async function until(check: () => boolean, what: string): Promise<void> {
   throw new Error(`timed out waiting for ${what}`)
 }
 
+// A skip in CI would leave the restore untested with nobody noticing. Without a DATABASE_URL (the
+// docs-only job) there is no server to test against, and it stays a skip.
+it.runIf(reason !== null && SERVER !== '' && !!process.env.CI)('can run the restore in CI', () => {
+  expect(reason).toBeNull()
+})
+
 describe.skipIf(reason !== null)('scripts/db-restore.sh over a newer database (#5233)', () => {
   beforeAll(() => {
     root = mkdtempSync(path.join(tmpdir(), 'db-restore-'))
@@ -179,19 +192,16 @@ describe.skipIf(reason !== null)('scripts/db-restore.sh over a newer database (#
     sql(url(db.live), OLD_SCHEMA)
     recreate(db.scratch)
     const out = path.join(root, 'backups')
-    execFileSync('bash', [path.join(SCRIPTS, 'db-backup-verified.sh')], {
-      env: {
-        ...process.env,
-        DATABASE_URL: url(db.live),
-        SCRATCH_URL: url(db.scratch),
-        PASSPHRASE,
-        OUT_DIR: out,
-        LABEL: 'test',
-        PG_BIN,
-        GITHUB_OUTPUT: '',
-        GITHUB_STEP_SUMMARY: '',
-      },
-      stdio: 'pipe',
+    script('db-backup-verified.sh', {
+      ...process.env,
+      DATABASE_URL: url(db.live),
+      SCRATCH_URL: url(db.scratch),
+      PASSPHRASE,
+      OUT_DIR: out,
+      LABEL: 'test',
+      PG_BIN,
+      GITHUB_OUTPUT: '',
+      GITHUB_STEP_SUMMARY: '',
     })
     backup = path.join(out, readdirSync(out)[0])
 

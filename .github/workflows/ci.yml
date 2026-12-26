@@ -145,7 +145,9 @@ jobs:
     # skipIf-skip (~20 files), leaving the rollup/repo DB behaviour with no CI coverage.
     services:
       postgres:
-        image: postgres:16
+        # 18 because production and the backup workflows are on 18 (`PG_MAJOR` in db-backup.yml and
+        # db-restore.yml), and the restore test needs the server to match the runner's client tools.
+        image: postgres:18
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: trainingai_ci
@@ -174,9 +176,6 @@ jobs:
       TZ: ${{ matrix.shard == 1 && 'Australia/Brisbane' || 'UTC' }}
     steps:
       - uses: actions/checkout@v5
-      # #5233: the restore test runs the real client tools, which must be the server's major
-      # version. The runner's own are newer, and their dumps do not load into Postgres 16.
-      - run: scripts/install-pg-client.sh 16
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
         with:
           version: 10.33.0
