@@ -127,9 +127,6 @@ export async function writeOuraCloudData(
 async function writeHeld(
   writer: OuraCloudWriter, userId: string, writes: OuraCloudWrites, rescore?: NightRescoreTarget, stillRhr?: StillRhrRefresh,
 ): Promise<OuraCloudWriteCounts> {
-  // #3374: first, so no night is scored while only some of the person's past nights have our figure,
-  // and outside the night watch below, so filling them re-scores nothing.
-  const overnightHrv = await writer.fillOvernightHrv(userId)
   // #3872 review: the days a `daily_readiness` document covers (only it maps the temperature
   // fields), all read before the write: which of them the document changed, which had no
   // temperature until now, and the readiness each had stored. Only the webhook (a deferred target)
@@ -183,6 +180,10 @@ async function writeHeld(
   // its main period once every period is in. All of it inside the window, so the re-score sees it.
   const touchesSleep = writes.sleep.length > 0 || writes.deletedSleepIds.length > 0 ||
     writes.retypedSleepIds.length > 0 || writes.sleepPeriods.length > 0
+  // #3374: before any night is written or scored, the person's past nights get our figure, so none is
+  // judged against a normal only partly ours. Only a sleep write does this or waits for the sleep lock.
+  let overnightHrv = true
+  const fill = touchesSleep ? async () => { overnightHrv = await writer.fillOvernightHrv(userId) } : undefined
   const { sleep, sleepTombstoned, sleepPeriods } = await withNightRescore(touchesSleep ? rescore : undefined, userId, async () => {
     const sleepPeriods = await writer.upsertOuraCloudSleepPeriods(userId, writes.sleepPeriods)
     const sleep = writes.sleep.length > 0 ? await writer.upsertOuraCloudSleep(userId, writes.sleep) : { written: 0, skippedOverlap: 0 }
@@ -195,7 +196,7 @@ async function writeHeld(
       }, { overnightHrv })
     }
     return { sleep, sleepTombstoned, sleepPeriods }
-  })
+  }, undefined, fill)
   // After the night's own re-score, so a batch carrying both scores the day on both.
   if (rescore) await rescoreReadinessDocuments(rescore, userId, readinessDays, temperatureArrived, priorReadiness)
   // #3080: a period a higher-ranked night keeps out is reported, counts only, never silent.

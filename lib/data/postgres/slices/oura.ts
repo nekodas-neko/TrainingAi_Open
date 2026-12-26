@@ -951,11 +951,35 @@ export async function getOuraMainSleepPeriods(
  */
 export async function setOvernightHrv(
   db: Db, userId: string, date: string, main: { sleepSessionId: string; overnightHrvMs: number | null } | null,
+  /** Stores nothing new: the main row keeps a figure that already equals `overnightHrvMs`, every other figure goes. */
+  keepOnly = false,
 ): Promise<void> {
-  const next = sql`CASE WHEN id = ${main?.sleepSessionId ?? null}::uuid THEN ${main?.overnightHrvMs ?? null}::double precision END`
+  const ms = sql`${main?.overnightHrvMs ?? null}::double precision`
+  const next = sql`CASE WHEN id = ${main?.sleepSessionId ?? null}::uuid ${keepOnly ? sql`AND overnight_hrv_ms = ${ms}` : sql``} THEN ${ms} END`
   await db.execute(sql`
     UPDATE sleep_sessions SET overnight_hrv_ms = ${next}
      WHERE user_id = ${userId} AND date = ${date}::date AND overnight_hrv_ms IS DISTINCT FROM ${next}`)
+}
+
+/**
+ * #3374. The `model_versions` key saying a day was scored while a failed fill had left its night
+ * without our figure: `'owed'` until a later fill restores it and scores the day again.
+ */
+export const SLEEP_HRV_OWED_KEY = 'sleep_hrv'
+
+/** #3374. Marks a day owed where its main night holds no figure though its series gives one. */
+export async function markOvernightHrvOwed(db: Db, userId: string, date: string, sleepSessionId: string): Promise<void> {
+  const held = await db.execute<{ ms: number | null }>(sql`
+    SELECT overnight_hrv_ms AS ms FROM sleep_sessions WHERE id = ${sleepSessionId}::uuid AND user_id = ${userId} AND deleted_at IS NULL`)
+  if (held.rows.length === 0 || held.rows[0].ms != null) return
+  await upsertOuraDailyDerived(db, userId, date, { modelVersions: { [SLEEP_HRV_OWED_KEY]: 'owed' } })
+}
+
+export async function getOvernightHrvOwedDays(db: Db, userId: string): Promise<string[]> {
+  const rows = await db.execute<{ day: string }>(sql`
+    SELECT day::text AS day FROM oura_daily_derived
+     WHERE user_id = ${userId} AND model_versions->>${SLEEP_HRV_OWED_KEY}::text = 'owed' ORDER BY day`)
+  return rows.rows.map(r => r.day)
 }
 
 /** #3080. The wake dates of the Oura Cloud sleep rows holding these ids, live or tombstoned. */

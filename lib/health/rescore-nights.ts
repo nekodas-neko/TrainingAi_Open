@@ -559,10 +559,16 @@ export async function withNightRescore<T>(
   target: NightRescoreTarget | undefined, userId: string, write: () => Promise<T>,
   /** Wake dates the write changed by the owner's own hand, from its result: re-scored outside the window too. */
   ownerChanged?: (result: T) => string[],
+  /** #3374: run under the same lock before the nights are read, so what it changes re-scores nothing. */
+  beforeWatch?: () => Promise<void>,
 ): Promise<T> {
-  if (!target) return write()
+  if (!target) {
+    await beforeWatch?.()
+    return write()
+  }
   const { repo, scoring } = unpackRescoreTarget(target)
   return repo.withOuraSleepWriteLock(userId, async () => {
+    await beforeWatch?.()
     let watch: NightWatch | null = null
     try {
       watch = await watchNights(repo, userId)

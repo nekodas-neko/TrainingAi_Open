@@ -89,8 +89,9 @@ import { ouraDaytimeHighStress } from '@/lib/oura/cloud/readiness-signals-map'
 import { overnightRecoveryHours, recoveryContributors } from './slices/readiness-signals'
 import { parseManualNight, isManualSleepRemoval, ManualSleepRemovePayloadSchema } from '@trainingai/shared/health/manual-sleep'
 import { PartialNightPayloadSchema } from '@trainingai/shared/health/partial-night'
-import { withNightRescore, partialNightRescore } from '@/lib/health/rescore-nights'
+import { withNightRescore, partialNightRescore, scoreNightForDate } from '@/lib/health/rescore-nights'
 import { fillMissingOvernightHrv } from './overnight-hrv-backfill'
+import { SLEEP_SCORE_HISTORY_DAYS } from '@trainingai/shared/health/sleep-score-for-date'
 import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
@@ -9563,14 +9564,37 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * #3376: the series-or-average choice is the generic `chooseNightHrv`, and the row is marked with the
    * method it took (`stampNightHrvMethod`), so a normal can tell the two rulers apart.
    */
+  // #3374: the caller holds the person's `oura-sleep-write` lock (`withNightRescore`).
   async fillOvernightHrv(userId: string) {
+    let tz: string
     try {
-      await this.withOuraSleepWriteLock(userId, async () =>
-        fillMissingOvernightHrv(this.db, userId, (await this.getUserById(userId))?.timezone ?? DEFAULT_TZ))
-      return true
+      tz = (await this.getUserById(userId))?.timezone ?? DEFAULT_TZ
+      await fillMissingOvernightHrv(this.db, userId, tz)
     } catch (err) {
       logError('[oura] could not fill the past nights\' overnight HRV; this sync stores none:', err)
       return false
+    }
+    try {
+      await this.scoreOvernightHrvOwedDays(userId, tz)
+    } catch (err) {
+      logError('[oura] could not score the days a failed overnight HRV fill left owed:', err)
+    }
+    return true
+  }
+  /** #3374: scores again the days a failed fill left on the source's average. They stay owed until it works. */
+  private async scoreOvernightHrvOwedDays(userId: string, tz: string) {
+    const days = await oura.getOvernightHrvOwedDays(this.db, userId)
+    if (days.length === 0) return
+    let switchDayLost = false
+    const sessions = await this.listSleepSessions(userId, shiftDateStr(days[0], -SLEEP_SCORE_HISTORY_DAYS), days[days.length - 1],
+      { onSwitchDayUnread: () => { switchDayLost = true } })
+    if (switchDayLost) return
+    for (const day of days) {
+      const scored = scoreNightForDate(sessions, day, tz)
+      await this.upsertOuraDailyDerived(userId, day, {
+        ...(scored ? { sleepScore: scored.score, sleepContributors: scored.contributors } : {}),
+        modelVersions: { ...(scored ? { sleep: scored.modelVersion } : {}), [oura.SLEEP_HRV_OWED_KEY]: 'restored' },
+      })
     }
   }
   async syncOuraMainSleepBodyMetrics(userId: string, touched: { days: string[]; ouraIds: string[] }, opts: { overnightHrv?: boolean } = {}) {
@@ -9587,7 +9611,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       const hrvMs = hrv?.hrvMs ?? null
       if (hrv) methods.push({ date, method: hrv.method })
       // #3374: on the night's own row only the series figure; the source's average is already beside it.
-      await oura.setOvernightHrv(this.db, userId, date, opts.overnightHrv === false ? null : m ?? null)
+      // After a failed fill (`overnightHrv: false`) nothing new is stored, and a night left without its
+      // figure is owed a score once a fill restores it.
+      await oura.setOvernightHrv(this.db, userId, date, m ?? null, opts.overnightHrv === false)
+      if (opts.overnightHrv === false && m?.overnightHrvMs != null) await oura.markOvernightHrvOwed(this.db, userId, date, m.sleepSessionId)
       const restingHeartRate = m?.lowestHeartRate ?? null
       if (hrvMs != null || restingHeartRate != null) {
         values.push({ date, ...(hrvMs != null ? { hrvMs } : {}), ...(restingHeartRate != null ? { restingHeartRate } : {}) })

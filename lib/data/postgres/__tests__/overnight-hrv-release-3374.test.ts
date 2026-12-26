@@ -13,14 +13,26 @@ vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 vi.mock('@/lib/oura-models/constants-inject', () => ({ tryEnsureServerOuraConstants: () => {} }))
 
 /** `failOnFigure: n` makes the n-th write of a figure throw, so a fill dies part way. */
-const fault = vi.hoisted(() => ({ failOnFigure: 0, figures: 0 }))
+const fault = vi.hoisted(() => ({ failOnFigure: 0, figures: 0, noFill: false }))
 vi.mock('@/lib/data/postgres/slices/oura', async importOriginal => {
   const real = await importOriginal<typeof import('@/lib/data/postgres/slices/oura')>()
   return {
     ...real,
     setOvernightHrv: async (...args: Parameters<typeof real.setOvernightHrv>) => {
-      if (args[3]?.overnightHrvMs != null && ++fault.figures === fault.failOnFigure) throw new Error('made-up failure')
+      if (!args[4] && args[3]?.overnightHrvMs != null && ++fault.figures === fault.failOnFigure) throw new Error('made-up failure')
       return real.setOvernightHrv(...args)
+    },
+  }
+})
+
+/** `noFill`: the fill cannot run at all, whatever the reason. */
+vi.mock('@/lib/data/postgres/overnight-hrv-backfill', async importOriginal => {
+  const real = await importOriginal<typeof import('@/lib/data/postgres/overnight-hrv-backfill')>()
+  return {
+    ...real,
+    fillMissingOvernightHrv: async (...args: Parameters<typeof real.fillMissingOvernightHrv>) => {
+      if (fault.noFill) throw new Error('made-up failure')
+      return real.fillMissingOvernightHrv(...args)
     },
   }
 })
@@ -36,7 +48,9 @@ describe.skipIf(!canRun)('releasing our overnight HRV onto a database 1.557.0 le
   const days = Array.from({ length: 31 }, (_, i) => shiftDateStr(today, i - 30))
   const past = days.slice(0, -1)
   const average = (d: string) => 66 + [-6, 0, 6][days.indexOf(d) % 3]
-  const median = (d: string) => 50 + [8, 0, -8, 4][days.indexOf(d) % 4]
+  /** Nights Oura has since sent with another series. */
+  const revised = new Map<string, number>()
+  const median = (d: string) => revised.get(d) ?? 50 + [8, 0, -8, 4][days.indexOf(d) % 4]
 
   const doc = (d: string) => {
     const m = median(d)
@@ -58,6 +72,8 @@ describe.skipIf(!canRun)('releasing our overnight HRV onto a database 1.557.0 le
   beforeEach(async () => {
     fault.failOnFigure = 0
     fault.figures = 0
+    fault.noFill = false
+    revised.clear()
     for (const t of ['sleep_sessions', 'oura_cloud_sleep_periods', 'body_metrics', 'oura_daily_derived']) {
       await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [USER])
     }
@@ -155,7 +171,78 @@ describe.skipIf(!canRun)('releasing our overnight HRV onto a database 1.557.0 le
     await sync([today])
     expect([...(await figures()).values()]).toEqual(days.map(median))
     await expectWithinBounds(after)
+    for (const d of [...past.slice(-2), today]) expect((await stored()).get(d), d).toBe((await bounds(d)).onOurs)
   })
+
+  it('a failed fill keeps the figures a filled person holds and empties only a stale one', async () => {
+    await asOldServer(past)
+    await sync(days)
+    const figuresBefore = await figures()
+    const before = await stored()
+
+    fault.noFill = true
+    const stale = past.at(-2)!
+    revised.set(stale, median(stale) - 20)
+    await sync(past.slice(-14))
+    const figuresAfter = await figures()
+    for (const d of days) expect(figuresAfter.get(d), d).toBe(d === stale ? null : figuresBefore.get(d))
+    for (const d of days.filter(x => x !== stale)) expect((await stored()).get(d), d).toBe(before.get(d))
+    expect((await stored()).get(stale)).toBe((await bounds(stale)).onAverage)
+
+    // The next good sync, of another night altogether, restores it and scores it again.
+    fault.noFill = false
+    await sync([today])
+    expect((await figures()).get(stale)).toBe(median(stale))
+    expect((await stored()).get(stale)).toBe((await bounds(stale)).onOurs)
+  })
+
+  it('a night that arrives during a failed fill is scored again once it is restored', async () => {
+    await asOldServer(past)
+    await sync(past.slice(-3))
+    fault.noFill = true
+    await sync([today])
+    expect((await figures()).get(today)).toBeNull()
+    expect((await stored()).get(today)).toBe((await bounds(today)).onAverage)
+
+    fault.noFill = false
+    await sync([past[0]])
+    expect((await stored()).get(today)).toBe((await bounds(today)).onOurs)
+  })
+
+  it('a date whose main night has no series, or only a nap, is not picked up again', async () => {
+    const { mapOuraDocuments, SleepDoc } = await import('@/lib/oura/cloud/documents')
+    const { writeOuraCloudData } = await import('@/lib/oura/cloud/ingest')
+    const [a, b] = [past.at(-1)!, past.at(-2)!]
+    const napOn = (d: string, type: string) => ({
+      ...doc(d), id: `nap-${d}`, type, bedtime_start: `${d}T14:00:00+10:00`, bedtime_end: `${d}T14:40:00+10:00`, total_sleep_duration: 1800,
+    })
+    await writeOuraCloudData(repo, USER, mapOuraDocuments(
+      [{ ...doc(a), hrv: null }, napOn(a, 'sleep'), napOn(b, 'sleep')].map(d => ({ type: 'sleep' as const, doc: SleepDoc.parse(d) }))), repo)
+    const { fillMissingOvernightHrv } = await import('@/lib/data/postgres/overnight-hrv-backfill')
+    const { getDb } = await import('@/lib/data/postgres/client')
+    expect(await fillMissingOvernightHrv(getDb(), USER, TZ)).toMatchObject({ nights: 0 })
+  })
+
+  it('only a sleep write waits for the sleep lock, and it takes it once', async () => {
+    const { mapOuraDocuments, SleepDoc } = await import('@/lib/oura/cloud/documents')
+    const { writeOuraCloudData } = await import('@/lib/oura/cloud/ingest')
+    const { workout } = await import('@/lib/oura/cloud/__tests__/fixtures')
+    const { WorkoutDoc } = await import('@/lib/oura/cloud/documents')
+    let release!: () => void
+    const held = repo.withOuraSleepWriteLock(USER, () => new Promise<void>(r => { release = r }))
+    try {
+      const writes = mapOuraDocuments([{ type: 'workout', doc: WorkoutDoc.parse(workout) }])
+      const done = writeOuraCloudData(repo, USER, writes, repo).then(() => 'written')
+      expect(await Promise.race([done, new Promise(r => setTimeout(() => r('waiting'), 5000))])).toBe('written')
+    } finally {
+      release()
+      await held
+    }
+    const lock = vi.spyOn(repo, 'withOuraSleepWriteLock')
+    await writeOuraCloudData(repo, USER, mapOuraDocuments([{ type: 'sleep', doc: SleepDoc.parse(doc(today)) }]), repo)
+    expect(lock).toHaveBeenCalledTimes(1)
+    lock.mockRestore()
+  }, 30_000)
 
   it('a rollback for two nights and forward again stays within the two', async () => {
     await asOldServer(past.slice(0, -1))

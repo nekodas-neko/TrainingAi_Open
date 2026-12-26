@@ -13,6 +13,7 @@ import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { getDb, getPool } from './client'
 import { withUserLock } from './user-lock'
 import { getOuraMainSleepPeriods, setOvernightHrv } from './slices/oura'
+import { pickMainSleepRows } from './sleep-session-rows'
 
 type Db = ReturnType<typeof getDb>
 
@@ -31,20 +32,25 @@ export interface OvernightHrvBackfill extends OvernightHrvFill {
 }
 
 /**
- * Dates with a night that has a usable series and no figure on any of the date's live rows. Once a
- * person is filled this returns nothing, so it is the one read the sync pays.
+ * Dates whose main night has a usable series and no figure on any of the date's live rows. Once a
+ * person is filled this is one read that finds nothing. The main night is picked by the sync's own
+ * rule, so a date whose main night has no series (or that holds only a nap) is left out, however
+ * good a nap's series is.
  */
-async function datesMissingFigure(db: Db, userId: string): Promise<string[]> {
-  const rows = await db.execute<{ date: string }>(sql`
-    SELECT DISTINCT s.date::text AS date FROM sleep_sessions s
+async function datesMissingFigure(db: Db, userId: string, tz: string): Promise<string[]> {
+  const rows = await db.execute<{
+    date: string; sleep_type: string | null; sleep_start: Date; sleep_end: Date; duration_hours: number | null; has_series: boolean
+  }>(sql`
+    SELECT s.date::text AS date, p.sleep_type, s.sleep_start, s.sleep_end, s.duration_hours,
+           COALESCE(jsonb_path_exists(p.hrv, '$.items[*] ? (@.type() == "number" && @ > 0)'), false) AS has_series
+      FROM sleep_sessions s
       JOIN oura_cloud_sleep_periods p ON p.user_id = s.user_id AND p.oura_id = s.oura_id
-     WHERE s.user_id = ${userId} AND s.deleted_at IS NULL AND NOT s.manual_entry AND s.overnight_hrv_ms IS NULL
+     WHERE s.user_id = ${userId} AND s.deleted_at IS NULL AND NOT s.manual_entry
        AND p.sleep_type IN ('long_sleep', 'sleep')
-       AND jsonb_path_exists(p.hrv, '$.items[*] ? (@.type() == "number" && @ > 0)')
        AND NOT EXISTS (SELECT 1 FROM sleep_sessions f
                         WHERE f.user_id = s.user_id AND f.date = s.date AND f.deleted_at IS NULL
                           AND f.overnight_hrv_ms IS NOT NULL)`)
-  return rows.rows.map(r => r.date)
+  return pickMainSleepRows(rows.rows, tz).filter(r => r.has_series).map(r => r.date)
 }
 
 /** Every date that has a cloud period or already holds a figure. */
@@ -89,7 +95,7 @@ async function fillDates(db: Db, userId: string, tz: string, dates: string[], ap
 
 /** The sync's fill. The caller holds the person's `oura-sleep-write` lock. */
 export async function fillMissingOvernightHrv(db: Db, userId: string, tz: string): Promise<OvernightHrvFill> {
-  return fillDates(db, userId, tz, await datesMissingFigure(db, userId), true)
+  return fillDates(db, userId, tz, await datesMissingFigure(db, userId, tz), true)
 }
 
 export async function backfillOvernightHrv({ apply }: { apply: boolean }): Promise<OvernightHrvBackfill> {
