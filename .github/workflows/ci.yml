@@ -174,6 +174,9 @@ jobs:
       TZ: ${{ matrix.shard == 1 && 'Australia/Brisbane' || 'UTC' }}
     steps:
       - uses: actions/checkout@v5
+      # #5233: the restore test runs the real client tools, which must be the server's major
+      # version. The runner's own are newer, and their dumps do not load into Postgres 16.
+      - run: scripts/install-pg-client.sh 16
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
         with:
           version: 10.33.0
