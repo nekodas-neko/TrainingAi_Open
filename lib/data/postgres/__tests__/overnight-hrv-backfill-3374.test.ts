@@ -28,7 +28,6 @@ describe.skipIf(!canRun)('backfill of our overnight HRV (#3374)', () => {
     const { mapOuraDocuments, SleepDoc } = await import('@/lib/oura/cloud/documents')
     const { writeOuraCloudData } = await import('@/lib/oura/cloud/ingest')
     const doc = {
-    expect(dry.stdout).toContain('To undo: roll back to 1.557.0')
       ...sleepPeriod, id: 'backfill-1', average_hrv: 70,
       hrv: { interval: 300, items: [45, 47, 49, 51, 96], timestamp: '2026-10-09T22:30:00+10:00' },
     }
@@ -42,6 +41,7 @@ describe.skipIf(!canRun)('backfill of our overnight HRV (#3374)', () => {
     const { backfillOvernightHrv } = await import('@/lib/data/postgres/overnight-hrv-backfill')
     const dry = await command()
     expect(dry.stdout).toContain('DRY RUN, nothing written')
+    expect(dry.stdout).toContain('To undo: roll back to 1.557.0')
     expect(dry.stdout).not.toContain('49')
     expect(await rows()).toEqual([{ ours: null, average: 70 }])
 
