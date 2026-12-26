@@ -214,7 +214,7 @@ describe('GET /api/workout-data — the basics', () => {
     expect(res.status).toBe(500)
     expect(await res.json()).toEqual({ error: 'Failed to load workout data' })
     expect(reportServerError).toHaveBeenCalledTimes(1)
-    expect(reportServerError.mock.calls[0][1]).toEqual({ url: '/api/workout-data' })
+    expect(reportServerError.mock.calls[0][1]).toEqual({ userId: sessionUser!.id, url: '/api/workout-data' })
   })
 
   // Session identity = DB id, never name. A name match or a sessions[0] fallback would silently
