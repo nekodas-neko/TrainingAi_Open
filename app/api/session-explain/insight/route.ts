@@ -22,7 +22,7 @@ async function getHandler() {
       return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
     }
 
-    const tz = session.user?.timezone ?? DEFAULT_TZ
+    const tz = session?.user?.timezone ?? DEFAULT_TZ
     const repo = await getRepository()
 
     // Q-293 removed a fast path that read a cached narrative from the `sessionId` query param
