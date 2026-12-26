@@ -2174,17 +2174,25 @@ SELECT
   date_trunc('hour', t.created_at, 'UTC') AS hour,
   t.source,
   substring(t.url from '^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) ') AS method,
-  (SELECT string_agg(CASE WHEN s.seg = '' OR s.seg = ANY (w.words) THEN s.seg ELSE ':x' END, '/' ORDER BY s.n)
-         FROM unnest(string_to_array(split_part(u.bare, '#', 1), '/')) WITH ORDINALITY AS s(seg, n))
+  -- A native app row is 'native://<screen>?api=<path>': the screen is the device's text and is
+  -- dropped; only 'native' and the masked api path are shown.
+  CASE WHEN t.url IS NULL THEN NULL ELSE
+    CASE WHEN NOT u.native THEN '' WHEN u.bare = '' THEN 'native' ELSE 'native?api=' END
+    || coalesce((SELECT string_agg(CASE WHEN s.seg = '' OR s.seg = ANY (w.words) THEN s.seg ELSE ':x' END, '/' ORDER BY s.n)
+         FROM unnest(string_to_array(split_part(u.bare, '#', 1), '/')) WITH ORDINALITY AS s(seg, n)), '')
     || CASE WHEN position('#' in u.bare) = 0 THEN ''
             WHEN substr(u.bare, position('#' in u.bare) + 1) = ANY (w.words) THEN substr(u.bare, position('#' in u.bare))
-            ELSE '#:x' END AS path,
+            ELSE '#:x' END
+  END AS path,
   CASE WHEN t.user_id IS NULL THEN 'none' WHEN t.user_id = current_setting('app.claude_ro_owner', true)::uuid THEN 'owner' ELSE 'other' END AS whose,
   count(*) AS faults
 FROM public.error_events t
--- The url without its method, origin or query string.
-CROSS JOIN LATERAL (SELECT regexp_replace(
-  split_part(regexp_replace(t.url, '^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) ', ''), '?', 1), '^https?://[^/]*', '') AS bare) u
+-- The url (for a native row, its api path) without its method, origin or query string.
+CROSS JOIN LATERAL (SELECT t.url LIKE 'native://%' AS native) n
+CROSS JOIN LATERAL (SELECT n.native, regexp_replace(split_part(
+    CASE WHEN n.native THEN coalesce(substring(t.url from '[?]api=(.*)$'), '')
+         ELSE regexp_replace(t.url, '^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) ', '') END,
+    '?', 1), '^https?://[^/]*', '') AS bare) u
 CROSS JOIN (SELECT ARRAY[
   '[...key]',
   '[...nextauth]',

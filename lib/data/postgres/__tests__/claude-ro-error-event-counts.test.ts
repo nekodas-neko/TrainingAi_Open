@@ -88,6 +88,20 @@ describe.skipIf(!canRun)('claude_ro.error_event_counts (#5232)', () => {
     expect(rows.map(r => r.path).join(' ')).not.toMatch(/pat@|unwell|12345|knee|token|example/)
   })
 
+  it('shows a native app row as native and its masked api path, never the screen', async () => {
+    const at = '2001-03-07T05:10:00Z'
+    for (const url of [
+      'native://Workouts?api=/api/workout-data',
+      `native://PatsSecretScreen?api=/api/workout-sessions/${randomUUID()}/timing?token=abc`,
+      'native://Home',
+      'native://Home?api=pat felt unwell',
+    ]) await insert(null, url, at, 'client')
+    const { rows } = await counts(at)
+    expect(rows.map(r => r.path).sort()).toEqual([
+      'native', 'native?api=/api/workout-data', 'native?api=/api/workout-sessions/:x/timing', 'native?api=:x',
+    ])
+  })
+
   it('masks a method that is not one of the known ones', async () => {
     const at = '2001-03-06T05:10:00Z'
     await insert(null, 'PAT /api/water-log', at)

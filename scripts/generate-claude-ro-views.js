@@ -267,16 +267,24 @@ SELECT
   date_trunc('hour', t.created_at, 'UTC') AS hour,
   t.source,
   substring(t.url from '^(${HTTP_METHODS}) ') AS method,
-  ${maskedPath("split_part(u.bare, '#', 1)")}
+  -- A native app row is 'native://<screen>?api=<path>': the screen is the device's text and is
+  -- dropped; only 'native' and the masked api path are shown.
+  CASE WHEN t.url IS NULL THEN NULL ELSE
+    CASE WHEN NOT u.native THEN '' WHEN u.bare = '' THEN 'native' ELSE 'native?api=' END
+    || coalesce(${maskedPath("split_part(u.bare, '#', 1)")}, '')
     || CASE WHEN position('#' in u.bare) = 0 THEN ''
             WHEN substr(u.bare, position('#' in u.bare) + 1) = ANY (w.words) THEN substr(u.bare, position('#' in u.bare))
-            ELSE '#:x' END AS path,
+            ELSE '#:x' END
+  END AS path,
   CASE WHEN t.user_id IS NULL THEN 'none' WHEN t.user_id = ${OWNER_SQL} THEN 'owner' ELSE 'other' END AS whose,
   count(*) AS faults
 FROM public.error_events t
--- The url without its method, origin or query string.
-CROSS JOIN LATERAL (SELECT regexp_replace(
-  split_part(regexp_replace(t.url, '^(${HTTP_METHODS}) ', ''), '?', 1), '^https?://[^/]*', '') AS bare) u
+-- The url (for a native row, its api path) without its method, origin or query string.
+CROSS JOIN LATERAL (SELECT t.url LIKE 'native://%' AS native) n
+CROSS JOIN LATERAL (SELECT n.native, regexp_replace(split_part(
+    CASE WHEN n.native THEN coalesce(substring(t.url from '[?]api=(.*)$'), '')
+         ELSE regexp_replace(t.url, '^(${HTTP_METHODS}) ', '') END,
+    '?', 1), '^https?://[^/]*', '') AS bare) u
 CROSS JOIN (SELECT ARRAY[
 ${words.map(x => `  ${lit(x)}`).join(',\n')}
 ]::text[] AS words) w
