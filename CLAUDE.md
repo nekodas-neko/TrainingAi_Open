@@ -167,7 +167,8 @@ state, for any agent. Titles end 🟢 while live, 🔴 when wrapped.
 
 At release prep and for the feedback inbox, both the Orchestrator's (#2346):
 [`docs/session-start-reads.md`](docs/session-start-reads.md). Every `claude_ro` view is row-scoped
-to the owner — a zero means none of the owner's, never nobody's. `error_events` prunes at 30 days.
+to the owner — a zero means none of the owner's, never nobody's — except `error_event_counts`, which
+counts every account's faults and is read beside `error_events`. `error_events` prunes at 30 days.
 
 ## Environment
 

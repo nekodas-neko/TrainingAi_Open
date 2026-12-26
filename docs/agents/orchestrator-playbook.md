@@ -318,11 +318,20 @@ There is one read-only endpoint: `POST /api/admin/db-query`, with body `{"sql": 
 `Authorization: Bearer $CLAUDE_DB_QUERY_SECRET`. The secret is the owner's to issue; it lives in the
 Orchestrator's environment and is never printed. It queries the **`claude_ro` views only**.
 - Every view is **row-scoped to the owner**, so a zero means none of the owner's, never nobody's.
+  The one exception is `error_event_counts`, below.
 - `error_events` prunes at 30 days.
 - `public.*` tables are refused.
 
 The helper is `scripts/orchestrator/prod-read.sh "<SELECT …>"`. Leave a few seconds between
 queries. The traps are in [`../session-start-reads.md`](../session-start-reads.md).
+
+**Read `error_event_counts` beside `error_events`** (#5232). It counts every account's faults,
+including those with no person, by hour, source, method, path and `whose` (`owner`, `other`, `none`).
+The last six hours:
+
+```
+scripts/orchestrator/prod-read.sh "SELECT whose, source, method, path, sum(faults) AS faults, max(hour) AS latest_hour FROM claude_ro.error_event_counts WHERE hour >= date_trunc('hour', now() - interval '6 hours') GROUP BY 1,2,3,4 ORDER BY faults DESC LIMIT 30"
+```
 
 **What the reads were used for:**
 - The **count of stored rows a new rule would refuse** (#4132: 0 of 23 sessions).
