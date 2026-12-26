@@ -73,7 +73,8 @@ describe.skipIf(!canRun)('claude_ro views file against the database (BF-214)', (
     expect(run.status, run.stderr).toBe(0)
     expect(
       run.stdout === viewsSql(),
-      'lib/data/postgres/claude-ro-views.sql is stale (a schema change, or a new folder name under app/). Regenerate it:\n' +
+      'lib/data/postgres/claude-ro-views.sql is stale (a schema change, or a new folder name under app/). Regenerate it, with\n' +
+      'LOCAL_DATABASE_URL pointing at a migrated database and any new app/ folder added to git:\n' +
       '  CLAUDE_RO_OWNER_USER_ID=<uuid> node scripts/generate-claude-ro-views.js > lib/data/postgres/claude-ro-views.sql',
     ).toBe(true)
   }, 40_000)

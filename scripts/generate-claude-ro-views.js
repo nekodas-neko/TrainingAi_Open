@@ -21,7 +21,7 @@
  * long-lived one with hand-applied changes: those would be written into the views.
  */
 const { Client } = require('pg')
-const fs = require('fs')
+const { execFileSync } = require('child_process')
 const path = require('path')
 
 // Columns that must never leave the database. Verified against the live schema 2026-07-26 with a
@@ -193,7 +193,7 @@ const DENIED = new Set([
 // ── error_event_counts (#5232) ───────────────────────────────────────────────
 // The one view that counts other people's rows: how many faults, never whose or what they said.
 // A stored url can be written by a person (a client report sends its own), so a path segment is shown
-// only when it is a fixed word: a folder name under `app/`, or one of the report labels built
+// only when it is a fixed word: a tracked folder name under `app/`, or one of the report labels built
 // below from the lists. Everything else, ids, emails and free text included, becomes `:x`. A new route
 // or label is masked until the file is regenerated; `claude-ro-report-labels.test.ts` reads the report
 // urls out of the source and fails when one would be.
@@ -242,12 +242,23 @@ function reportWords() {
 }
 const HTTP_METHODS = 'GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS'
 
-/** Folder names under `app/` that are stand for themselves (`[id]` included: a report writes it literally), not `(group)`, `@slot` or `_private`. */
-function routeWords(dir = path.join(__dirname, '..', 'app'), words = new Set()) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === '__tests__') continue
-    if (/^([a-z0-9][a-z0-9._-]*|\[(\.\.\.)?[a-z0-9]+\])$/i.test(entry.name)) words.add(entry.name)
-    routeWords(path.join(dir, entry.name), words)
+/**
+ * Folder names under `app/` that stand for themselves in a url or in a route's own report label
+ * (`[id]` included: a report writes it literally), not `(group)`, `@slot` or `_private`. Read from
+ * git, so an empty or untracked folder on one machine cannot change the file CI regenerates.
+ */
+function routeWords() {
+  const files = execFileSync('git', ['ls-files', '-z', '--', 'app'], {
+    cwd: path.join(__dirname, '..'), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+  }).split('\0').filter(Boolean)
+  if (files.length === 0) throw new Error('git lists no file under app/: refusing to mask every route')
+  const words = []
+  for (const file of files) {
+    const folders = file.split('/').slice(1, -1)
+    const tests = folders.indexOf('__tests__')
+    for (const name of tests === -1 ? folders : folders.slice(0, tests)) {
+      if (/^([a-z0-9][a-z0-9._-]*|\[(\.\.\.)?[a-z0-9]+\])$/i.test(name)) words.push(name)
+    }
   }
   return words
 }
