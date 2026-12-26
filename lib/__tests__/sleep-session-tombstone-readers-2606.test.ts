@@ -93,7 +93,7 @@ const ALLOWED: { file: string; marker: string; reason: string }[] = [
     reason: 'issue 3374: empties our overnight figure from every row of a date that is not its main period, removed rows included, so a revived row cannot bring an old figure back; it shows no night' },
   { file: 'lib/data/postgres/overnight-hrv-backfill.ts', marker: 'OR EXISTS (SELECT 1 FROM sleep_sessions s WHERE s.user_id = u.id AND s.overnight_hrv_ms IS NOT NULL)',
     reason: 'issue 3374: which users hold a figure at all, removed rows included, so a stale one is found' },
-  { file: 'lib/data/postgres/overnight-hrv-backfill.ts', marker: 'SELECT t.date FROM sleep_sessions t',
+  { file: 'lib/data/postgres/overnight-hrv-backfill.ts', marker: 'SELECT DISTINCT t.date::text AS date FROM sleep_sessions t',
     reason: 'issue 3374: the dates to look at, removed rows included for the same reason; it shows no night' },
   { file: 'lib/data/postgres/overnight-hrv-backfill.ts', marker: 'SELECT s.id, s.date::text AS date, s.overnight_hrv_ms AS ms FROM sleep_sessions s',
     reason: 'issue 3374: finds rows holding a figure they should not, removed rows included; it reads only that column and shows no night' },

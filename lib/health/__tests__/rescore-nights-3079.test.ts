@@ -277,6 +277,7 @@ describe('writeOuraCloudData brackets a sleep write with the re-score', () => {
     upsertOuraDaily: async () => {}, upsertBodyMetrics: async () => {},
     upsertOuraCloudSleep: vi.fn(async () => ({ written: 1, skippedOverlap: 0 })),
     tombstoneOuraCloudSleep: vi.fn(async () => 0),
+    fillOvernightHrv: async () => true,
     syncOuraMainSleepBodyMetrics: vi.fn(async () => ({ written: 0, cleared: 0 })),
     upsertOuraWorkouts: async () => 0, tombstoneOuraWorkouts: async () => 0, tombstoneOuraWorkoutsAbsent: async () => 0,
     upsertOuraCloudHeartrate: async () => 0,

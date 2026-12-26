@@ -342,7 +342,8 @@ export async function rescoreChangedNights(
   const changed = [...new Set([...changedNightDates(watch.before, after), ...ownerDates, ...owedDays.map(([d]) => d)])].sort()
   const out: RescoreOutcome = { changed, sleepRescored: [], sleepCleared: [], readinessCleared: [], readinessScored: [], readinessMarked: [], batteryReleased: [] }
   // #3374: dates where only our overnight HRV moved owe a Sleep Score and nothing else. With the lookup
-  // lost they are left to the next read, rather than owed a readiness pass they never asked for.
+  // lost they keep their stored score until the night changes again (a read never stores a finished
+  // day), rather than being owed a readiness pass they never asked for.
   const afterHrv = nightOvernightHrv(sessions, tz, from, today)
   const sleepOnly = switchDayLost ? [] : [...after.keys()]
     .filter(d => !changed.includes(d) && watch.beforeOvernightHrv.get(d) !== afterHrv.get(d)).sort()

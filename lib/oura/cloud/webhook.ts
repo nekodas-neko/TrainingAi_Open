@@ -187,10 +187,11 @@ export async function handleOuraWebhookEvent(deps: OuraWebhookDeps, event: OuraW
     // #3153: a session deleted in the Oura app leaves the day timeline. Kept and marked.
     if (event.data_type === 'session') return { result: 'deleted', rows: await deps.repo.tombstoneOuraSessions(userId, [event.object_id]) }
     if (event.data_type === 'sleep') {
+      const overnightHrv = await deps.repo.fillOvernightHrv(userId) // #3374: before anything is written
       const rows = await withNightRescore(deps.rescore, userId, async () => {
         const n = await deps.repo.tombstoneOuraCloudSleep(userId, [event.object_id])
         // #3080: the day's HRV and resting HR follow its main period, which may have been this one.
-        await deps.repo.syncOuraMainSleepBodyMetrics(userId, { days: [], ouraIds: [event.object_id] })
+        await deps.repo.syncOuraMainSleepBodyMetrics(userId, { days: [], ouraIds: [event.object_id] }, { overnightHrv })
         return n
       })
       return { result: 'deleted', rows }

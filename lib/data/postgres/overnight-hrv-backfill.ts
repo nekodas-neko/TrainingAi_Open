@@ -1,8 +1,12 @@
 /**
  * #3374 — fills `sleep_sessions.overnight_hrv_ms` for past nights from the series already stored, by the
  * rule the sync uses: the main period's row holds the series median, every other row of the date holds
- * nothing. Only that column is written, and running it again changes nothing, so it also repairs a
- * figure left stale while an older server was deployed. Run by `scripts/backfill-overnight-hrv.cjs`.
+ * nothing. Only that column is written, and no stored score.
+ *
+ * `fillMissingOvernightHrv` is what every sync runs before it writes anything, so a person's normal
+ * moves from the source's averages to our figures in one step rather than a night at a time.
+ * `backfillOvernightHrv` is the repair tool (`scripts/backfill-overnight-hrv.cjs`): it looks at every
+ * night, so it also corrects a figure left stale while an older server was deployed.
  */
 import { sql } from 'drizzle-orm'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
@@ -10,15 +14,82 @@ import { getDb, getPool } from './client'
 import { withUserLock } from './user-lock'
 import { getOuraMainSleepPeriods, setOvernightHrv } from './slices/oura'
 
-export interface OvernightHrvBackfill {
-  users: number
+type Db = ReturnType<typeof getDb>
+
+export interface OvernightHrvFill {
   /** Wake dates looked at. */
   nights: number
   /** Dates whose main row gets a figure it did not have, gets a different one, or only loses one. */
   filled: number
   changed: number
   cleared: number
+}
+
+export interface OvernightHrvBackfill extends OvernightHrvFill {
+  users: number
   applied: boolean
+}
+
+/**
+ * Dates with a night that has a usable series and no figure on any of the date's live rows. Once a
+ * person is filled this returns nothing, so it is the one read the sync pays.
+ */
+async function datesMissingFigure(db: Db, userId: string): Promise<string[]> {
+  const rows = await db.execute<{ date: string }>(sql`
+    SELECT DISTINCT s.date::text AS date FROM sleep_sessions s
+      JOIN oura_cloud_sleep_periods p ON p.user_id = s.user_id AND p.oura_id = s.oura_id
+     WHERE s.user_id = ${userId} AND s.deleted_at IS NULL AND NOT s.manual_entry AND s.overnight_hrv_ms IS NULL
+       AND p.sleep_type IN ('long_sleep', 'sleep')
+       AND jsonb_path_exists(p.hrv, '$.items[*] ? (@.type() == "number" && @ > 0)')
+       AND NOT EXISTS (SELECT 1 FROM sleep_sessions f
+                        WHERE f.user_id = s.user_id AND f.date = s.date AND f.deleted_at IS NULL
+                          AND f.overnight_hrv_ms IS NOT NULL)`)
+  return rows.rows.map(r => r.date)
+}
+
+/** Every date that has a cloud period or already holds a figure. */
+async function allDates(db: Db, userId: string): Promise<string[]> {
+  const rows = await db.execute<{ date: string }>(sql`
+    SELECT DISTINCT t.date::text AS date FROM sleep_sessions t
+     WHERE t.user_id = ${userId} AND (t.overnight_hrv_ms IS NOT NULL OR EXISTS (
+       SELECT 1 FROM oura_cloud_sleep_periods p WHERE p.user_id = t.user_id AND p.oura_id = t.oura_id))`)
+  return rows.rows.map(r => r.date)
+}
+
+/**
+ * One person's dates, under a lock the caller already holds. The writes are one transaction: a fill
+ * that fails part way leaves nothing behind.
+ */
+async function fillDates(db: Db, userId: string, tz: string, dates: string[], apply: boolean): Promise<OvernightHrvFill> {
+  const out: OvernightHrvFill = { nights: dates.length, filled: 0, changed: 0, cleared: 0 }
+  if (dates.length === 0) return out
+  const stored = await db.execute<{ id: string; date: string; ms: number | null }>(sql`
+    SELECT s.id, s.date::text AS date, s.overnight_hrv_ms AS ms FROM sleep_sessions s
+     WHERE s.user_id = ${userId} AND s.date IN (${sql.join(dates.map(d => sql`${d}::date`), sql`, `)})`)
+  const main = new Map((await getOuraMainSleepPeriods(db, userId, dates, tz)).map(m => [m.date, m]))
+  const writes: string[] = []
+  for (const date of [...dates].sort()) {
+    const m = main.get(date) ?? null
+    const rows = stored.rows.filter(r => r.date === date)
+    const want = (id: string) => (id === m?.sleepSessionId ? m.overnightHrvMs : null)
+    if (rows.every(r => r.ms === want(r.id))) continue
+    const had = rows.find(r => r.id === m?.sleepSessionId)?.ms ?? null
+    if (m?.overnightHrvMs == null) out.cleared++
+    else if (had == null) out.filled++
+    else out.changed++
+    writes.push(date)
+  }
+  if (apply && writes.length > 0) {
+    await db.transaction(async tx => {
+      for (const date of writes) await setOvernightHrv(tx as unknown as Db, userId, date, main.get(date) ?? null)
+    })
+  }
+  return out
+}
+
+/** The sync's fill. The caller holds the person's `oura-sleep-write` lock. */
+export async function fillMissingOvernightHrv(db: Db, userId: string, tz: string): Promise<OvernightHrvFill> {
+  return fillDates(db, userId, tz, await datesMissingFigure(db, userId), true)
 }
 
 export async function backfillOvernightHrv({ apply }: { apply: boolean }): Promise<OvernightHrvBackfill> {
@@ -31,28 +102,12 @@ export async function backfillOvernightHrv({ apply }: { apply: boolean }): Promi
   for (const user of users.rows) {
     // The sync's own lock, so a webhook cannot write a night between this read and this write.
     await withUserLock(getPool(), `oura-sleep-write:${user.id}`, async () => {
-      const stored = await db.execute<{ id: string; date: string; ms: number | null }>(sql`
-        SELECT s.id, s.date::text AS date, s.overnight_hrv_ms AS ms FROM sleep_sessions s
-         WHERE s.user_id = ${user.id} AND s.date IN (
-           SELECT t.date FROM sleep_sessions t
-            WHERE t.user_id = ${user.id} AND (t.overnight_hrv_ms IS NOT NULL OR EXISTS (
-              SELECT 1 FROM oura_cloud_sleep_periods p WHERE p.user_id = t.user_id AND p.oura_id = t.oura_id)))`)
-      const dates = [...new Set(stored.rows.map(r => r.date))].sort()
-      const main = new Map((await getOuraMainSleepPeriods(db, user.id, dates, user.timezone ?? DEFAULT_TZ)).map(m => [m.date, m]))
+      const one = await fillDates(db, user.id, user.timezone ?? DEFAULT_TZ, await allDates(db, user.id), apply)
       out.users++
-      out.nights += dates.length
-      for (const date of dates) {
-        const m = main.get(date) ?? null
-        const rows = stored.rows.filter(r => r.date === date)
-        const want = (id: string) => (id === m?.sleepSessionId ? m.overnightHrvMs : null)
-        const differ = rows.filter(r => r.ms !== want(r.id))
-        if (differ.length === 0) continue
-        const had = rows.find(r => r.id === m?.sleepSessionId)?.ms ?? null
-        if (m?.overnightHrvMs == null) out.cleared++
-        else if (had == null) out.filled++
-        else out.changed++
-        if (apply) await setOvernightHrv(db, user.id, date, m)
-      }
+      out.nights += one.nights
+      out.filled += one.filled
+      out.changed += one.changed
+      out.cleared += one.cleared
     }, { label: 'overnight hrv backfill' })
   }
   return out

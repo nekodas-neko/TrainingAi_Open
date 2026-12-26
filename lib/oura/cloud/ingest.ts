@@ -62,7 +62,7 @@ export async function refreshStillRhrAfterHeartRate(
 export type OuraBatteryStore = Pick<WorkoutRepository, 'getLatestOuraCloudBatteryAt' | 'insertOuraCloudBatteryReadings'>
 
 export type OuraCloudWriter = Pick<WorkoutRepository,
-  'upsertOuraDaily' | 'upsertBodyMetrics' | 'upsertOuraCloudSleep' | 'tombstoneOuraCloudSleep' | 'syncOuraMainSleepBodyMetrics' |
+  'upsertOuraDaily' | 'upsertBodyMetrics' | 'upsertOuraCloudSleep' | 'tombstoneOuraCloudSleep' | 'syncOuraMainSleepBodyMetrics' | 'fillOvernightHrv' |
   'upsertOuraWorkouts' | 'tombstoneOuraWorkouts' | 'tombstoneOuraWorkoutsAbsent' | 'upsertOuraCloudHeartrate' |
   'upsertOuraCloudSleepPeriods' | 'upsertOuraCloudDaily' | 'upsertOuraSessions' | 'tombstoneOuraSessions' | 'tombstoneOuraSessionsAbsent'>
 
@@ -127,6 +127,9 @@ export async function writeOuraCloudData(
 async function writeHeld(
   writer: OuraCloudWriter, userId: string, writes: OuraCloudWrites, rescore?: NightRescoreTarget, stillRhr?: StillRhrRefresh,
 ): Promise<OuraCloudWriteCounts> {
+  // #3374: first, so no night is scored while only some of the person's past nights have our figure,
+  // and outside the night watch below, so filling them re-scores nothing.
+  const overnightHrv = await writer.fillOvernightHrv(userId)
   // #3872 review: the days a `daily_readiness` document covers (only it maps the temperature
   // fields), all read before the write: which of them the document changed, which had no
   // temperature until now, and the readiness each had stored. Only the webhook (a deferred target)
@@ -189,7 +192,7 @@ async function writeHeld(
       await writer.syncOuraMainSleepBodyMetrics(userId, {
         days: [...writes.sleep.map(r => r.date), ...writes.sleepPeriods.map(p => p.day)],
         ouraIds: [...writes.deletedSleepIds, ...writes.retypedSleepIds],
-      })
+      }, { overnightHrv })
     }
     return { sleep, sleepTombstoned, sleepPeriods }
   })

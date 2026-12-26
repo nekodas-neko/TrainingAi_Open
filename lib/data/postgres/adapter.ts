@@ -90,6 +90,7 @@ import { overnightRecoveryHours, recoveryContributors } from './slices/readiness
 import { parseManualNight, isManualSleepRemoval, ManualSleepRemovePayloadSchema } from '@trainingai/shared/health/manual-sleep'
 import { PartialNightPayloadSchema } from '@trainingai/shared/health/partial-night'
 import { withNightRescore, partialNightRescore } from '@/lib/health/rescore-nights'
+import { fillMissingOvernightHrv } from './overnight-hrv-backfill'
 import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
@@ -9562,7 +9563,17 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * #3376: the series-or-average choice is the generic `chooseNightHrv`, and the row is marked with the
    * method it took (`stampNightHrvMethod`), so a normal can tell the two rulers apart.
    */
-  async syncOuraMainSleepBodyMetrics(userId: string, touched: { days: string[]; ouraIds: string[] }) {
+  async fillOvernightHrv(userId: string) {
+    try {
+      await this.withOuraSleepWriteLock(userId, async () =>
+        fillMissingOvernightHrv(this.db, userId, (await this.getUserById(userId))?.timezone ?? DEFAULT_TZ))
+      return true
+    } catch (err) {
+      logError('[oura] could not fill the past nights\' overnight HRV; this sync stores none:', err)
+      return false
+    }
+  }
+  async syncOuraMainSleepBodyMetrics(userId: string, touched: { days: string[]; ouraIds: string[] }, opts: { overnightHrv?: boolean } = {}) {
     const dates = [...new Set([...touched.days, ...await oura.getOuraCloudSleepDatesForIds(this.db, userId, touched.ouraIds)])].sort()
     if (dates.length === 0) return { written: 0, cleared: 0 }
     const tz = (await this.getUserById(userId))?.timezone ?? DEFAULT_TZ
@@ -9576,7 +9587,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       const hrvMs = hrv?.hrvMs ?? null
       if (hrv) methods.push({ date, method: hrv.method })
       // #3374: on the night's own row only the series figure; the source's average is already beside it.
-      await oura.setOvernightHrv(this.db, userId, date, m ?? null)
+      await oura.setOvernightHrv(this.db, userId, date, opts.overnightHrv === false ? null : m ?? null)
       const restingHeartRate = m?.lowestHeartRate ?? null
       if (hrvMs != null || restingHeartRate != null) {
         values.push({ date, ...(hrvMs != null ? { hrvMs } : {}), ...(restingHeartRate != null ? { restingHeartRate } : {}) })
