@@ -41,10 +41,12 @@ export async function onRequestError(
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { recordRequestError } = await import('@/lib/observability/request-error')
     const cookie = request?.headers?.cookie
+    const authorization = request?.headers?.authorization
     await recordRequestError(err, {
       path: request?.path,
       method: request?.method,
       cookieHeader: Array.isArray(cookie) ? cookie.join('; ') : cookie,
+      authorizationHeader: Array.isArray(authorization) ? authorization[0] : authorization,
     })
   }
 

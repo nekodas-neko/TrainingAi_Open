@@ -15,9 +15,10 @@ import { withNoStore } from '@/lib/api/no-store'
 // synced to the server yet); the server verifies session ownership and supplies the profile, the
 // heart rate and the formula, which is `estSessionKcal` — the same one the day's energy budget runs.
 async function getHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  let userId: string | undefined
   try {
     const session = await auth()
-    const userId = session?.user?.id
+    userId = session?.user?.id
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     if (!rateLimit(`workout-energy:${userId}`, 60, 60 * 1000)) {
@@ -101,7 +102,7 @@ async function getHandler(req: Request, { params }: { params: Promise<{ id: stri
       { headers: { 'Cache-Control': 'private, no-store' } },
     )
   } catch (error) {
-    reportServerError(error, { url: '/api/workout-sessions/[id]/energy' })
+    reportServerError(error, { userId, url: '/api/workout-sessions/[id]/energy' })
     // Q-483: `errorLog` returns `[ERROR]: ${error}`, and returning that as the body published the
     // whole failing statement — every column of `workout_sessions` — to the client. Measured on a
     // malformed id, which reaches the driver as 22P02. The log line above keeps the full detail and

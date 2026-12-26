@@ -90,6 +90,8 @@ export interface RequestErrorContext {
   method?: string
   /** Raw `Cookie` header from Next's `onRequestError` request argument, if any. */
   cookieHeader?: string
+  /** Raw `Authorization` header from the same argument: the phone app signs in with a bearer token. */
+  authorizationHeader?: string
 }
 
 /**
@@ -146,11 +148,33 @@ export async function userIdFromSessionCookie(cookieHeader: string | undefined):
     // instrumentation entry point (see this file's header for why that constraint exists).
     const { decode } = await import('next-auth/jwt')
     const payload = await decode({ token: cookie.value, secret, salt: cookie.name })
-    const raw = (payload as { id?: unknown; sub?: unknown } | null)?.id
-      ?? (payload as { sub?: unknown } | null)?.sub
-    // Shape-checked because `error_events.user_id` is a `uuid` column with an FK: a non-UUID
-    // subject would fail the INSERT and lose the error row, which is the opposite of the point.
-    return typeof raw === 'string' && UUID_RE.test(raw) ? raw : null
+    // `userId` is the claim `auth.config.ts` sets and every session reader uses.
+    const claims = payload as { userId?: unknown; id?: unknown; sub?: unknown } | null
+    return asUserId(claims?.userId ?? claims?.id ?? claims?.sub)
+  } catch {
+    return null
+  }
+}
+
+// Shape-checked because `error_events.user_id` is a `uuid` column with an FK: a non-UUID
+// subject would fail the INSERT and lose the error row, which is the opposite of the point.
+function asUserId(raw: unknown): string | null {
+  return typeof raw === 'string' && UUID_RE.test(raw) ? raw : null
+}
+
+/**
+ * The same for a request signed in by bearer token (#5232), with the same promises: never throws,
+ * grants nothing, and a token that does not verify names nobody. An expired token names nobody
+ * either. No revocation lookup on purpose: that needs the repository, and nothing is granted here.
+ *
+ * `sessionTokenFrom` is the reader the app authenticates with, and it imports only `next-auth/jwt`.
+ */
+export async function userIdFromBearer(authorizationHeader: string | undefined): Promise<string | null> {
+  try {
+    if (!authorizationHeader || !process.env.AUTH_SECRET) return null
+    const { sessionTokenFrom } = await import('@/lib/auth/session-token')
+    const token = await sessionTokenFrom(new Headers({ authorization: authorizationHeader }))
+    return asUserId(token?.userId)
   } catch {
     return null
   }
@@ -182,6 +206,7 @@ export async function recordRequestError(err: unknown, ctx: RequestErrorContext)
     // cost nothing; with several, "whose session broke?" is unanswerable for the *largest* class of
     // server errors — the 80 route files with no `catch` of their own.
     const userId = await userIdFromSessionCookie(ctx.cookieHeader)
+      ?? await userIdFromBearer(ctx.authorizationHeader)
 
     // Dedupe on the *base* message, not the prefixed one — the prefix is derived from the same
     // error, so including it cannot separate two distinct faults, and a cause that varies between

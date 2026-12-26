@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { rateLimit } from '@/lib/rate-limit'
 import { getStepsDecoderConstants } from '@/lib/oura-models/constants'
 import { logError } from '@/lib/observability/log-error'
+import { reportServerError } from '@/lib/observability'
 import { withNoStore } from '@/lib/api/no-store'
 
 // The `steps_motion_decoder_2_0_0` dequantisation table, for the client-side decode that activity
@@ -45,6 +46,7 @@ async function getHandler() {
     })
   } catch (err) {
     logError('[decoder-constants] failed to read the steps decoder table:', err)
+    reportServerError(err, { userId: userId, url: '/api/oura-ble/decoder-constants' })
     return NextResponse.json(
       { error: 'Decoder constants unavailable' },
       { status: 500, headers: { 'Cache-Control': 'private, no-store' } },

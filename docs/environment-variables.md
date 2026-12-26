@@ -50,7 +50,7 @@ Optional:
   never live in a committed migration) and uses its own `max: 2` pool, never the app's `max: 10`.
   Approved **for the beta period only** — see the beta-exit review row in `projectOverview.md`.
   Emergency stop, no deploy: `REVOKE ALL ON SCHEMA claude_ro FROM claude_readonly;`
-  **Row-scoped to ONE user** (`CLAUDE_RO_OWNER_USER_ID` at generation time): production holds several
+  **Row-scoped to ONE user** (`CLAUDE_RO_OWNER_USER_ID` at generation time; the counts-only `error_event_counts` view is the exception): production holds several
   real accounts with months of sleep/weight/food data, and they cannot consent on the owner's behalf.
   Tables without `user_id` are scoped via a documented FK path; a table that is neither user-scoped,
   FK-reachable, explicitly global, nor explicitly denied makes the generator **fail** rather than emit

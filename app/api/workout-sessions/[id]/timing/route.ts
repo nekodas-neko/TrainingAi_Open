@@ -53,9 +53,10 @@ const EMPTY: SessionTimingResponse = {
 }
 
 async function getHandler(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  let userId: string | undefined
   try {
     const session = await auth()
-    const userId = session?.user?.id
+    userId = session?.user?.id
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     if (!rateLimit(`session-timing:${userId}`, 30, 60_000)) {
       return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
@@ -137,7 +138,7 @@ async function getHandler(_req: Request, { params }: { params: Promise<{ id: str
       headers: { 'Cache-Control': 'private, no-store' },
     })
   } catch (error) {
-    reportServerError(error, { url: '/api/workout-sessions/[id]/timing' })
+    reportServerError(error, { userId, url: '/api/workout-sessions/[id]/timing' })
     // Q-483: `errorLog` returns `[ERROR]: ${error}`, and returning that as the body published the
     // whole failing statement — every column of `workout_sessions` — to the client. Measured on a
     // malformed id, which reaches the driver as 22P02. The log line above keeps the full detail and

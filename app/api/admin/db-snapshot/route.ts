@@ -128,7 +128,7 @@ async function getHandler(req: NextRequest) {
     checkDrift(cols)
   } catch (err) {
     const message = safeErrorText(err)
-    reportServerError(err, { url: '/api/admin/db-snapshot' })
+    reportServerError(err, { userId: ownerId, url: '/api/admin/db-snapshot' })
     await logSnapshot({ tables: [], bulk, ip, ok: false, error: message })
     return NextResponse.json({
       error: 'Failed to prepare the snapshot',
@@ -207,7 +207,7 @@ async function getHandler(req: NextRequest) {
           // can be said. `scripts/local-db/snapshot.js` rolls back on it.
           finished = true
           const message = safeErrorText(err)
-          reportServerError(err, { url: '/api/admin/db-snapshot' })
+          reportServerError(err, { userId: ownerId, url: '/api/admin/db-snapshot' })
           await logSnapshot({ tables: toExport, bulk, ip, ok: false, error: message })
           controller.enqueue(encode({ error: 'Snapshot failed part-way through — see server logs' }))
           controller.close()

@@ -10,6 +10,7 @@ import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { hashAssistantKey } from '@/lib/auth/assistant-key-hash'
 import { buildAssistantServer } from '@/lib/assistant/server'
 import { logError } from '@/lib/observability/log-error'
+import { reportServerError } from '@/lib/observability'
 
 /**
  * #5019. A person's own AI assistant reads their history here, over MCP (Streamable HTTP,
@@ -24,6 +25,17 @@ const PER_ADDRESS_PER_MINUTE = 120
 const PER_KEY_PER_MINUTE = 60
 const MEMORY_ONLY = { memoryOnly: true }
 
+/**
+ * The fault for `error_events`: its class and database code alone. Its message is left behind because
+ * it can quote what was sent, and neither the key nor the question asked is ever recorded (#5019).
+ */
+function mcpFault(err: unknown): Error {
+  const thrown = err instanceof Error ? err : null
+  const code = (thrown as { code?: unknown } | null)?.code ?? (thrown?.cause as { code?: unknown } | undefined)?.code
+  const known = typeof code === 'string' && /^[A-Z0-9_]{1,30}$/.test(code) ? ` ${code}` : ''
+  return new Error(`mcp request failed: ${thrown?.constructor.name ?? 'non-error'}${known}`)
+}
+
 /** One answer for every key that does not work, whatever is wrong with it. */
 function refused(): NextResponse {
   return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } })
@@ -36,10 +48,13 @@ async function postHandler(req: NextRequest): Promise<Response> {
   const keyHash = presented ? hashAssistantKey(presented) : null
   if (!keyHash) return refused()
 
+  // Known only once the key has been looked up; a fault before that is nobody's.
+  let userId: string | undefined
   try {
     const repo = await getRepository()
     const key = await repo.findLiveAssistantKeyByHash(keyHash)
     if (!key) return refused()
+    userId = key.userId
     if (!rateLimit(`mcp-key:${key.id}`, PER_KEY_PER_MINUTE, 60_000, MEMORY_ONLY)) return tooManyRequests()
 
     const read = await readJsonLimited(req, MAX_BODY_BYTES)
@@ -70,6 +85,7 @@ async function postHandler(req: NextRequest): Promise<Response> {
   } catch (err) {
     // Not a 401: a lookup that failed says nothing about the key.
     logError('[mcp] request failed', err)
+    reportServerError(mcpFault(err), { userId: userId, url: '/api/mcp' })
     return NextResponse.json({ error: 'Unavailable, try again' }, { status: 503 })
   }
 }
