@@ -54,16 +54,29 @@ without one.
   pre-restore backup and before the restore takes its locks is lost, and is in neither backup.**
   "Unchanged" is only said when a statement failed. If the connection is lost, the run says the
   outcome is unknown: compare `schema_migrations` with the backup's.
-- **After a production restore,** restart the app: Release with `rollback_to` set to the current
-  tag. Migrations newer than the backup re-run on that start.
+- **Which version to run against the restored data.** Every start applies whatever migrations the
+  running release has and the database doesn't record. So:
+  - **The release, or its migration, is why you are restoring:** first **Release** with
+    `rollback_to` set to the tag **before** it, and wait for that to finish. Then restore. Then run
+    the same `rollback_to` again to restart it. The bad code never runs against the restored data.
+    Restarting the current tag instead would apply the bad migration again. Don't release `main`
+    again until it is fixed. Check [the owner manual](../owner-manual.md) for limits on how far
+    back the server may go.
+  - **Something else caused it** (a mistaken bulk change, say): restore, then `rollback_to` the
+    current tag. Migrations newer than the backup re-run on that start.
+
+  `rollback_to` redeploys that tag's commit, takes no backup and makes no tag (`release.yml`). When
+  the tag is already live, its "production serves this commit" check passes at once, so confirm in
+  Railway that a new deployment started.
 - **To undo a production restore,** run it again with `backup` set to that run's
   `trainingai-pre-restore-…` name.
 - `backup` blank means the newest backup (pre-restore copies excluded). Otherwise give the exact
   file name.
 
 By hand, without GitHub: download the artifact, run
-`gpg --decrypt -o backup.dump trainingai-….dump.gpg` with the passphrase, then `pg_restore` into a
-new database (below).
+`gpg --decrypt -o backup.dump trainingai-….dump.gpg` with the passphrase, then `pg_restore` **18**
+into a new Postgres **18** database (below). `pg_dump` 18 makes these backups, and older tools and
+servers can't read them.
 
 ### What a production restore does to the database (#5233)
 
@@ -92,7 +105,8 @@ on 16.
 
 Run `db-restore.yml` with `target: check` and `backup` blank. It opens the newest locked backup with
 the real passphrase and restores it, which is the only proof that the backups and the secret still
-work. It changes nothing. Record it here:
+work. It changes nothing. It does **not** run the step that replaces a live database; the restore
+test in CI does. Record it here:
 
 - **Last drill:** 13 Oct 2026, run 38483337809.
 
@@ -137,7 +151,7 @@ as something newer depends on one of those, and leaves newer tables behind.
 ## Restore to a new instance (disaster recovery walkthrough)
 
 1. Provision a new Postgres instance (Railway dashboard → New → Database →
-   PostgreSQL, or any Postgres 16+ host).
+   PostgreSQL, or any Postgres **18** host), and use `pg_restore` 18.
 2. Get its connection string (`NEW_DATABASE_URL`).
 3. Restore the dump into it:
    ```bash
