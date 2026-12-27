@@ -672,7 +672,10 @@ export class SQLiteLocalStore implements LocalStore {
   async dropRemovedNightLocally(date: string): Promise<void> {
     const now = new Date().toISOString();
     await runSQL(
-      `UPDATE sleep_sessions SET manual_sleep_start=NULL, deleted_at=COALESCE(deleted_at, ?), updated_at=?, sync_status='synced'
+      // Only a typed night is hidden: a measured one can have arrived for the date since.
+      `UPDATE sleep_sessions SET manual_sleep_start=NULL, sync_status='synced',
+          deleted_at=CASE WHEN manual_entry=1 THEN COALESCE(deleted_at, ?) ELSE deleted_at END,
+          updated_at=CASE WHEN manual_entry=1 THEN ? ELSE updated_at END
         WHERE date=?`,
       [now, now, date],
     );

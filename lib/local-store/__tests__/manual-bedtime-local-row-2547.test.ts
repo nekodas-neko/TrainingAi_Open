@@ -156,13 +156,23 @@ describe('the two call sites that make it matter', () => {
 })
 
 describe('a night the server says is removed (#5258)', () => {
-  it('leaves the card, and the row can be pulled over again', async () => {
+  const after = () => all(`SELECT manual_sleep_start AS m, sync_status AS s, deleted_at AS gone FROM sleep_sessions WHERE date=?`, NIGHT)[0]
+
+  it('takes a typed night off the card, and the row can be pulled over again', async () => {
+    db.current!.prepare(`UPDATE sleep_sessions SET manual_entry=1 WHERE date=?`).run(NIGHT)
     await store().setManualSleepStartLocally(NIGHT, BEDTIME)
 
     await store().dropRemovedNightLocally(NIGHT)
 
-    const after = all(`SELECT manual_sleep_start AS m, sync_status AS s, deleted_at AS gone FROM sleep_sessions WHERE date=?`, NIGHT)[0]
-    expect(after.gone).not.toBeNull()
-    expect(after).toMatchObject({ m: null, s: 'synced' })
+    expect(after().gone).not.toBeNull()
+    expect(after()).toMatchObject({ m: null, s: 'synced' })
+  })
+
+  it('leaves a measured night on the card, without the bedtime that was not saved', async () => {
+    await store().setManualSleepStartLocally(NIGHT, BEDTIME)
+
+    await store().dropRemovedNightLocally(NIGHT)
+
+    expect(after()).toMatchObject({ m: null, s: 'synced', gone: null })
   })
 })
