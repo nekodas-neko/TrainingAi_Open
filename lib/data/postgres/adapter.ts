@@ -3373,13 +3373,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
               )).limit(1)
             if (clash && !clash.deletedAt) throw new Error(activityClashMessage(data.date, data.startTime))
             if (clash) {
-              // Only while it is still a tombstone: an import revived it between the read and here,
-              // so it is live now and the edit is refused like any live clash (the push retries).
+              // Only while it is still a tombstone holding this minute. An import may have revived it
+              // since the read, or a save without the account lock (the web create) may have cleared
+              // it and taken the minute. Either way the minute is a live row's now, and the edit is
+              // refused like any live clash (the push retries).
               const cleared = await x.update(s.activityLogs)
                 .set({ startTime: null, updatedAt: new Date() })
                 .where(and(
                   eq(s.activityLogs.id, clash.id),
                   eq(s.activityLogs.userId, userId),
+                  eq(s.activityLogs.startTime, data.startTime),
                   isNotNull(s.activityLogs.deletedAt),
                 ))
                 .returning({ id: s.activityLogs.id })
