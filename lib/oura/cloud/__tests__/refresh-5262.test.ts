@@ -2,7 +2,7 @@
  * #5262. The phone asks for last night: one read a quarter hour per person, and never two reads for
  * one person at once, whichever of the daily read, the connect backfill or the ask started first.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const tokens = vi.hoisted(() => ({ connected: vi.fn() }))
 vi.mock('../tokens', async original => ({
@@ -19,7 +19,7 @@ vi.mock('@/lib/health/today-readiness-scorer', () => ({ rescoreWithTodayReadines
 
 import { _resetRateLimitL1 } from '@/lib/rate-limit'
 import type { WorkoutRepository } from '@/lib/data/repository'
-import { backfillOuraCloud, isOuraReadRunning } from '../backfill'
+import { backfillOuraCloud, isOuraReadRunning, OURA_READ_MAX_WAIT_MS } from '../backfill'
 import { requestOuraRefresh } from '../refresh'
 
 const repo = { getUserById: async () => ({ timezone: 'Australia/Brisbane' }) } as unknown as WorkoutRepository
@@ -95,5 +95,37 @@ describe('backfillOuraCloud runs one read per user at a time', () => {
     await expect(backfillOuraCloud(deps, 'u7', RANGE)).rejects.toThrow('made-up')
     await expect(backfillOuraCloud(deps, 'u7', RANGE)).rejects.toThrow('made-up')
     expect(isOuraReadRunning('u7')).toBe(false)
+  })
+})
+
+describe('a read that never ends (#5262 review)', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('stops holding up the next one after the set wait', async () => {
+    vi.useFakeTimers()
+    const gate = heldReads()
+    void backfillOuraCloud(gate.deps, 'u8', RANGE)
+    void backfillOuraCloud(gate.deps, 'u8', RANGE)
+    await vi.advanceTimersByTimeAsync(OURA_READ_MAX_WAIT_MS - 1)
+    expect(gate.started()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(gate.started()).toBe(2)
+  })
+
+  it('no longer counts as running, so the phone can ask again', async () => {
+    vi.useFakeTimers()
+    void backfillOuraCloud(heldReads().deps, 'u9', RANGE)
+    expect(await ask('u9')).toBe('running')
+    await vi.advanceTimersByTimeAsync(OURA_READ_MAX_WAIT_MS)
+    expect(await ask('u9')).toBe('started')
+  })
+})
+
+describe('a stored time zone that is not one', () => {
+  it('leaves no unhandled error behind', async () => {
+    const bad = { getUserById: async () => ({ timezone: 'Not/AZone' }) } as unknown as WorkoutRepository
+    expect(await requestOuraRefresh(bad, 'u10', { backfill: read, now })).toBe('started')
+    await new Promise(r => setTimeout(r, 20))
+    expect(read).not.toHaveBeenCalled()
   })
 })

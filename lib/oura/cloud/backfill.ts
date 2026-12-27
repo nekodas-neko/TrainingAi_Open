@@ -137,11 +137,30 @@ export function validBackfillRange(from: string, to: string): boolean {
 type AbsentTombstoneType = 'workout' | 'session'
 const isAbsentTombstoneType = (t: OuraDocumentType): t is AbsentTombstoneType => t === 'workout' || t === 'session'
 
-const reads = new Map<string, Promise<unknown>>()
+/**
+ * How long a read waits for the one ahead of it before going anyway. A read that never ends (its
+ * database socket died) must not hold up that person until a restart. Well past a connect backfill,
+ * which takes about 13 minutes.
+ */
+export const OURA_READ_MAX_WAIT_MS = 30 * 60 * 1000
 
-/** Whether a read for this user is running or waiting its turn in this process. */
+/** The last read asked for per user, and when it was asked for. */
+const reads = new Map<string, { done: Promise<unknown>; since: number }>()
+
+/** Whether a read for this user is running or waiting in this process. One that old is given up on. */
 export function isOuraReadRunning(userId: string): boolean {
-  return reads.has(userId)
+  const last = reads.get(userId)
+  return !!last && Date.now() - last.since < OURA_READ_MAX_WAIT_MS
+}
+
+/** Resolves when `ahead` ends, however it ends, or after `OURA_READ_MAX_WAIT_MS`. */
+function turnAfter(ahead: Promise<unknown>): Promise<void> {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, OURA_READ_MAX_WAIT_MS)
+    timer.unref?.()
+    const go = () => { clearTimeout(timer); resolve() }
+    ahead.then(go, go)
+  })
 }
 
 /**
@@ -149,9 +168,11 @@ export function isOuraReadRunning(userId: string): boolean {
  * agent job and the phone's ask all come through here, and a second one waits for the first.
  */
 export function backfillOuraCloud(deps: OuraBackfillDeps, userId: string, opts: OuraBackfillOptions): Promise<OuraBackfillResult> {
-  const next = (reads.get(userId) ?? Promise.resolve()).catch(() => {}).then(() => readOuraCloud(deps, userId, opts))
-  reads.set(userId, next)
-  const done = () => { if (reads.get(userId) === next) reads.delete(userId) }
+  const ahead = reads.get(userId)
+  const next = (ahead ? turnAfter(ahead.done) : Promise.resolve()).then(() => readOuraCloud(deps, userId, opts))
+  const entry = { done: next, since: Date.now() }
+  reads.set(userId, entry)
+  const done = () => { if (reads.get(userId) === entry) reads.delete(userId) }
   void next.then(done, done)
   return next
 }

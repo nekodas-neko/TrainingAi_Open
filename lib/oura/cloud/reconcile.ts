@@ -112,9 +112,12 @@ export async function reconcileOuraUser(
   const now = deps.now?.() ?? new Date()
   const user = await deps.repo.getUserById(userId).catch(() => null)
   const tz = user?.timezone ?? DEFAULT_TZ
-  const to = toAestDay(now, tz)
-  const from = shiftDateStr(to, -(daysFor(to) - 1))
+  let from = ''
+  let to = ''
   try {
+    // Inside the try: a stored time zone that is not one throws here.
+    to = toAestDay(now, tz)
+    from = shiftDateStr(to, -(daysFor(to) - 1))
     // Loaded here, as `runOuraReconcile` loads `@/lib/data`: this module is reached from the boot timer.
     const { workoutHrReattributor } = await import('@/lib/workout/post-completion-hr')
     const { rescoreWithTodayReadiness } = await import('@/lib/health/today-readiness-scorer')

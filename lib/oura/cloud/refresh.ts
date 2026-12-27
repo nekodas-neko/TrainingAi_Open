@@ -5,6 +5,7 @@ import type { WorkoutRepository } from '@/lib/data/repository'
 import { rateLimit } from '@/lib/rate-limit'
 import { isOuraReadRunning } from './backfill'
 import { ouraOAuthConfig } from './config'
+import { reportOuraCloudIssue } from './report'
 import { RECONCILE_DAYS, reconcileOuraUser, type ReconcileDeps } from './reconcile'
 import { getOuraConnection } from './tokens'
 
@@ -24,6 +25,8 @@ export async function requestOuraRefresh(
   // Before the limit, so being told "running" does not use up the next quarter hour.
   if (isOuraReadRunning(userId)) return 'running'
   if (!rateLimit(`oura-refresh:${userId}`, 1, OURA_REFRESH_INTERVAL_MS)) return 'too_soon'
-  void reconcileOuraUser({ ...deps, repo, config }, userId, () => RECONCILE_DAYS)
+  reconcileOuraUser({ ...deps, repo, config }, userId, () => RECONCILE_DAYS).catch(err => {
+    reportOuraCloudIssue('reconcile:error', err instanceof Error ? err.message : 'unknown', { userId })
+  })
   return 'started'
 }
