@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { computeSleepScore, SLEEP_WEIGHTS } from '@trainingai/shared/health/sleep-score'
+import { formatInTimeZone } from 'date-fns-tz'
+import { computeSleepScore, SLEEP_WEIGHTS, SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS } from '@trainingai/shared/health/sleep-score'
 import { computeActivityScore, ACTIVITY_MODEL } from '@trainingai/shared/health/activity-score'
 import { READINESS_WEIGHTS } from '@trainingai/shared/health/readiness-composite'
 import { getDailyGoals } from '@trainingai/shared/health/daily-goals'
@@ -488,5 +489,44 @@ describe('buildSleepAudit wording', () => {
       expect(text).toContain('median')
       expect(text).not.toContain('mean')
     }
+  })
+})
+
+describe('buildSleepAudit night counts (#5246)', () => {
+  /** `count` consecutive prior nights ending before the audited one, newest last. */
+  const priorNights = (count: number, overrides: (i: number) => Partial<SleepSession> = () => ({})) =>
+    Array.from({ length: count }, (_, i) => {
+      const end = Date.parse('2026-07-23T21:00:00Z') - (count - i) * 86_400_000
+      return night({
+        id: `p${i}`, date: formatInTimeZone(end, TZ, 'yyyy-MM-dd'),
+        sleepStart: new Date(end - 8 * 3_600_000), sleepEnd: new Date(end),
+        averageHrvMs: 80, avgHeartRate: 55, awakHours: 0.5, ...overrides(i),
+      })
+    })
+  const audit = (priors: SleepSession[], tonight: Partial<SleepSession> = {}) => buildSleepAudit({
+    date: '2026-07-24', tz: TZ, derived: null,
+    sleepSessions: [night({ averageHrvMs: 40, avgHeartRate: 60, awakHours: 0.5, ...tonight }), ...priors],
+  })
+  const note = (a: ReturnType<typeof buildSleepAudit>, key: string) => a.contributors.find(c => c.key === key)!.input.note
+
+  it('counts only the newest nights in the HRV and heart-rate normals', () => {
+    const window = SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS
+    const a = audit(priorNights(window + 12))
+    expect(a.inputs.hrvBaselineMs.source).toContain(`${window} prior nights`)
+    expect(note(a, 'hrv')).toContain(`from ${window} prior nights`)
+    expect(note(a, 'hr')).toContain(`from ${window} prior nights`)
+  })
+
+  it('counts only the measuring device\'s nights in the awake-share normal', () => {
+    const a = audit(
+      priorNights(20, i => ({ durationSource: i < 11 ? 'oura_ble' : 'oura_cloud' })),
+      { durationSource: 'oura_cloud' },
+    )
+    expect(a.inputs.awakeFractionBaselineMean.source).toBe('trailing mean of 9 prior nights')
+  })
+
+  it('counts only nights that carry a heart rate', () => {
+    const a = audit(priorNights(20, i => ({ avgHeartRate: i < 6 ? null : 55 })))
+    expect(note(a, 'hr')).toContain('from 14 prior nights')
   })
 })
