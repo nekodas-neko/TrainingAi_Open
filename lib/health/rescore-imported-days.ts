@@ -116,38 +116,50 @@ async function rescoreOwedDays(
       continue
     }
     const recent = day >= fillFrom
-    try {
-      const storedSleep = row?.sleepScore != null
-      if (night.has(day) ? storedSleep || recent : !storedSleep && recent) {
-        const score = scoreNightForDate(sessions, day, tz)
-        if (score) {
-          await repo.upsertOuraDailyDerived(userId, day, {
-            sleepScore: score.score, sleepContributors: score.contributors, modelVersions: { sleep: score.modelVersion },
-          })
-        } else if (storedSleep) {
-          await repo.clearNightDerivedScores(userId, day, { sleep: true, readiness: false })
-        }
+    // Each score on its own, so one that fails does not skip the others.
+    let complete = true
+    const part = async (name: string, score: () => Promise<void>) => {
+      try {
+        await score()
+      } catch (err) {
+        complete = false
+        logError(`[rescore-imported-days] scoring ${name} for ${day} failed:`, err)
       }
+    }
 
+    await part('sleep', async () => {
+      const storedSleep = row?.sleepScore != null
+      if (!(night.has(day) ? storedSleep || recent : !storedSleep && recent)) return
+      const score = scoreNightForDate(sessions, day, tz)
+      if (score) {
+        await repo.upsertOuraDailyDerived(userId, day, {
+          sleepScore: score.score, sleepContributors: score.contributors, modelVersions: { sleep: score.modelVersion },
+        })
+      } else if (storedSleep) {
+        await repo.clearNightDerivedScores(userId, day, { sleep: true, readiness: false })
+      }
+    })
+
+    await part('readiness', async () => {
       // Another writer's label (not our generic composite) is left alone.
       const storedReadiness = row?.readinessScore != null
       const replace = storedReadiness && (night.has(day) || vitals.has(day)) &&
         (row!.readinessSource == null || row!.readinessSource === 'generic-derived')
-      if (replace || (!storedReadiness && recent && tonight)) {
-        if (await scoreFinishedDayReadiness(repo, userId, day, tz, now)) {
-          await refreshUnansweredReadinessVerdict(repo, userId, day)
-        } else if (replace) {
-          await repo.clearNightDerivedScores(userId, day, { sleep: false, readiness: true })
-        }
+      if (!replace && !(!storedReadiness && recent && tonight)) return
+      if (await scoreFinishedDayReadiness(repo, userId, day, tz, now)) {
+        await refreshUnansweredReadinessVerdict(repo, userId, day)
+      } else if (replace) {
+        await repo.clearNightDerivedScores(userId, day, { sleep: false, readiness: true })
       }
+    })
 
+    await part('activity', async () => {
       const finalised = (row?.activityContributors as { finalisedAt?: unknown } | null | undefined)?.finalisedAt != null
       // Recent days only: scoring again also applies today's goals.
       if (movement.has(day) && finalised && recent) await finaliseActivityDay(repo, userId, tz, day, now)
-      await repo.clearOwedImportDay(userId, day)
-    } catch (err) {
-      logError(`[rescore-imported-days] scoring ${day} failed:`, err)
-    }
+    })
+
+    if (complete) await repo.clearOwedImportDay(userId, day)
   }
 }
 
