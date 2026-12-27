@@ -3,6 +3,7 @@ import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import type { SleepSession } from '@trainingai/shared/types/body'
 import { perDeviceNormal, deviceOf, rowsInNormalGroup } from '@trainingai/shared/health/per-device-normal'
 import { isPartialNight } from '@trainingai/shared/health/partial-night'
+import { chooseNightHrv, hrvNightInNormal } from '@trainingai/shared/health/night-hrv-method'
 import { interp } from '@trainingai/shared/stats'
 
 // Our own 0–100 Sleep Score. The weights are the ecore combiner weights recovered by
@@ -430,8 +431,9 @@ export interface SleepScoreOptions {
   /** Overrides `SLEEP_SCORE_V2_FROM` (tests only): the first wake date scored on the V2 curve. */
   v2From?: string | null
   /**
-   * The user's personal overnight-HRV baseline (rMSSD ms) — the median of `averageHrvMs` over the
-   * trailing `SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS`. When supplied (and this night has an `averageHrvMs`), an `hrv` contributor is added
+   * The user's personal overnight-HRV baseline (rMSSD ms) — the median of the prior nights'
+   * `priorNightHrv` over the trailing `SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS`. When supplied (and
+   * this night has a figure), an `hrv` contributor is added
    * scoring the night's HRV against this baseline. Omit it and the score renormalises over the other
    * contributors exactly as before (BLE nights and callers without history are unaffected).
    */
@@ -462,8 +464,40 @@ export interface SleepScoreBaselines {
   awakeFractionBaselineSd: number | null
   /** #5246: the nights each normal was worked out from (too few for a null one). No score reads them. */
   hrvBaselineNights: number
+  /** #3374: how many of `hrvBaselineNights` carry the source's average rather than our figure. */
+  hrvBaselineAverageNights: number
   hrBaselineNights: number
   awakeFractionBaselineNights: number
+}
+
+/**
+ * #3374: the HRV figure the Sleep Score reads for a night, ours where the night has it, else the
+ * source's average, chosen by the one rule readiness' HRV uses (`chooseNightHrv`), with the method
+ * that says which it was.
+ */
+export function sleepNightHrv(s: { overnightHrvMs?: number | null; averageHrvMs?: number | null }) {
+  return chooseNightHrv(s.overnightHrvMs, s.averageHrvMs)
+}
+
+/**
+ * #3374: the same sessions without our overnight figure, so they score on the source's average as
+ * before. For what a person trains by that takes the Sleep Score as an input (readiness, Body
+ * Battery's fallback anchor, the plan's sleep trend): moving those was not part of the change.
+ */
+export function onSourceAverageHrv<T extends { overnightHrvMs?: number | null }>(sessions: readonly T[]): T[] {
+  return sessions.map(s => (s.overnightHrvMs == null ? s : { ...s, overnightHrvMs: null }))
+}
+
+/**
+ * #3374: a prior night's figure for judging `scored`. A night without our figure is judged against
+ * source averages only, which every night has: the two are read by different rules, and a night that an
+ * older server wrote (a rollback) must not be measured against a normal built from ours.
+ */
+export function priorNightHrv(
+  prior: { overnightHrvMs?: number | null; averageHrvMs?: number | null },
+  scored?: { overnightHrvMs?: number | null },
+) {
+  return scored && scored.overnightHrvMs == null ? chooseNightHrv(null, prior.averageHrvMs) : sleepNightHrv(prior)
 }
 
 /** Minimal shape `sleepScoreBaselines` needs from a prior session. */
@@ -475,6 +509,8 @@ export interface BaselineSessionInput {
   finalWakeAt?: Date | null
   durationHours?: number | null
   averageHrvMs?: number | null
+  /** #3374: our overnight HRV; see `sleepNightHrv`. */
+  overnightHrvMs?: number | null
   avgHeartRate?: number | null
   awakHours?: number | null
   /** #3001: the device behind each reading, so a normal is learned from one device's nights. */
@@ -490,7 +526,7 @@ export interface BaselineSessionInput {
 }
 
 /** The night being scored, as far as `sleepScoreBaselines` needs it: which devices measured it, under which algorithm. */
-export type ScoredNightDevices = Pick<BaselineSessionInput, 'durationSource' | 'hrvSource' | 'avgHeartRateSource' | 'sourceAlgorithmVersion'>
+export type ScoredNightDevices = Pick<BaselineSessionInput, 'durationSource' | 'hrvSource' | 'avgHeartRateSource' | 'sourceAlgorithmVersion' | 'overnightHrvMs'>
 
 /** Mean of a set of clock hours, taken on the circle so 23:50 and 00:10 average to midnight. */
 function circularMeanHour(hours: number[]): number {
@@ -558,7 +594,27 @@ export function sleepScoreBaselines(
       device: scored ? deviceOf(given) : undefined, algorithmVersion: scored ? scored.sourceAlgorithmVersion : undefined,
     },
   )
-  const hrv = autonomic(s => s.averageHrvMs, s => s.hrvSource, scored?.hrvSource, SLEEP_HRV_BASELINE_MIN_NIGHTS)
+  /** The HRV figure a prior night brings to the normal, by the one pick the normal and its counts share. */
+  const priorPick = (s: BaselineSessionInput) => {
+    const h = priorNightHrv(s, scored)
+    return h && hrvNightInNormal(h.method) ? h : null
+  }
+  const hrv = autonomic(s => priorPick(s)?.hrvMs, s => s.hrvSource, scored?.hrvSource, SLEEP_HRV_BASELINE_MIN_NIGHTS)
+  // #3374: how many of those nights are on the source's average. The same nights in the same groups and
+  // window, each read as 1 (ours) or 2 (average), so the mean above 1 is the average's share.
+  const hrvMethods = perDeviceNormal(
+    allNights.map((s, i) => {
+      const h = priorPick(s)
+      return {
+        date: String(i).padStart(6, '0'), value: h ? (h.method === 'source_average' ? 2 : 1) : null,
+        source: s.hrvSource, algorithmVersion: s.sourceAlgorithmVersion,
+      }
+    }),
+    {
+      minNights: 1, aggregate: 'mean', window: SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS,
+      device: scored ? deviceOf(scored.hrvSource) : undefined, algorithmVersion: scored ? scored.sourceAlgorithmVersion : undefined,
+    },
+  )
   const hr = autonomic(s => s.avgHeartRate, s => s.avgHeartRateSource, scored?.avgHeartRateSource, SLEEP_HR_BASELINE_MIN_NIGHTS)
   const localHour = (d: Date) => {
     const [h, m] = formatInTimeZone(d, tz, 'HH:mm').split(':').map(Number)
@@ -582,6 +638,7 @@ export function sleepScoreBaselines(
     awakeFractionBaselineMean,
     awakeFractionBaselineSd,
     hrvBaselineNights: hrv.nights,
+    hrvBaselineAverageNights: Math.round(((hrvMethods.value ?? 1) - 1) * hrvMethods.nights),
     hrBaselineNights: hr.nights,
     awakeFractionBaselineNights: awakeFractions.length,
   }
@@ -617,8 +674,9 @@ export function computeSleepScore(
 
   // Overnight HRV vs the personal baseline — the strongest recovery signal, opt-in via a supplied
   // baseline so it never fabricates a value for callers/nights that lack one.
-  if (opts.hrvBaselineMs != null && opts.hrvBaselineMs > 0 && session.averageHrvMs != null && session.averageHrvMs > 0) {
-    add('hrv', SLEEP_WEIGHTS.hrv, interp(session.averageHrvMs / opts.hrvBaselineMs, HRV_RATIO))
+  const nightHrv = sleepNightHrv(session)
+  if (opts.hrvBaselineMs != null && opts.hrvBaselineMs > 0 && nightHrv) {
+    add('hrv', SLEEP_WEIGHTS.hrv, interp(nightHrv.hrvMs / opts.hrvBaselineMs, HRV_RATIO))
   }
 
   // Overnight average HR vs the personal baseline — the other half of the autonomic picture, and the

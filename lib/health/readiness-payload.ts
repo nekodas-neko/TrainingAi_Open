@@ -27,7 +27,7 @@ import { isCurrentNightDate } from '@trainingai/shared/health/sleep-card-night'
 import { beforeSourceSwitch, holdsOnlyUnscoredOxygen } from '@trainingai/shared/health/source-rank'
 import { latestRestingHrRow } from '@trainingai/shared/health/latest-resting-hr'
 import { rowsOfDeviceInUse, nightAlgorithmVersion } from '@trainingai/shared/health/per-device-normal'
-import { sleepComponentsToContributors } from '@trainingai/shared/health/sleep-score'
+import { sleepComponentsToContributors, onSourceAverageHrv } from '@trainingai/shared/health/sleep-score'
 import { isPartialNight } from '@trainingai/shared/health/partial-night'
 import { scoreSleepForDate, SLEEP_SCORE_HISTORY_DAYS } from '@trainingai/shared/health/sleep-score-for-date'
 import { nightSessions, canonicalLatestNight, canonicalNightsByDate } from '@trainingai/shared/health/sleep-night'
@@ -553,8 +553,13 @@ export async function buildReadinessPayload(
   const sleepScoreResult = lastSleep ? scoreSleepForDate([...olderSleep, ...sleepSessions], lastSleep.date, tz)?.result ?? null : null
   const sleepScore100 = sleepScoreResult?.score ?? null
   const ownSleepContributors = sleepScoreResult ? sleepComponentsToContributors(sleepScoreResult.components) : null
-  const sleepComponent = sleepScore100 != null
-    ? Math.round((sleepScore100 / 100) * 40)
+  // #3374: readiness' sleep terms stay on the source's average HRV. The shown and stored Sleep Score
+  // (`sleepScore100`) reads ours; feeding that in here would move readiness, which was not asked for.
+  const readinessSleepScore = lastSleep
+    ? scoreSleepForDate(onSourceAverageHrv([...olderSleep, ...sleepSessions]), lastSleep.date, tz)?.result.score ?? null
+    : null
+  const sleepComponent = readinessSleepScore != null
+    ? Math.round((readinessSleepScore / 100) * 40)
     : sleepHours != null ? Math.min(40, Math.round((sleepHours / 8) * 40)) : 0
 
   // #3001: the displayed baselines and the 7-day means are of the device that measured the newest
@@ -745,7 +750,7 @@ export async function buildReadinessPayload(
   // score at all, exactly as before.
   const genericHrvCount = bodyMetrics.filter(m => m.hrvMs != null && m.hrvMs > 0).length
   const genericRhrCount = bodyMetrics.filter(m => m.restingHeartRate != null && m.restingHeartRate > 0).length
-  const hasGenericRecoverySignal = sleepScore100 != null || genericHrvCount >= 2 || genericRhrCount >= 2
+  const hasGenericRecoverySignal = readinessSleepScore != null || genericHrvCount >= 2 || genericRhrCount >= 2
   // Days carrying any recovery signal at all — the night count for an input with no per-device count.
   const genericHistoryDays = new Set([
     ...bodyMetrics.filter(m => (m.hrvMs != null && m.hrvMs > 0) || (m.restingHeartRate != null && m.restingHeartRate > 0)).map(m => m.date),
@@ -756,7 +761,7 @@ export async function buildReadinessPayload(
   const ownComposite: ReadinessCompositeResult | null = (latestSummary || hasGenericRecoverySignal)
     ? computeReadinessComposite({
         ...compositeNightFields(night),
-        previousNightScore: sleepScore100,
+        previousNightScore: readinessSleepScore,
         activityBalanceScore: prevCompletedDayActivityScore,
         nHistory,
       })

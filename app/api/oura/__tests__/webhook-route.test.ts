@@ -27,6 +27,7 @@ const repo = {
   upsertBodyMetrics: vi.fn(async () => {}),
   upsertOuraCloudSleep: vi.fn(async () => ({ written: 0, skippedOverlap: 0 })),
   tombstoneOuraCloudSleep: vi.fn(async (_u: string, ids: string[]) => ids.length),
+  fillOvernightHrv: async () => true,
   syncOuraMainSleepBodyMetrics: async () => ({ written: 0, cleared: 0 }),
   upsertOuraWorkouts: vi.fn(async () => 0),
   tombstoneOuraWorkouts: vi.fn(async () => 0),
