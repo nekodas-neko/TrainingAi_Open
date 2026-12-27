@@ -12,7 +12,7 @@
 const path = require('path')
 const { execFileSync } = require('child_process')
 
-const UNDO = 'To undo: roll back to 1.557.0, then run ' +
+const UNDO = 'To undo: roll back to 1.558.0, then run ' +
   '"UPDATE sleep_sessions SET overnight_hrv_ms = NULL WHERE overnight_hrv_ms IS NOT NULL". ' +
   'On this release the next sync fills it again. Stored Sleep Scores are not touched either way.'
 

@@ -41,7 +41,7 @@ describe.skipIf(!canRun)('backfill of our overnight HRV (#3374)', () => {
     const { backfillOvernightHrv } = await import('@/lib/data/postgres/overnight-hrv-backfill')
     const dry = await command()
     expect(dry.stdout).toContain('DRY RUN, nothing written')
-    expect(dry.stdout).toContain('To undo: roll back to 1.557.0')
+    expect(dry.stdout).toContain('To undo: roll back to 1.558.0')
     expect(dry.stdout).not.toContain('49')
     expect(await rows()).toEqual([{ ours: null, average: 70 }])
 
