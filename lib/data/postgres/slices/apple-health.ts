@@ -1,3 +1,4 @@
+import type { OweImportDay } from '../../repository';
 import { and, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils';
 import {
@@ -95,7 +96,7 @@ export async function applyAppleHealthBatch(
   return { accepted: batch.samples.length, deleted: batch.deleted.length };
 }
 export async function rebuildAppleHealth(
-  db: Db, userId: string, timezone: string, onHeartChanged?: (at: readonly Date[]) => void,
+  db: Db, userId: string, timezone: string, owe?: OweImportDay,
 ) {
   const result = await rebuildNativeHealth(
     db,
@@ -129,7 +130,7 @@ export async function rebuildAppleHealth(
       );
       return projectAppleHealth(samples, timezone);
     },
-    onHeartChanged,
+    owe,
   );
   return {
     ...result,

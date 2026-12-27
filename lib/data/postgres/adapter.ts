@@ -1,4 +1,5 @@
 import * as healthConnect from './slices/health-connect'
+import * as nativeHealth from './slices/native-health'
 import { sumSectionTotals } from './ai-usage-totals'
 import type { BudgetWorkout, BudgetBodyMetric } from '@trainingai/shared/nutrition/day-budget'
 import { stampNightHrvMethod } from './slices/night-hrv-method'
@@ -588,9 +589,11 @@ function workoutSessionIdOf(payload: unknown): string | null {
 
 export class PostgresWorkoutRepository implements WorkoutRepository {
   async applyHealthConnectBatch(userId:string,batch:import('@trainingai/shared/validation/health-connect-import').AcceptedHealthConnectBatch,timezone?:string){return healthConnect.applyHealthConnectBatch(this.db,userId,batch,timezone)}
-  async rebuildHealthConnect(userId:string,timezone:string){return withImportRescore(this,userId,timezone,onHeart=>healthConnect.rebuildHealthConnect(this.db,userId,timezone,onHeart))}
+  async listOwedImportDays(userId: string) { return nativeHealth.listOwedImportDays(this.db, userId) }
+  async clearOwedImportDay(userId: string, day: string) { return nativeHealth.clearOwedImportDay(this.db, userId, day) }
+  async rebuildHealthConnect(userId:string,timezone:string){return withImportRescore(this,userId,timezone,owe=>healthConnect.rebuildHealthConnect(this.db,userId,timezone,owe))}
   async applyAppleHealthBatch(userId:string,batch:import('@trainingai/shared/validation/apple-health-import').AppleImportBatch,timezone?:string){return appleHealth.applyAppleHealthBatch(this.db,userId,batch,timezone)}
-  async rebuildAppleHealth(userId:string,timezone:string){return withImportRescore(this,userId,timezone,onHeart=>appleHealth.rebuildAppleHealth(this.db,userId,timezone,onHeart))}
+  async rebuildAppleHealth(userId:string,timezone:string){return withImportRescore(this,userId,timezone,owe=>appleHealth.rebuildAppleHealth(this.db,userId,timezone,owe))}
 
   /** Last daytime-HRV refit ATTEMPT per user (see maybeRefitDaytimeHrvModel). Static because the
    *  throttle must outlive any single repository instance within the process. */

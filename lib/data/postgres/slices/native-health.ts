@@ -8,6 +8,7 @@ import { initialSourceMap, mergeSet, type SourceColumn } from '../../health-sour
 import type { getDb } from '../client';
 import * as s from '../schema';
 import { lockAccountRow } from '@/lib/coach/lock-wait'
+import type { OwedImportDay, OweImportDay } from '../../repository'
 
 type Db = ReturnType<typeof getDb>;
 export type NativeHealthSource = 'apple_health' | 'health_connect_native';
@@ -93,6 +94,23 @@ export async function queueHealthDays(
       });
 }
 
+export async function listOwedImportDays(db: Db, userId: string) {
+  const state = s.nativeHealthProjectionDays;
+  const rows = await db
+    .select({ day: state.day, daily: state.daily })
+    .from(state)
+    .where(and(eq(state.userId, userId), sql`${state.daily} ? 'owed'`));
+  return rows.map((row) => ({ day: row.day, owed: row.daily!.owed as OwedImportDay }));
+}
+
+export async function clearOwedImportDay(db: Db, userId: string, day: string) {
+  const state = s.nativeHealthProjectionDays;
+  await db
+    .update(state)
+    .set({ daily: sql`NULLIF(${state.daily} - 'owed', '{}'::jsonb)` })
+    .where(and(eq(state.userId, userId), eq(state.day, day), sql`${state.daily} ? 'owed'`));
+}
+
 /** The readings come back in no fixed order, so the same mean can differ in its last digit. */
 const nightValueChanged = (before: number | null | undefined, after: number | null | undefined) =>
   before == null || after == null ? (before ?? null) !== (after ?? null) : Math.abs(after - before) > 1e-6;
@@ -103,7 +121,7 @@ export async function rebuildNativeHealth(
   source: NativeHealthSource,
   timezone: string,
   project: (db: Db, from: Date, to: Date) => Promise<ReturnType<typeof projectDeviceHealth>>,
-  onHeartChanged?: (at: readonly Date[]) => void,
+  owe?: OweImportDay,
 ) {
   // #3774: the heart-rate rows this rebuild deletes or writes, reported once it has committed so the
   // kept part of the observed profile is dropped for a change to an earlier day.
@@ -353,6 +371,14 @@ export async function rebuildNativeHealth(
             ),
           );
       }
+      // #5235: kept in this transaction, so a day whose scoring is lost is still known. The first
+      // value stored wins: it is what the day's scores were made from.
+      const heartDays = new Set(heartChanged.map((at) => formatInTimeZone(at, timezone, 'yyyy-MM-dd')));
+      const stateDaily = (row: (typeof days)[number]) => {
+        const projected = daily.find((day) => day.date === row.day) ?? null;
+        const owed = owe?.(row.day, heartDays.has(row.day), row.daily?.owed as OwedImportDay | undefined);
+        return owed ? { ...projected, owed } : projected;
+      };
       await tx
         .insert(state)
         .values(
@@ -361,7 +387,7 @@ export async function rebuildNativeHealth(
             source,
             day: row.day,
             pending: false,
-            daily: daily.find((day) => day.date === row.day) ?? null,
+            daily: stateDaily(row),
           })),
         )
         .onConflictDoUpdate({
@@ -385,6 +411,5 @@ export async function rebuildNativeHealth(
     };
   });
   dropObservedHrDayFor(userId, heartChanged);
-  onHeartChanged?.(heartChanged);
   return done;
 }

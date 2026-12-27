@@ -5,8 +5,10 @@
  * the readiness read stores only today, and the finished-day scorer ran only for Oura writes. Last
  * night starts before midnight, so each morning's import emptied yesterday.
  *
- * {@link withImportRescore} reads each day's inputs before and after the rebuild, and acts only on a
- * finished day whose inputs differ. Today is left to the rebuild's own clear and the next read.
+ * {@link withImportRescore} reads each day's inputs before the rebuild, which stores their hashes on
+ * the days it rewrites (`owed`), and acts only on a finished day whose inputs now differ. A day stays
+ * owed until it is scored, so a failure or a restart in between is made good by the next import.
+ * Today is left to the rebuild's own clear and the next read.
  *
  * - **Sleep Score:** the night changed → `scoreNightForDate`, or cleared when the night is gone.
  * - **Readiness:** the night, HRV or resting heart rate changed → `scoreFinishedDayReadiness`, the
@@ -18,13 +20,14 @@
  *   changes is never visited, so this is not a backfill.
  * - **A day Oura fed is never touched** (#3077).
  */
-import { formatInTimeZone } from 'date-fns-tz'
-import type { WorkoutRepository } from '@/lib/data/repository'
+import { createHash } from 'node:crypto'
+import type { OwedImportDay, OweImportDay, WorkoutRepository } from '@/lib/data/repository'
+import { createSlotGate } from '@/lib/data/postgres/slot-gate'
 import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { HR_RETENTION_DAYS } from '@trainingai/shared/devices/hr-sample-limits'
 import { canonicalNightForDate, nightSessions } from '@trainingai/shared/health/sleep-night'
 import { SLEEP_SCORE_HISTORY_DAYS } from '@trainingai/shared/health/sleep-score-for-date'
-import { RESCORE_WINDOW_DAYS, changedNightDates, nightFingerprints, scoreNightForDate } from '@/lib/health/rescore-nights'
+import { RESCORE_WINDOW_DAYS, nightFingerprints, scoreNightForDate } from '@/lib/health/rescore-nights'
 import { scoreFinishedDayReadiness } from '@/lib/health/night-readiness'
 import { finaliseActivityDay } from '@/lib/health/activity-finalise-day'
 import { refreshUnansweredReadinessVerdict } from '@/lib/health/readiness-verdict-refresh'
@@ -63,16 +66,39 @@ function ouraFed(row: { readinessSource?: string | null; readinessContributors?:
     .some(c => typeof c?.source === 'string' && c.source.startsWith('oura'))
 }
 
-async function rescoreImportedDays(
+// An import keeps one connection (the user's lock) while its queries need more, so only a few run at
+// once and everyone else waits holding none. The pool has ten.
+const importGate = createSlotGate(() => 3)
+
+const hash = (value: string | undefined) =>
+  value === undefined ? null : createHash('sha1').update(value).digest('base64url').slice(0, 16)
+
+const owedHashes = (inputs: DayInputs, day: string) =>
+  ({ night: hash(inputs.night.get(day)), vitals: hash(inputs.vitals.get(day)), movement: hash(inputs.movement.get(day)) })
+
+async function rescoreOwedDays(
   repo: WorkoutRepository, userId: string, tz: string, from: string, today: string,
-  before: DayInputs, heartDays: ReadonlySet<string>,
 ): Promise<void> {
+  const owedRows = await repo.listOwedImportDays(userId)
+  if (owedRows.length === 0) return
   const { sessions, inputs: after } = await readDayInputs(repo, userId, tz, from, today)
-  const changed = (side: keyof DayInputs) => new Set(changedNightDates(before[side], after[side]).filter(d => d < today))
-  const night = changed('night')
-  const vitals = changed('vitals')
-  const movement = changed('movement')
-  for (const day of heartDays) if (day >= from && day < today) movement.add(day)
+  const night = new Set<string>()
+  const vitals = new Set<string>()
+  const movement = new Set<string>()
+  const done = new Set<string>()
+  for (const { day, owed } of owedRows) {
+    done.add(day)
+    // Today belongs to the next read, and an older day is past what these reads cover.
+    if (day < from || day >= today) continue
+    const now = owedHashes(after, day)
+    if (owed.night !== now.night) night.add(day)
+    if (owed.vitals !== now.vitals) vitals.add(day)
+    if (owed.movement !== now.movement || owed.heart) movement.add(day)
+  }
+  for (const day of done) {
+    if (night.has(day) || vitals.has(day) || movement.has(day)) continue
+    await repo.clearOwedImportDay(userId, day)
+  }
   // Oldest first: a day's activity is scored before the next day's readiness reads it.
   const days = [...new Set([...night, ...vitals, ...movement])].sort()
   if (days.length === 0) return
@@ -85,7 +111,10 @@ async function rescoreImportedDays(
   for (const day of days) {
     const row = rows.get(day)
     const tonight = canonicalNightForDate(nights, day, tz)
-    if (ouraFed(row) || tonight?.durationSource?.startsWith('oura')) continue
+    if (ouraFed(row) || tonight?.durationSource?.startsWith('oura')) {
+      await repo.clearOwedImportDay(userId, day)
+      continue
+    }
     const recent = day >= fillFrom
     try {
       const storedSleep = row?.sleepScore != null
@@ -115,6 +144,7 @@ async function rescoreImportedDays(
       const finalised = (row?.activityContributors as { finalisedAt?: unknown } | null | undefined)?.finalisedAt != null
       // Recent days only: scoring again also applies today's goals.
       if (movement.has(day) && finalised && recent) await finaliseActivityDay(repo, userId, tz, day, now)
+      await repo.clearOwedImportDay(userId, day)
     } catch (err) {
       logError(`[rescore-imported-days] scoring ${day} failed:`, err)
     }
@@ -122,32 +152,29 @@ async function rescoreImportedDays(
 }
 
 /**
- * Brackets one import rebuild. `rebuild` reports the instants whose heart rate it changed. Never
- * throws for the scoring: a failure on either side is logged and the rebuild's result is returned.
+ * Brackets one import rebuild. `rebuild` stores what `owe` answers on each day it rewrites. A failed
+ * read of the days beforehand fails the import with its days still pending; a failure in the scoring
+ * is logged and leaves the day owed.
  */
 export async function withImportRescore<T>(
   repo: WorkoutRepository, userId: string, timezone: string,
-  rebuild: (onHeartChanged: (at: readonly Date[]) => void) => Promise<T>,
+  rebuild: (owe: OweImportDay) => Promise<T>,
 ): Promise<T> {
   const tz = timezone || DEFAULT_TZ
-  return repo.withOuraSleepWriteLock(userId, async () => {
+  return importGate.run(() => repo.withOuraSleepWriteLock(userId, async () => {
     const today = todayInTz(tz)
     const from = shiftDateStr(today, -HR_RETENTION_DAYS)
-    let before: DayInputs | null = null
+    const { inputs: before } = await readDayInputs(repo, userId, tz, from, today)
+    const result = await rebuild((day, heartChanged, stored): OwedImportDay | undefined => {
+      if (stored) return { ...stored, heart: stored.heart || heartChanged }
+      if (day < from || day >= today) return undefined
+      return { ...owedHashes(before, day), heart: heartChanged }
+    })
     try {
-      before = (await readDayInputs(repo, userId, tz, from, today)).inputs
+      await rescoreOwedDays(repo, userId, tz, from, today)
     } catch (err) {
-      logError('[rescore-imported-days] could not read the days before an import:', err)
-    }
-    const heartDays = new Set<string>()
-    const result = await rebuild(at => { for (const t of at) heartDays.add(formatInTimeZone(t, tz, 'yyyy-MM-dd')) })
-    if (before) {
-      try {
-        await rescoreImportedDays(repo, userId, tz, from, today, before, heartDays)
-      } catch (err) {
-        logError('[rescore-imported-days] re-scoring after an import failed:', err)
-      }
+      logError('[rescore-imported-days] re-scoring after an import failed:', err)
     }
     return result
-  })
+  }))
 }

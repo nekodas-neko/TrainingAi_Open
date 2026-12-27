@@ -406,6 +406,18 @@ export interface PushResult {
   filed?: Array<{ id: string; rowId: string }>;
 }
 
+/** #5235: hashes of a day's inputs when it was last scored, kept while it waits to be scored again. */
+export interface OwedImportDay {
+  night: string | null
+  vitals: string | null
+  movement: string | null
+  /** An import changed the day's heart rate, which the hashes do not cover. */
+  heart: boolean
+}
+
+/** What a rebuild stores on a day it rewrites; undefined for a day no score is owed on. */
+export type OweImportDay = (day: string, heartChanged: boolean, stored: OwedImportDay | undefined) => OwedImportDay | undefined
+
 export interface UserGoals {
   stepsGoal: number | null
   stepsGoalType: 'daily' | 'weekly' | null
@@ -641,6 +653,9 @@ export const NO_PHASE_STATE: ProgramPhaseState = { phases: [], sessionCounts: ne
 
 export interface WorkoutRepository {
   applyHealthConnectBatch(userId:string,batch:import('@trainingai/shared/validation/health-connect-import').AcceptedHealthConnectBatch,timezone?:string):Promise<{accepted:number;deleted:number}>;
+  /** Every day, from any import source, still owed a re-score (#5235). One day can appear twice. */
+  listOwedImportDays(userId: string): Promise<{ day: string; owed: OwedImportDay }[]>
+  clearOwedImportDay(userId: string, day: string): Promise<void>
   rebuildHealthConnect(userId:string,timezone:string):Promise<{measurements:number;nights:number;days:number;heartRate:number;completedAt:string;hrv:{method:'RMSSD';value:number;at:string;source:string}|null}>;
   applyAppleHealthBatch(userId:string,batch:import('@trainingai/shared/validation/apple-health-import').AppleImportBatch,timezone?:string):Promise<{accepted:number;deleted:number}>;
   rebuildAppleHealth(userId:string,timezone:string):Promise<{measurements:number;nights:number;days:number;heartRate:number;completedAt:string;hrv:{method:'SDNN';value:number;at:string;source:string}|null}>;

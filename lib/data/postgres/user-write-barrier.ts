@@ -1,4 +1,5 @@
 import { getPool } from './client'
+import { createSlotGate } from './slot-gate'
 import { signedInBeforeCutoff } from '@/lib/auth/session-cutoff'
 
 /**
@@ -45,24 +46,11 @@ export function maxBarrierHolders(poolMax = getPool().options.max ?? 10): number
   return Math.max(1, Math.min(4, Math.floor((poolMax - 1) / 2)))
 }
 
-let holders = 0
-const waiting: Array<() => void> = []
-
-async function acquireSlot(): Promise<void> {
-  if (holders < maxBarrierHolders()) { holders++; return }
-  // The slot is handed over by `releaseSlot`, which keeps `holders` unchanged on a hand-over.
-  await new Promise<void>(resolve => waiting.push(resolve))
-}
-
-function releaseSlot(): void {
-  const next = waiting.shift()
-  if (next) next()
-  else holders--
-}
+const gate = createSlotGate(() => maxBarrierHolders())
 
 /** Test seam: covered writes holding a lock connection right now, and those queued for one. */
 export function barrierOccupancy(): { holders: number; waiting: number } {
-  return { holders, waiting: waiting.length }
+  return gate.occupancy()
 }
 
 const lockKey = (userId: string) => `user-writes:${userId.toLowerCase()}`
@@ -72,12 +60,7 @@ export async function withUserWriteBarrier<T>(
   signedInAt: number | undefined,
   run: () => Promise<T>,
 ): Promise<T | typeof CUT_OFF> {
-  await acquireSlot()
-  try {
-    return await holdBarrier(userId, signedInAt, run)
-  } finally {
-    releaseSlot()
-  }
+  return gate.run(() => holdBarrier(userId, signedInAt, run))
 }
 
 async function holdBarrier<T>(
