@@ -369,9 +369,14 @@ function confirmedOperation(state: NutritionState, op: NutritionOperation) {
   }
   if (op.domain === 'supplement_logs') {
     const s = state.data.supplements.find((x) => x.id === p.supplementId);
+    // #5257: no longer listed, so deleted elsewhere. The server took the dose and keeps it; the
+    // list this follows a successful read of can never show it.
+    if (!s) {
+      return true;
+    }
     return p.deleted
-      ? !!s && !s.loggedToday
-      : !!s?.loggedToday &&
+      ? !s.loggedToday
+      : !!s.loggedToday &&
           matches(s.loggedDose, {
             amount: p.amount ?? null,
             unit: p.unit ?? null,

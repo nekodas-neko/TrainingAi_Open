@@ -1983,3 +1983,114 @@ test('an edit to a supplement deleted elsewhere is dropped and leaves the list (
     'A supplement you changed had been deleted, so the change was not saved.',
   ]);
 });
+
+// #5257: another phone or the web deleted a supplement this phone then ticks. The server stores the
+// dose; the list no longer names the supplement, so the accepted tick is settled and nothing is said.
+async function tickedDeletedElsewhere() {
+  const f = fixture();
+  f.supplements.push(
+    supplementSchema.parse({
+      id: id(150),
+      name: 'Test tablet',
+      dose: null,
+      defaultAmount: 1,
+      unit: 'mg',
+      active: true,
+      sortOrder: 0,
+      reminderEnabled: false,
+      reminderTime: null,
+      loggedToday: false,
+    }),
+  );
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  const [tablet] = store.view(date).supplements;
+  return { f, store, tablet };
+}
+function assertSettled(store: NutritionStore) {
+  assert.equal(store.getSnapshot().operations.length, 0, 'nothing left queued');
+  assert.equal(store.failed().length, 0, 'nothing in Sync health');
+  assert.deepEqual(store.getSnapshot().setAside, [], 'nothing was lost, so nothing is said');
+  assert.deepEqual(store.view(date).supplements, []);
+}
+
+test('a tick of a supplement deleted elsewhere is stored and settled (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  f.supplements.splice(0);
+  await store.logSupplement(tablet, date);
+  await syncTimes(store, 1);
+  assertSettled(store);
+  assert.equal(f.sent.filter((op) => op.domain === 'supplement_logs').length, 1);
+});
+
+test('a tick and an untick queued for it both settle (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  f.supplements.splice(0);
+  f.online(false);
+  await store.logSupplement(tablet, date);
+  await store.logSupplement(store.view(date).supplements[0], date);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 3, f);
+  assertSettled(store);
+});
+
+test('a tick whose answer was lost settles when it is sent again (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  f.supplements.splice(0);
+  f.lost();
+  await store.logSupplement(tablet, date);
+  await syncTimes(store, 3, f);
+  assertSettled(store);
+});
+
+test('a tick already in Sync health clears on Retry (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  // Listed but not showing the tick, until the app has given up on it.
+  const listed = f.supplements[0];
+  const post = f.connection.post;
+  f.connection.post = async (path: string, body: unknown) => {
+    const answer = await post(path, body);
+    listed.loggedToday = false;
+    return answer;
+  };
+  await store.logSupplement(tablet, date);
+  await syncTimes(store, 6, f);
+  assert.equal(store.failed().length, 1);
+  f.supplements.splice(0);
+  await store.retryRejected(store.failed()[0].id);
+  await syncTimes(store, 1, f);
+  assertSettled(store);
+});
+
+test('the phone\'s own queued delete still goes after its tick (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  f.supplements.splice(0);
+  f.online(false);
+  await store.logSupplement(tablet, date);
+  await store.enqueue([{ domain: 'supplements', date, payload: { id: tablet.id, deleted: true } }]);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 3, f);
+  assertSettled(store);
+  assert.equal(f.sent.some((op) => op.domain === 'supplements' && op.payload.deleted === true), true);
+});
+
+test('a tick answered after an account switch stays queued (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  f.supplements.splice(0);
+  const post = f.connection.post;
+  f.connection.post = async (path: string, body: unknown) => {
+    const answer = await post(path, body);
+    store.cancel();
+    return answer;
+  };
+  await store.logSupplement(tablet, date);
+  await store.sync();
+  const reopened = f.make();
+  f.connection.post = async () => {
+    throw new Error('offline');
+  };
+  await reopened.initialize();
+  assert.equal(reopened.getSnapshot().operations.length, 1);
+});
