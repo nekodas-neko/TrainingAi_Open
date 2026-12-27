@@ -68,6 +68,11 @@ DATABASE_URL="$DATABASE_URL" SCRATCH_URL="$PRE_SCRATCH_URL" PASSPHRASE="$PASSPHR
   OUT_DIR="$OUT_DIR" LABEL=pre-restore GITHUB_OUTPUT='' GITHUB_STEP_SUMMARY='' \
   "$(dirname "$0")/db-backup-verified.sh"
 
+# The restore makes schema_migrations again, so its object id tells afterwards whether it landed,
+# even when both sides record the same migrations.
+BEFORE_OID="$("$PSQL" "$DATABASE_URL" -XAtc "select coalesce(to_regclass('public.schema_migrations')::oid::text, 'none')")"
+echo "schema_migrations is object $BEFORE_OID on production before the restore."
+
 echo "Replacing production with $NAME…"
 # One transaction, opened and committed inside the file: if any statement fails, or the job is
 # cancelled or times out, production is left exactly as it was. (Not psql's --single-transaction,
@@ -77,7 +82,6 @@ echo "Replacing production with $NAME…"
 status=0
 "$PSQL" -X -q -v ON_ERROR_STOP=1 -f "$WORK/replace.sql" "$DATABASE_URL" \
   > /dev/null 2> "$WORK/prod-restore.log" || status=$?
-COMPARE="The backup has $CHECK_MIGRATIONS migrations (newest applied $AS_OF): compare with \`select count(*), max(applied_at) from schema_migrations\` on production."
 # 3 is a statement failing under ON_ERROR_STOP, so COMMIT was never reached. Anything else (2 is a
 # lost connection) can happen after the server has been sent the COMMIT.
 if [ "$status" = 3 ]; then
@@ -85,12 +89,12 @@ if [ "$status" = 3 ]; then
   tail -20 "$WORK/prod-restore.log"
   exit 1
 elif [ "$status" != 0 ]; then
-  summary "::error::The restore stopped with psql exit code $status, so whether production was replaced is UNKNOWN. $COMPARE"
+  summary "::error::The restore stopped with psql exit code $status, so whether production was replaced is UNKNOWN. On production run \`select 'schema_migrations'::regclass::oid\`: a number other than $BEFORE_OID means the restore landed, $BEFORE_OID means it did not."
   tail -20 "$WORK/prod-restore.log"
   exit 1
 fi
 if ! LIVE_MIGRATIONS="$("$PSQL" "$DATABASE_URL" -XAtc 'select count(*) from schema_migrations')"; then
-  summary "::warning::Production WAS replaced with \`$NAME\`. Only the count afterwards failed. $COMPARE"
+  summary "::warning::Production WAS replaced with \`$NAME\`. Only the count afterwards failed; the backup has $CHECK_MIGRATIONS migrations (newest applied $AS_OF)."
   LIVE_MIGRATIONS=""
 elif [ "$LIVE_MIGRATIONS" != "$CHECK_MIGRATIONS" ]; then
   summary "::error::Production WAS replaced with \`$NAME\`, but it records $LIVE_MIGRATIONS migrations where the backup has $CHECK_MIGRATIONS. An app start since the restore would add some; check before going on. The pre-restore backup is on this run."

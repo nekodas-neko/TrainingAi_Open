@@ -52,8 +52,11 @@ without one.
   any error, or if the job is cancelled, production is left as it was. It waits for the app's
   in-flight queries, and the app's requests wait while it runs. **Anything the app writes after the
   pre-restore backup and before the restore takes its locks is lost, and is in neither backup.**
-  "Unchanged" is only said when a statement failed. If the connection is lost, the run says the
-  outcome is unknown: compare `schema_migrations` with the backup's.
+  "Unchanged" is only said when a statement failed. If the connection is lost, or the job is
+  cancelled or times out while replacing, the outcome is unknown. The log prints the object id of
+  `schema_migrations` before it starts; run `select 'schema_migrations'::regclass::oid` on
+  production. A **different** number means the restore landed, the **same** number means it did
+  not. (The migrations listed can't tell: both sides match when none has run since the backup.)
 - **Which version to run against the restored data.** Every start applies whatever migrations the
   running release has and the database doesn't record. So:
   - **The release, or its migration, is why you are restoring:** first **Release** with

@@ -283,11 +283,28 @@ describe.skipIf(reason !== null)('scripts/db-restore.sh over a newer database (#
     expect(result.status).toBe(1)
   }, 120_000)
 
-  it('says the outcome is unknown when the connection is lost while applying', () => {
+  const tableOid = () => sql(url(db.live), `select 'schema_migrations'::regclass::oid`)
+  const oidInMessage = (out: string) => /a number other than (\d+) means the restore landed/.exec(out)?.[1]
+
+  it('says the outcome is unknown when the connection is lost after the restore landed', () => {
+    const before = tableOid()
     const result = restore({ PG_BIN: afterReplacing('exit 2') })
+    expect(oidInMessage(result.stdout)).toBe(before)
+    expect(tableOid()).not.toBe(before)
     expect(result.stdout).toContain('UNKNOWN')
     expect(result.stdout).toContain('schema_migrations')
     expect(result.stdout).not.toContain('production is unchanged')
+    expect(result.status).toBe(1)
+  }, 120_000)
+
+  it('gives the object id that shows a restore did not land', () => {
+    const before = tableOid()
+    const bin = binWith('psql', `
+      for a in "$@"; do case "$a" in */replace.sql) exit 2 ;; esac; done
+      exec "$REAL" "$@"`)
+    const result = restore({ PG_BIN: bin })
+    expect(oidInMessage(result.stdout)).toBe(before)
+    expect(tableOid()).toBe(before)
     expect(result.status).toBe(1)
   }, 120_000)
 
