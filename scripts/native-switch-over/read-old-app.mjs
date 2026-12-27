@@ -60,6 +60,12 @@ export function findInCopy(entries) {
   return { database, storage: storage.slice(0, -1), sidecars: entries.filter((e) => e.startsWith(`${database}-`)) };
 }
 
+/** `node:sqlite` needs no flag from 22.13. */
+export function nodeIsNewEnough(version) {
+  const [major, minor] = version.split('.').map(Number);
+  return major > 22 || (major === 22 && minor >= 13);
+}
+
 async function readStorage(profile, executablePath) {
   const { chromium } = await import('@playwright/test');
   const open = (which) => chromium.launchPersistentContext(profile, { ...which, serviceWorkers: 'block' });
@@ -77,6 +83,9 @@ async function readStorage(profile, executablePath) {
 }
 
 async function main(tarPath, executablePath) {
+  if (!nodeIsNewEnough(process.versions.node)) {
+    throw new Error(`This needs Node 22.13 or newer; this is ${process.versions.node}. Update Node, or the Orchestrator reads the copy.`);
+  }
   const tar = resolve(tarPath);
   const run = (args) => execFileSync('tar', args, { cwd: dirname(tar), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   let listing;

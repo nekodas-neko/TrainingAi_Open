@@ -147,7 +147,7 @@ Connect.
       node scripts/native-switch-over/read-old-app.mjs native-switch-over-backups\old-app\data.tar > native-switch-over-backups\old-app\read.txt
       ```
       It prints the outbox and the browser storage the app keeps, from a temporary copy, with no app
-      code running and nothing sent anywhere. It needs the repo's packages installed, and uses
+      code running and nothing sent anywhere. It needs **Node 22.13 or newer** (`node -v`) and the repo's packages installed, and uses
       Playwright's Chromium or the installed Chrome. It was tried on a profile made by a desktop
       Chromium, **not on a copy from the phone**. If it fails, or says it read no storage, **the
       Orchestrator reads it with the owner on the day. Stop there**: don't open the app to look in

@@ -31,6 +31,13 @@ describe('assertWholeArchive', () => {
   })
 })
 
+describe('nodeIsNewEnough', () => {
+  it.each([['22.12.0', false], ['20.19.0', false], ['22.13.0', true], ['24.1.0', true]])('%s', async (version, ok) => {
+    const { nodeIsNewEnough } = await load()
+    expect(nodeIsNewEnough(version)).toBe(ok)
+  })
+})
+
 describe('findInCopy', () => {
   it('finds the database, its sidecars and the storage folder', async () => {
     const { findInCopy } = await load()
