@@ -26,7 +26,7 @@ afterAll(async () => {
   if (canRun) await getPool().query('DELETE FROM users WHERE id=ANY($1::uuid[])', [users])
 })
 
-async function useForDays(user: string, days: string[], tz = TZ) {
+async function liveThrough(user: string, days: string[], tz = TZ) {
   for (const [i, day] of days.entries()) {
     setClock(day, '07:30', tz)
     await importBatch(repo, user, tz, [steps(shiftDateStr(day, -1), tz, 4000 + i * 100), ...night(day, tz, i)])
@@ -42,7 +42,7 @@ describe.skipIf(!canRun)('a finished day after a later import', () => {
   const person = async (length = 8) => {
     const days = run(yesterday(), length)
     const user = await newPerson(users, TZ)
-    await useForDays(user, days)
+    await liveThrough(user, days)
     setClock(realToday(TZ), '07:00', TZ)
     return { user, days, day: days[4] }
   }
@@ -110,7 +110,7 @@ describe.skipIf(!canRun).each([
   it('keeps every day its scores', async () => {
     const days = run(shiftDateStr(change, 2), 5)
     const user = await newPerson(users, tz)
-    await useForDays(user, days, tz)
+    await liveThrough(user, days, tz)
     expect(scored(await storedDays(user))).toEqual({ sleep: days, readiness: days })
   }, 60_000)
 })

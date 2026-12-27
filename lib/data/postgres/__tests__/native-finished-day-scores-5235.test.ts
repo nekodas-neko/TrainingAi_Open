@@ -34,7 +34,7 @@ async function morningRead(user: string) {
 }
 
 /** Each morning: yesterday's evening steps and last night arrive, then the app is opened. */
-async function useForDays(user: string, days: string[]) {
+async function liveThrough(user: string, days: string[]) {
   for (const [i, day] of days.entries()) {
     setClock(day, '07:30', TZ)
     await importBatch(repo, user, TZ, [steps(shiftDateStr(day, -1), TZ, 4000 + i * 100), ...night(day, TZ, i)])
@@ -48,7 +48,7 @@ describe.skipIf(!canRun)('a person with no ring, over eighteen days', () => {
   it('keeps every day its readiness and Sleep Score', async () => {
     const days = Array.from({ length: DAYS }, (_, i) => shiftDateStr(lastDay(), i - (DAYS - 1)))
     const user = await newPerson(users, TZ)
-    await useForDays(user, days)
+    await liveThrough(user, days)
     const held = scored(await storedDays(user))
     expect(held.sleep).toEqual(days)
     expect(held.readiness).toEqual(days)
@@ -57,7 +57,7 @@ describe.skipIf(!canRun)('a person with no ring, over eighteen days', () => {
   it('does not move a stored score when the same records arrive again', async () => {
     const days = Array.from({ length: 6 }, (_, i) => shiftDateStr(lastDay(), i - 5))
     const user = await newPerson(users, TZ)
-    await useForDays(user, days)
+    await liveThrough(user, days)
     const before = await storedDays(user)
     await importBatch(repo, user, TZ, days.flatMap((day, i) => night(day, TZ, i)))
     const after = await storedDays(user)
