@@ -14,7 +14,6 @@ import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import type { Pool } from 'pg'
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
-import { ActivityStore, deadLettered } from '../../../mobile/src/features/activities/data/ActivityStore'
 import { rng } from './two-phone/rng'
 
 const canRun = !!process.env.DATABASE_URL
@@ -26,6 +25,27 @@ vi.mock('@/lib/observability', () => ({ reportServerError: () => {} }))
 vi.mock('@/lib/observability/log-error', () => ({ logError: () => {} }))
 vi.mock('@/lib/native-builds/record-sighting', () => ({ recordNativeBuildSighting: async () => {} }))
 vi.mock('@/lib/health/walking-plan-service', () => ({ settleWalkingPlanSoon: () => {} }))
+
+// Loaded by a path tsc does not follow: the store's imports reach React Native's types, which
+// replace Node's timer types for the whole test type check.
+const STORE = '../../../mobile/src/features/activities/data/ActivityStore'
+interface Store {
+  initialize(): Promise<unknown>
+  sync(): Promise<unknown>
+  cancel(): void
+  saveRecord(payload: unknown, held?: object): Promise<void>
+  noteDeleting(id: string): Promise<unknown>
+  getSnapshot(): {
+    error: string | null
+    rows: { pending: boolean; payload: { title: string }; rejected?: { error: string; attempts: number } }[]
+  }
+}
+interface StoreModule {
+  ActivityStore: new (
+    storage: object, connection: object, uuid: () => string, invalidate: () => void, now: () => number,
+  ) => Store
+  deadLettered: (row: object) => boolean
+}
 
 const TZ = 'Australia/Brisbane'
 const SEEDS = Number(process.env.ACTIVITY_SIM_SEEDS ?? 15)
@@ -42,7 +62,7 @@ const send = (path: string, body: unknown, method = 'POST') => new NextRequest(`
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 })
 
-async function runSeed(pool: Pool, routes: Routes, seed: number): Promise<string[]> {
+async function runSeed(pool: Pool, routes: Routes, app: StoreModule, seed: number): Promise<string[]> {
   const { next: random, pick } = rng(seed)
   const userId = crypto.randomUUID()
   session.userId = userId
@@ -101,7 +121,7 @@ async function runSeed(pool: Pool, routes: Routes, seed: number): Promise<string
       },
     }
     const open = async () => {
-      const store = new ActivityStore(storage, connection as never, () => crypto.randomUUID(), () => {}, () => clock)
+      const store = new app.ActivityStore(storage, connection, () => crypto.randomUUID(), () => {}, () => clock)
       await store.initialize()
       return store
     }
@@ -198,7 +218,7 @@ async function runSeed(pool: Pool, routes: Routes, seed: number): Promise<string
       for (const row of phone.store.getSnapshot().rows) {
         // A second activity at a taken minute is refused and listed for the person; that is all.
         if (!row.pending) continue
-        if (!deadLettered(row) || !row.rejected!.error.includes('Another activity is already logged')) {
+        if (!app.deadLettered(row) || !row.rejected!.error.includes('Another activity is already logged')) {
           problems.push(`phone ${no} still holds ${row.payload.title}: ${row.rejected?.error ?? "not sent " + phone.store.getSnapshot().error}`)
         }
       }
@@ -221,12 +241,14 @@ async function runSeed(pool: Pool, routes: Routes, seed: number): Promise<string
 describe.skipIf(!canRun)('two phones and the web saving activities', () => {
   let pool: Pool
   let routes: Routes
+  let app: StoreModule
 
   beforeAll(async () => {
     const { getPool } = await import('@/lib/data/postgres/client')
     await (await import('@/lib/data')).getRepositoryAsync()
     const activityLogs = await import('@/app/api/activity-logs/route')
     pool = getPool()
+    app = await import(/* @vite-ignore */ STORE)
     routes = {
       push: (await import('@/app/api/sync/push/route')).POST as never,
       pull: (await import('@/app/api/sync/pull/route')).GET as never,
@@ -239,7 +261,7 @@ describe.skipIf(!canRun)('two phones and the web saving activities', () => {
   it(`ends with the same rows and nothing lost, seeds ${FIRST} to ${FIRST + SEEDS - 1}`, async () => {
     const failed: string[] = []
     for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
-      const problems = await runSeed(pool, routes, seed)
+      const problems = await runSeed(pool, routes, app, seed)
       if (problems.length) failed.push(`seed ${seed}: ${problems.join('; ')}`)
     }
     expect(failed).toEqual([])
