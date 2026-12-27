@@ -1,6 +1,6 @@
 // What a day's weigh-ins add up to (#5237). Pure: no I/O.
 
-import { computeBodyComposition, hasValidImpedance, type CompositionProfile, type ScaleComposition, type ScaleCompositionInput } from './composition'
+import { computeBodyComposition, hasValidImpedance, type ScaleComposition, type ScaleCompositionInput } from './composition'
 
 export interface DayReading {
   measuredAt: Date
@@ -25,7 +25,7 @@ const MIN_DAY_WEIGHT_KG = 20
  */
 export function dayReadingFromSample(
   sample: { measuredAt: Date; decoded: Record<string, unknown> | null },
-  profile: Pick<ScaleCompositionInput, keyof CompositionProfile & keyof ScaleCompositionInput> | null,
+  profile: Pick<ScaleCompositionInput, 'heightCm' | 'ageYears' | 'sex'> | null,
 ): DayReading | null {
   const d = sample.decoded ?? {}
   const weightKg = typeof d.weightKg === 'number' && d.weightKg >= MIN_DAY_WEIGHT_KG ? d.weightKg : null
