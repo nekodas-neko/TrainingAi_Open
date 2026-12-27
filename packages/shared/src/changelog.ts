@@ -6,6 +6,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.558.0",
+    date: "2026-12-27",
+    changes: [
+      "Scores without an Oura ring: a finished day now keeps its readiness and Sleep Score. Before, the next morning's import from Apple Health or Health Connect removed them and nothing worked them out again. Days that already lost theirs stay as they are.",
+      "Today's scores: health data that arrives later in the day now clears a score only when it changes something that score uses. Before, an evening import could leave the day without scores if you didn't open the app again.",
+      "Sleep: a night you type in or correct for an earlier day now gets its score at once. When Oura moves a night to another day, its heart-rate variability and resting heart rate move with it.",
+      "Behind the scenes: errors in the server that used to go unrecorded are now recorded, without anything you typed. A request with a broken id gets a clear answer instead of a server error, and restoring a backup now works over a newer database.",
+    ],
+  },
+  {
     version: "1.557.0",
     date: "2026-12-26",
     changes: [
