@@ -101,9 +101,11 @@ async function clearToday(
 ): Promise<void> {
   const now = owedHashes(after, day)
   const was = owedHashes(rebuilt.before, day)
-  // This import's own change, or one a mark still holds because the process stopped before this ran.
-  const changed = (kind: 'night' | 'vitals' | 'movement') =>
-    was[kind] !== now[kind] || marks.some(m => m[kind] !== undefined && m[kind] !== OWED && m[kind] !== now[kind])
+  // Only this import's own change clears. One a mark still holds because the process stopped before
+  // this ran is owed and not cleared: a read since may have scored the day from it.
+  const changed = (kind: 'night' | 'vitals' | 'movement') => was[kind] !== now[kind]
+  const moved = (kind: 'night' | 'vitals' | 'movement') =>
+    changed(kind) || marks.some(m => m[kind] !== undefined && m[kind] !== OWED && m[kind] !== now[kind])
   const cleared = (kind: 'night' | 'vitals' | 'movement') => marks.some(m => m[kind] === OWED)
 
   const [row] = await repo.getOuraDailyDerived(userId, day, day)
@@ -118,7 +120,7 @@ async function clearToday(
   const ours = row?.readinessSource === 'generic-derived'
     ? sources.length === 0 || sources.includes(rebuilt.source)
     : row?.readinessSource == null && row?.readinessScore == null && (cleared('night') || cleared('vitals'))
-  const movementChanged = changed('movement') || rebuilt.heartDays.has(day) || marks.some(m => m.heart)
+  const movementChanged = changed('movement') || rebuilt.heartDays.has(day)
   const clear = {
     sleep: ours && changed('night') && row?.sleepScore != null,
     readiness: ours && (changed('night') || changed('vitals')) && row?.readinessScore != null,
@@ -128,9 +130,10 @@ async function clearToday(
   // A night or vitals score left standing under changed inputs is owed like a cleared one: no later
   // comparison would find the change.
   const owed: OwedImportDay = { heart: false }
-  if (cleared('night') || (changed('night') && (row?.sleepScore != null || row?.readinessScore != null))) owed.night = OWED
-  if (cleared('vitals') || (changed('vitals') && row?.readinessScore != null)) owed.vitals = OWED
-  if (cleared('movement') || clear.activity) owed.movement = OWED
+  if (cleared('night') || (moved('night') && (row?.sleepScore != null || row?.readinessScore != null))) owed.night = OWED
+  if (cleared('vitals') || (moved('vitals') && row?.readinessScore != null)) owed.vitals = OWED
+  const movementMissed = ours && (moved('movement') || marks.some(m => m.heart))
+  if (cleared('movement') || clear.activity || (movementMissed && row?.activityScore != null)) owed.movement = OWED
   // Said first: a score cleared with nothing owed would be lost.
   await repo.setOwedImportDay(userId, day, owed.night || owed.vitals || owed.movement ? owed : null)
   if (clear.sleep || clear.readiness || clear.activity) await repo.clearNightDerivedScores(userId, day, clear)

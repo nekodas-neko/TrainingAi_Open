@@ -133,6 +133,25 @@ describe.skipIf(!canRun)('a restart between the rebuild and today\'s clear', () 
   }, 60_000)
 })
 
+describe.skipIf(!canRun)('a read after a clear that never ran', () => {
+  const TZ = 'Australia/Brisbane'
+  it('keeps the scores it stored through a later import of steps', async () => {
+    const today = realToday(TZ)
+    const { user, before } = await morningOf(today, TZ)
+    setClock(today, '20:00', TZ)
+    vi.spyOn(repo, 'getOuraDailyDerived').mockRejectedValueOnce(new Error('made-up failure'))
+    await importBatch(repo, user, TZ, [shortened(today, TZ, 7, '19:00')])
+    await read(user, TZ)
+    const fresh = await stored(user, today)
+    expect(fresh.sleep).not.toBe(before.sleep)
+    await importBatch(repo, user, TZ, [walk('evening', today, '19:00', 9000, TZ)])
+    const later = await stored(user, today)
+    expect([later.sleep, later.readiness]).toEqual([fresh.sleep, fresh.readiness])
+    const after = await nextMorning(user, today, TZ)
+    expect([after.sleep, after.readiness]).toEqual([fresh.sleep, fresh.readiness])
+  }, 60_000)
+})
+
 describe.skipIf(!canRun)('a day holding a Sleep Score and no readiness', () => {
   const TZ = 'Australia/Brisbane'
   // Today's clear is for our own composite (#2992), so this score stands until a read or the day ends.
