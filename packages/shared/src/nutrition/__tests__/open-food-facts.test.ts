@@ -224,6 +224,11 @@ describe('offProductToNutrition with energy only in kJ', () => {
     expect(product({ energy_100g: 0 })?.calories).toBe(0)
   })
 
+  it('takes the per-100 g kcal over a per-serving kJ', () => {
+    expect(product({ 'energy-kcal_100g': 250, 'energy-kj_serving': 100 }, '40 g')?.calories).toBe(100)
+    expect(product({ 'energy-kcal_100g': 250, energy_serving: 100 }, '40 g')?.calories).toBe(100)
+  })
+
   it('prefers kcal where both are given', () => {
     expect(product({ 'energy-kcal_100g': 150, energy_100g: 836.8 })?.calories).toBe(150)
   })

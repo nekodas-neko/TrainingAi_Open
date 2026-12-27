@@ -125,7 +125,9 @@ export function offProductToNutrition(p: OffProduct): NutritionScanResult | null
     return 0
   }
 
-  const kcalServing = useServing ? offKcal(n, 'serving') : undefined
+  // A kcal figure for 100 g outranks the serving's kJ, which is only for a product with no kcal.
+  const servingCounts = useServing && (n['energy-kcal_serving'] != null || n['energy-kcal_100g'] == null)
+  const kcalServing = servingCounts ? offKcal(n, 'serving') : undefined
   const kcal100g = offKcal(n, '100g')
   if (kcalServing == null && kcal100g == null) return null
 
