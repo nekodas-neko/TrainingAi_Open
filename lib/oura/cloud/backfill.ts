@@ -137,7 +137,26 @@ export function validBackfillRange(from: string, to: string): boolean {
 type AbsentTombstoneType = 'workout' | 'session'
 const isAbsentTombstoneType = (t: OuraDocumentType): t is AbsentTombstoneType => t === 'workout' || t === 'session'
 
-export async function backfillOuraCloud(deps: OuraBackfillDeps, userId: string, opts: OuraBackfillOptions): Promise<OuraBackfillResult> {
+const reads = new Map<string, Promise<unknown>>()
+
+/** Whether a read for this user is running or waiting its turn in this process. */
+export function isOuraReadRunning(userId: string): boolean {
+  return reads.has(userId)
+}
+
+/**
+ * One read at a time per user in this process (#5262): the daily read, the connect backfill, an
+ * agent job and the phone's ask all come through here, and a second one waits for the first.
+ */
+export function backfillOuraCloud(deps: OuraBackfillDeps, userId: string, opts: OuraBackfillOptions): Promise<OuraBackfillResult> {
+  const next = (reads.get(userId) ?? Promise.resolve()).catch(() => {}).then(() => readOuraCloud(deps, userId, opts))
+  reads.set(userId, next)
+  const done = () => { if (reads.get(userId) === next) reads.delete(userId) }
+  void next.then(done, done)
+  return next
+}
+
+async function readOuraCloud(deps: OuraBackfillDeps, userId: string, opts: OuraBackfillOptions): Promise<OuraBackfillResult> {
   if (!validBackfillRange(opts.from, opts.to)) return { ok: false, error: 'invalid_range' }
   let token: string | null
   try {

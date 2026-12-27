@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   IDLE,
   createHandoffRunner,
+  ASKED_TIMEOUT_MS,
   currentHandoffState,
   hasLastNight,
   isMorning,
@@ -222,6 +223,7 @@ function world(overrides: Partial<HandoffDeps> & { outcome?: HandoffOutcome } = 
       log.push('wait');
       return 'landed';
     },
+    askServer: async () => false,
     setState: (state) => states.push(state),
     ...overrides,
   };
@@ -389,4 +391,54 @@ test('a wait that times out or is cancelled reloads nothing', async () => {
     await w.runner.run(false);
     assert.deepEqual(landed, [], outcome);
   }
+});
+
+// #5262. When the wait times out, the server is asked once to read Oura, then waited on once more.
+const askingWorld = (askServer: HandoffDeps['askServer'], outcomes: ('timeout' | 'landed')[]) => {
+  const waits: (number | undefined)[] = [];
+  let asked = 0;
+  const w = world({
+    wait: async (_day, timeoutMs) => {
+      waits.push(timeoutMs);
+      return outcomes[waits.length - 1]!;
+    },
+    askServer: async () => {
+      asked++;
+      return askServer();
+    },
+  });
+  return { ...w, waits, asked: () => asked };
+};
+
+test('a timed-out wait asks the server once and waits once more, automatic or manual', async () => {
+  for (const manual of [false, true]) {
+    const w = askingWorld(async () => true, ['timeout', 'landed']);
+    assert.deepEqual(await w.runner.run(manual), { kind: 'waited', outcome: 'returned', wait: 'landed' });
+    assert.equal(w.asked(), 1);
+    assert.deepEqual(w.waits, [undefined, ASKED_TIMEOUT_MS]);
+    assert.deepEqual(w.states.at(-1), IDLE);
+  }
+});
+
+test('a night still missing after the second wait reads as timed out, with no third', async () => {
+  const w = askingWorld(async () => true, ['timeout', 'timeout']);
+  await w.runner.run(false);
+  assert.equal(w.asked(), 1);
+  assert.equal(w.waits.length, 2);
+  assert.equal(w.states.at(-1)!.status, 'timeout');
+});
+
+test('a server that starts no read, or has no such route, leaves the timeout as before', async () => {
+  for (const ask of [async () => false, async () => Promise.reject(new Error('404'))]) {
+    const w = askingWorld(ask, ['timeout']);
+    assert.deepEqual(await w.runner.run(false), { kind: 'waited', outcome: 'returned', wait: 'timeout' });
+    assert.equal(w.waits.length, 1);
+    assert.equal(w.states.at(-1)!.status, 'timeout');
+  }
+});
+
+test('a night that lands in the first wait asks the server nothing', async () => {
+  const w = askingWorld(async () => true, ['landed']);
+  await w.runner.run(false);
+  assert.equal(w.asked(), 0);
 });
