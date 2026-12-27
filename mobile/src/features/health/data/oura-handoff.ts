@@ -9,6 +9,8 @@ export const OURA_PACKAGE = 'com.ouraring.oura';
 export const HAND_BACK_MS = 2_000;
 export const POLL_INTERVAL_MS = 5_000;
 export const POLL_TIMEOUT_MS = 120_000;
+// The second wait, after asking the server to read Oura itself (#5262).
+export const ASKED_TIMEOUT_MS = 60_000;
 // Local hours [start, end) that count as morning.
 const MORNING_START_HOUR = 4;
 const MORNING_END_HOUR = 12;
@@ -117,7 +119,9 @@ export type HandoffDeps = {
   open: (manual: boolean) => Promise<{ outcome: HandoffOutcome }>;
   // Oura opened but TrainingAi could not come back: automatic runs must stop.
   stayedBehind: (day: string) => Promise<void>;
-  wait: (day: string) => Promise<WaitOutcome>;
+  wait: (day: string, timeoutMs?: number) => Promise<WaitOutcome>;
+  // #5262: after a timeout, asks the server to read Oura. True when a read is now running.
+  askServer: () => Promise<boolean>;
   // #3667: the night arrived while waiting. Everything Home read before it existed is reloaded.
   nightLanded?: () => void;
   setState: (state: HandoffState) => void;
@@ -187,7 +191,11 @@ export function createHandoffRunner(deps: HandoffDeps) {
       return { kind: 'not_opened', outcome };
     }
     if (outcome === 'stayed_behind') await deps.stayedBehind(decision.day);
-    const wait = await deps.wait(decision.day);
+    let wait = await deps.wait(decision.day);
+    // Oura's notice may never have reached the server; a server that cannot be asked changes nothing.
+    if (wait === 'timeout' && (await deps.askServer().catch(() => false))) {
+      wait = await deps.wait(decision.day, ASKED_TIMEOUT_MS);
+    }
     if (wait === 'landed') deps.nightLanded?.();
     if (wait !== 'cancelled') {
       deps.setState(wait === 'landed' ? IDLE : { status: 'timeout', day: decision.day });
