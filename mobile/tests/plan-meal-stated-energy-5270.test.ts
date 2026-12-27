@@ -45,6 +45,23 @@ describe('a plan meal filled from a saved beer, on the phone (#5270)', () => {
     assert.equal(sanitiseFoodItemNutrition(food as never, food.source).calories, food.calories);
   });
 
+  // 52.3 kcal per 100 g over 31.2 from macros: just past 40% off, and just inside it once rounded to 52.
+  it('keeps a food that only the unrounded figure puts past the repair', async () => {
+    const soda = (statedEnergy: boolean) => [
+      {
+        name: 'Q5270 soda', weightG: 375, caloriesPer100g: 52.3, proteinPer100g: 0, carbsPer100g: 7.8,
+        fatPer100g: 0, ...(statedEnergy ? { statedEnergy } : {}),
+      },
+    ];
+    const food = await log(soda(true));
+    assert.equal(food.source, 'manual');
+    assert.equal(food.calories * food.quantityMultiplier, 195);
+
+    const unflagged = await log(soda(false));
+    assert.equal(unflagged.source, 'ai');
+    assert.equal(unflagged.calories * unflagged.quantityMultiplier, 116.25);
+  });
+
   it('copies to My foods with the same calories', () => {
     const items = ingredientItems(saved('manual'), 1, uuid);
     assert.equal(recipeTotals(items, []).calories, 150);
