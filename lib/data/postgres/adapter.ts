@@ -93,7 +93,7 @@ import { overnightRecoveryHours, recoveryContributors } from './slices/readiness
 import { ouraMovementSeries, ouraRecordingIncomplete, ouraAlgorithmVersion } from '@/lib/oura/cloud/sleep-recording-map'
 import { parseManualNight, isManualSleepRemoval, ManualSleepRemovePayloadSchema } from '@trainingai/shared/health/manual-sleep'
 import { PartialNightPayloadSchema } from '@trainingai/shared/health/partial-night'
-import { withNightRescore, partialNightRescore } from '@/lib/health/rescore-nights'
+import { withNightRescore, partialNightRescore, RESCORE_WINDOW_DAYS } from '@/lib/health/rescore-nights'
 import { withImportRescore } from '@/lib/health/rescore-imported-days'
 import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
@@ -4453,6 +4453,21 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * before it.
    */
   async saveManualSleepNight(
+    userId: string,
+    night: import('@trainingai/shared/health/manual-sleep').ManualSleepNight,
+  ): Promise<{ id: string | null; shadowed: boolean }> {
+    // #5235: a night typed or edited for an earlier day re-scores it, as a revised Oura night does:
+    // no later read would. Today's is stored by the next read, so it is left to it. A day older than
+    // the re-score window is named as the owner's own change, so it is scored too.
+    const tz = (await this.getUserById(userId))?.timezone ?? DEFAULT_TZ
+    const today = todayInTz(tz)
+    const write = () => this.writeManualSleepNight(userId, night)
+    if (night.date >= today) return write()
+    const old = night.date < shiftDateStr(today, -RESCORE_WINDOW_DAYS)
+    return withNightRescore(this, userId, write, saved => (old && saved.id && !saved.shadowed ? [night.date] : []))
+  }
+
+  private async writeManualSleepNight(
     userId: string,
     night: import('@trainingai/shared/health/manual-sleep').ManualSleepNight,
   ): Promise<{ id: string | null; shadowed: boolean }> {
