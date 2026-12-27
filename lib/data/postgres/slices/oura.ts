@@ -3649,19 +3649,24 @@ export function readinessClearSet() {
 
 /**
  * #3079. Nulls a day's stored Sleep Score and/or readiness when the night they were scored from has
- * changed or gone (an Oura revision or delete). `upsertOuraDailyDerived` COALESCEs, so it can never
+ * changed or gone (an Oura revision or delete), and its Activity score when an import changes today's
+ * movement (#5247). `upsertOuraDailyDerived` COALESCEs, so it can never
  * clear a column; this is the one statement that does, and only the named pillar's columns.
  * `updated_at` moves so the delta pull carries the nulls to the device (its apply writes every column
  * as sent), as `deleteManualSleepNight` does. Returns whether a row was changed.
  */
 export async function clearNightDerivedScores(
-  db: Db, userId: string, day: string, pillars: { sleep: boolean; readiness: boolean },
+  db: Db, userId: string, day: string, pillars: { sleep: boolean; readiness: boolean; activity?: boolean },
 ): Promise<boolean> {
   const set: Partial<typeof s.ouraDailyDerived.$inferInsert> = {}
   const present: SQL[] = []
   if (pillars.sleep) {
     Object.assign(set, { sleepScore: null, sleepContributors: null })
     present.push(isNotNull(s.ouraDailyDerived.sleepScore), isNotNull(s.ouraDailyDerived.sleepContributors))
+  }
+  if (pillars.activity) {
+    set.activityScore = null
+    present.push(isNotNull(s.ouraDailyDerived.activityScore))
   }
   if (pillars.readiness) {
     // #3086: the illness radar's fields are stored beside readiness from the same night inputs, so

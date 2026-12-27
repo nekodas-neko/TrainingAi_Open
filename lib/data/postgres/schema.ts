@@ -2619,7 +2619,7 @@ export const nativeHealthProjectionDays = pgTable(
     source: text('source', { enum: ['apple_health', 'health_connect_native'] }).notNull(),
     day: date('day', { mode: 'string' }).notNull(),
     pending: boolean('pending').notNull().default(true),
-    // The projected values, plus the rebuild's own marks (`unscoredOnly`, `owed`).
+    // The projected values, plus the rebuild's own marks (`owed`).
     daily: jsonb('daily').$type<Record<string, unknown>>(),
   },
   (t) => [
