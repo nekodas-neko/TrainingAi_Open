@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
     }
     // Reported only past the duplicate-name branch: a 409 is the user picking a taken name, not a
     // server fault, and logging it would bury real failures in routine noise.
-    reportServerError(e, { url: '/api/exercises' })
+    reportServerError(e, { userId: session.user.id, url: '/api/exercises' })
     return refusalResponse(e, 'Create failed')
   }
 }

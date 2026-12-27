@@ -42,10 +42,14 @@ percentages on #2354 every tick, because the tiers follow them.
    ([`canonical-runtime-android.md`](../../canonical-runtime-android.md#trainingai-dev--unreleased-code-on-the-phone-2367)).
 5. **Close out.** When a thread's PR is merged, confirm every issue in it is closed with a comment,
    remove its worktree (`git worktree remove`), and drop it from your list.
-6. **Phone backlog: work down the checklist on #4997** (owner, 23 Dec). A built issue is closed when
+6. **Phone backlog: run the current sitting, then the checklist on #4997.** The first line of #4997
+   names the sitting to run first (today #5231) while there is one. Run that issue from top to bottom,
+   on one build, tick its lines there, and finish with one comment on it. Start no new thread while it
+   runs, and don't start #4997 from the top until the sitting is done. A built issue is closed when
    it merges and keeps `needs: device`, which on a closed issue means "built, not yet seen on the
    phone". #4997 has every check you can run alone, in running order; #4998 has the ones that need
-   the owner. With the phone on USB and no device pass waiting from step 4, take the next section.
+   the owner. With the phone on USB, no sitting named and no device pass
+   waiting from step 4, take the next section.
    - **Pass:** tick the line on #4997 and take `needs: device` off the issue.
    - **Fail:** open a new `type: bug` with what was on screen, the build number and a link to the old
      issue, label it `agent: bugfix`, and write its number after the line. The old issue stays closed.

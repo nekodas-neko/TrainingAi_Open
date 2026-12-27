@@ -137,6 +137,8 @@ export interface LocalStore {
    * mutation still goes to the server, which quarantines it when it has no night either.
    */
   setManualSleepStartLocally(date: string, at: string | null): Promise<void>;
+  /** #5258: the server says every night of this date is removed; this copy follows. */
+  dropRemovedNightLocally(date: string): Promise<void>;
   /** Confirm a queued `manual_bedtime` mutation: the row goes back to `synced` unless another
    *  bedtime for that night is still queued behind it. `confirmingIds` is the batch being confirmed. */
   markManualBedtimeSynced(date: string, confirmingIds?: string[]): Promise<void>;

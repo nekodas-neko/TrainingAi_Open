@@ -10,6 +10,8 @@ import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { hashAssistantKey } from '@/lib/auth/assistant-key-hash'
 import { buildAssistantServer } from '@/lib/assistant/server'
 import { logError } from '@/lib/observability/log-error'
+import { reportServerError } from '@/lib/observability'
+import { redactedFault } from '@/lib/observability/redacted-fault'
 
 /**
  * #5019. A person's own AI assistant reads their history here, over MCP (Streamable HTTP,
@@ -36,10 +38,13 @@ async function postHandler(req: NextRequest): Promise<Response> {
   const keyHash = presented ? hashAssistantKey(presented) : null
   if (!keyHash) return refused()
 
+  // Known only once the key has been looked up; a fault before that is nobody's.
+  let userId: string | undefined
   try {
     const repo = await getRepository()
     const key = await repo.findLiveAssistantKeyByHash(keyHash)
     if (!key) return refused()
+    userId = key.userId
     if (!rateLimit(`mcp-key:${key.id}`, PER_KEY_PER_MINUTE, 60_000, MEMORY_ONLY)) return tooManyRequests()
 
     const read = await readJsonLimited(req, MAX_BODY_BYTES)
@@ -70,6 +75,7 @@ async function postHandler(req: NextRequest): Promise<Response> {
   } catch (err) {
     // Not a 401: a lookup that failed says nothing about the key.
     logError('[mcp] request failed', err)
+    reportServerError(redactedFault('mcp request failed', err), { userId: userId, url: '/api/mcp' })
     return NextResponse.json({ error: 'Unavailable, try again' }, { status: 503 })
   }
 }

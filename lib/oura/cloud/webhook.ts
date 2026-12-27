@@ -138,6 +138,8 @@ export type OuraWebhookOutcome =
 export type OuraWebhookDeps = {
   repo: OuraCloudWriter & OuraTokenStore & OuraHeartRateReader & OuraBatteryStore & { getUserIdByOuraUserId(ouraUserId: string): Promise<string | null> }
   config: OuraOAuthConfig
+  /** #5232: told whose account the event is for, so a fault further on can be recorded against them. */
+  onUser?: (userId: string) => void
   /** Starts the heart-rate catch-up for a user; replaceable for tests. Default: `startOuraCloudHeartRateCatchUp`. */
   heartRate?: (userId: string) => void
   /** #3069: starts the ring-battery read for a user; replaceable for tests. Default: `startOuraCloudRingBatteryCatchUp`. */
@@ -174,6 +176,7 @@ export async function handleOuraWebhookEvent(deps: OuraWebhookDeps, event: OuraW
   if (!isStoredType(event.data_type)) return { result: 'ignored', reason: `data_type ${event.data_type} is not stored` }
   const userId = await deps.repo.getUserIdByOuraUserId(event.user_id)
   if (!userId) return { result: 'unknown_user' }
+  deps.onUser?.(userId)
   // #4991: nothing is read or written for a switched-off account. Still a final answer, so Oura
   // neither retries nor drops the subscription, and the connection stays for when it is switched on.
   if (!(await deps.repo.getUserById(userId))?.isActive) return { result: 'ignored', reason: 'the account is switched off' }

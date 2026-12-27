@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { getDb, getPool, ensureSchema } from '../../client';
 import { applyHealthConnectBatch, rebuildHealthConnect } from '../health-connect';
 import { getNativeMovementIntervals } from '../native-movement';
+import { getRepositoryAsync } from '@/lib/data';
 import { applyAppleHealthBatch, rebuildAppleHealth } from '../apple-health';
 import type { HealthConnectRecord } from '@trainingai/shared/validation/health-connect-import';
-import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
+import { dateStrMidnightInTz, todayInTz } from '@trainingai/shared/date-utils';
 const user = randomUUID(),
   other = randomUUID();
 const record: HealthConnectRecord = {
@@ -194,18 +195,19 @@ describe.skipIf(!canRun)('Health Connect ledger and projections', () => {
     );
   });
   it('#2992: clears only readiness this import fed, so an Oura Cloud day keeps its scores', async () => {
-    // Inside the HR retention window, anchored to local midday two days ago.
+    // Today, the one day a rebuild still clears (#5235): local midday, or now while midday is still ahead.
     const tz = 'Australia/Brisbane';
-    const day = shiftDateStr(todayInTz(tz), -2);
-    const noon = new Date(dateStrMidnightInTz(day, tz).getTime() + 12 * 3_600_000);
-    const heart: HealthConnectRecord = {
+    const day = todayInTz(tz);
+    const noon = new Date(Math.min(Date.now(), dateStrMidnightInTz(day, tz).getTime() + 12 * 3_600_000));
+    // A resting heart rate: a reading readiness is scored from (#5247).
+    const resting: HealthConnectRecord = {
       ...record,
-      id: 'heart-2992',
-      type: 'HeartRate',
-      value: undefined,
+      id: 'resting-2992',
+      type: 'RestingHeartRate',
+      value: 55,
       start: noon.toISOString(),
-      end: new Date(noon.getTime() + 120_000).toISOString(),
-      points: [{ at: noon.toISOString(), bpm: 66 }],
+      end: noon.toISOString(),
+      modifiedAt: noon.toISOString(),
     };
     const third = randomUUID(), fourth = randomUUID();
     await engine.query(
@@ -223,8 +225,9 @@ describe.skipIf(!canRun)('Health Connect ledger and projections', () => {
           JSON.stringify({ readiness: 'v-test', bodyBattery: 'b-test' })],
       );
       for (const id of [user, other, third, fourth]) {
-        await applyHealthConnectBatch(db, id, { records: [heart], deleted: [] });
-        await rebuildHealthConnect(db, id, tz);
+        await applyHealthConnectBatch(db, id, { records: [resting], deleted: [] }, tz);
+        // Through the repository: what an import clears from a day's scores is its half (#5247).
+        await (await getRepositoryAsync()).rebuildHealthConnect(id, tz);
       }
       const rows = await engine.query<{ user_id: string; readiness_score: number | null; illness_flag: string | null; illness_score: number | null }>(
         'SELECT user_id,readiness_score,illness_flag,illness_score FROM oura_daily_derived WHERE day=$1 AND user_id=ANY($2::uuid[])',
@@ -256,16 +259,16 @@ describe.skipIf(!canRun)('Health Connect ledger and projections', () => {
   });
   it('#3077: a day any Oura input fed is never cleared by an import, whatever its label', async () => {
     const tz = 'Australia/Brisbane';
-    const day = shiftDateStr(todayInTz(tz), -2);
-    const noon = new Date(dateStrMidnightInTz(day, tz).getTime() + 12 * 3_600_000);
-    const heart: HealthConnectRecord = {
+    const day = todayInTz(tz);
+    const noon = new Date(Math.min(Date.now(), dateStrMidnightInTz(day, tz).getTime() + 12 * 3_600_000));
+    const resting: HealthConnectRecord = {
       ...record,
-      id: 'heart-3077',
-      type: 'HeartRate',
-      value: undefined,
+      id: 'resting-3077',
+      type: 'RestingHeartRate',
+      value: 55,
       start: noon.toISOString(),
-      end: new Date(noon.getTime() + 120_000).toISOString(),
-      points: [{ at: noon.toISOString(), bpm: 66 }],
+      end: noon.toISOString(),
+      modifiedAt: noon.toISOString(),
     };
     const a = randomUUID(), b = randomUUID();
     await engine.query('INSERT INTO users(id,email) VALUES($1,$2),($3,$4)', [a, `${a}@example.invalid`, b, `${b}@example.invalid`]);
@@ -282,8 +285,9 @@ describe.skipIf(!canRun)('Health Connect ledger and projections', () => {
         [a, b, day, mixed, own],
       );
       for (const id of [a, b]) {
-        await applyHealthConnectBatch(db, id, { records: [heart], deleted: [] });
-        await rebuildHealthConnect(db, id, tz);
+        await applyHealthConnectBatch(db, id, { records: [resting], deleted: [] }, tz);
+        // Through the repository: what an import clears from a day's scores is its half (#5247).
+        await (await getRepositoryAsync()).rebuildHealthConnect(id, tz);
       }
       const rows = await engine.query<{ user_id: string; readiness_score: number | null }>(
         'SELECT user_id,readiness_score FROM oura_daily_derived WHERE day=$1 AND user_id=ANY($2::uuid[])', [day, [a, b]]);

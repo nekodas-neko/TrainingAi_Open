@@ -79,7 +79,7 @@ export async function savePlanMeal(n: Nutrition, m: Meal) {
       },
       n.today,
       items.flatMap((i) =>
-        i.food ? [{ ...i.food, source: 'ai', quantityMultiplier: 1 }] : [],
+        i.food ? [{ ...i.food, quantityMultiplier: 1 }] : [],
       ),
     ));
   await n.store.queueHttp('plan-link', n.today, { planMealId: m.id, savedMealId: id });

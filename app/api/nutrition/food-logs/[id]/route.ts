@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { isFoodLogDeletedError } from '@trainingai/shared/errors'
 import { invalidUuidResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
 import { rateLimit } from '@/lib/rate-limit'
@@ -34,8 +35,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // refusal — and with no guard here it escaped as an empty-bodied 500 and an `error_events` row
   // filed as a server fault. Same miss Q-463 fixed on the sibling `[id]` routes.
   return withRouteErrors(async () => {
-    const log = await repo.updateFoodLog(id, userId, quantityMultiplier)
-    return NextResponse.json(log)
+    try {
+      return NextResponse.json(await repo.updateFoodLog(id, userId, quantityMultiplier))
+    } catch (err) {
+      // #5255: deleted since this screen read it. Answered as a deleted saved meal is.
+      if (isFoodLogDeletedError(err)) return NextResponse.json({ id, deleted: true })
+      throw err
+    }
   })
 }
 

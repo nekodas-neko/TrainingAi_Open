@@ -1,4 +1,4 @@
-import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -30,6 +30,7 @@ const SAME_ANSWER = FRIEND_REQUEST_ANSWER
 async function handleGet() {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
   const repo = await getRepositoryAsync()
   const friendships = await repo.listFriendships(session.user.id)
   return noStoreJson({ friendships })
@@ -38,6 +39,7 @@ async function handleGet() {
 async function handlePost(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
 
   // 10 friend-request attempts per user per 15 minutes. The answer no longer depends on whether the
   // account exists; the limit stays as a second layer against guessing and against request spam.

@@ -6,6 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { listThreads, listAppliedChanges, saveThreadState, saveThreadDelta, loadThreadState, NewThreadTooLargeError, ThreadFullError } from '@/lib/coach/threads'
 import { CoachDeltaSchema, THREAD_FULL, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
 import { errorLog } from '@trainingai/shared/logger'
+import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { withNoStore } from '@/lib/api/no-store'
 
@@ -31,6 +32,10 @@ async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  // Its own count, so reading history never uses up the saves' allowance.
+  if (!rateLimit(`${userId}:coach-threads-read`, 60, 60_000)) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  }
 
   try {
     await ensureSchema()
@@ -53,6 +58,7 @@ async function getHandler(req: Request) {
     return NextResponse.json({ threads, changes }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     errorLog(error, 'API /coach/threads GET')
+    reportServerError(error, { userId: userId, url: '/api/coach/threads' })
     return NextResponse.json({ error: 'Could not load history' }, { status: 500 })
   }
 }
@@ -93,6 +99,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: THREAD_FULL }, { status: 413, headers: NO_STORE })
     }
     errorLog(error, 'API /coach/threads POST')
+    reportServerError(error, { userId: userId, url: '/api/coach/threads' })
     return NextResponse.json({ error: 'Could not save' }, { status: 500 })
   }
 }

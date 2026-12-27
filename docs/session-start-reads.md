@@ -22,6 +22,13 @@ them.
     -d '{"sql":"SELECT url, source, left(message,120) AS message, count(*) AS hits, max(created_at) AS latest FROM claude_ro.error_events WHERE created_at > now() - interval '"'"'7 days'"'"' GROUP BY 1,2,3 ORDER BY hits DESC LIMIT 30"}'
   ```
   Anything new becomes a GitHub issue the same session — per **No orphaned findings**, a fault you saw and did not record is a dropped finding. *Something that stopped is not something that was fixed*: record it as unexplained rather than closed.
+- **Read the fault counts beside it** (`claude_ro.error_event_counts`, #5232). `error_events` shows only rows carrying the owner's id, so a fault with no person (the Oura renewal, a signature refusal, a request whose token did not verify) or another account's reads as zero there. This view counts **every** account's rows by hour, source, method, path and `whose` (`owner`, `other`, `none`), with no message or id. The last six hours:
+  ```
+  curl -sX POST https://trainingai-production.up.railway.app/api/admin/db-query \
+    -H "Authorization: Bearer $CLAUDE_DB_QUERY_SECRET" -H 'Content-Type: application/json' \
+    -d '{"sql":"SELECT whose, source, method, path, sum(faults) AS faults, max(hour) AS latest_hour FROM claude_ro.error_event_counts WHERE hour >= date_trunc('"'"'hour'"'"', now() - interval '"'"'6 hours'"'"') GROUP BY 1,2,3,4 ORDER BY faults DESC LIMIT 30"}'
+  ```
+  `:x` is a masked path segment: only folder names under `app/` and the code's report labels are shown, and a new one stays masked until `claude-ro-views.sql` is regenerated. `faults` counts stored rows, which is not always a count of failed requests: a fault a route catches and reports (`reportServerError`) writes one row every time, while some writers throttle (an error that escaped a route once a minute per person, route and message; an Oura report once an hour per kind and person; a lost read once a day). A `none` or `other` row with no matching `error_events` row is still a finding: file it from the path and time. In a query pivoted to another user, `owner` means that user.
 - **The Orchestrator reads the in-app reports** (at release prep and on its health checks; BugFix's cloud session has no query secret, by decision — #2346) — *Report an Issue* on
   `/more` writes to `feedback_submissions`, and the read is one query on the same endpoint:
   ```

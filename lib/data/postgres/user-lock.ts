@@ -19,7 +19,24 @@
 import type { Pool } from 'pg'
 import { logError } from '@/lib/observability/log-error'
 
-const chains = new Map<string, Promise<unknown>>()
+/**
+ * One piece of work at a time per key in this process. A caller waiting its turn holds nothing.
+ */
+export function createKeyQueue() {
+  const chains = new Map<string, Promise<unknown>>()
+  return async function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const previous = chains.get(key) ?? Promise.resolve()
+    const mine = previous.catch(() => {}).then(work)
+    chains.set(key, mine)
+    try {
+      return await mine
+    } finally {
+      if (chains.get(key) === mine) chains.delete(key)
+    }
+  }
+}
+
+const inTurn = createKeyQueue()
 
 export interface UserLockOptions {
   waitMs?: number
@@ -30,14 +47,7 @@ export interface UserLockOptions {
 export async function withUserLock<T>(
   pool: Pick<Pool, 'connect'>, key: string, run: () => Promise<T>, opts: UserLockOptions = {},
 ): Promise<T> {
-  const previous = chains.get(key) ?? Promise.resolve()
-  const mine = previous.catch(() => {}).then(() => withDbLock(pool, key, run, opts))
-  chains.set(key, mine)
-  try {
-    return await mine
-  } finally {
-    if (chains.get(key) === mine) chains.delete(key)
-  }
+  return inTurn(key, () => withDbLock(pool, key, run, opts))
 }
 
 async function withDbLock<T>(pool: Pick<Pool, 'connect'>, key: string, run: () => Promise<T>, opts: UserLockOptions): Promise<T> {

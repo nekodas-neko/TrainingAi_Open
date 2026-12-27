@@ -1,5 +1,5 @@
 // What the Oura Cloud feed reports to `error_events` (#2895 review, item 5), at most once an hour per
-// kind in this process.
+// kind and person in this process.
 //
 // The webhook signature, the subscription renewal and the connect backfill all fail without anyone
 // watching: Oura retries, the timer fires again, the backfill runs in the background. Real Oura
@@ -23,16 +23,18 @@ let observability: Promise<typeof import('@/lib/observability')> | null = null
 export const OURA_DAILY_REPORT_INTERVAL_MS = 24 * 60 * 60 * 1000
 
 /**
- * Reports `message` under `kind`, unless the same kind was reported within `context.intervalMs`
- * (default an hour). Returns whether it was sent. `kind` is the throttle key, so put the outcome in
- * it (`webhook-signature:mismatch`) and leave per-event detail in the message.
+ * Reports `message` under `kind`, unless the same kind was reported for the same person within
+ * `context.intervalMs` (default an hour). Returns whether it was sent. `kind` and `context.userId`
+ * are the throttle key (#5240: one account's fault must not hold back another's), so put the outcome
+ * in the kind (`webhook-signature:mismatch`) and leave per-event detail in the message.
  */
 export function reportOuraCloudIssue(
   kind: string, message: string, context: { userId?: string; intervalMs?: number } = {}, now = Date.now(),
 ): boolean {
-  const last = lastReported.get(kind)
+  const key = context.userId ? `${kind}|${context.userId}` : kind
+  const last = lastReported.get(key)
   if (last !== undefined && now - last < (context.intervalMs ?? OURA_REPORT_INTERVAL_MS)) return false
-  lastReported.set(kind, now)
+  lastReported.set(key, now)
   // #3673: scrubbed BEFORE the length cut, so a cut cannot leave half a quoted value behind.
   const err = new Error(`oura_cloud ${kind}: ${scrubErrorText(message)}`.slice(0, 500))
   // One import promise for every report, so concurrent reports never race the module load; a failed

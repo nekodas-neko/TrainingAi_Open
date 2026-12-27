@@ -431,8 +431,9 @@ export interface SleepScoreOptions {
   /** Overrides `SLEEP_SCORE_V2_FROM` (tests only): the first wake date scored on the V2 curve. */
   v2From?: string | null
   /**
-   * The user's personal overnight-HRV baseline (rMSSD ms) from the prior nights' `sleepNightHrv`.
-   * When supplied (and this night has a figure), an `hrv` contributor is added
+   * The user's personal overnight-HRV baseline (rMSSD ms) — the median of the prior nights'
+   * `priorNightHrv` over the trailing `SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS`. When supplied (and
+   * this night has a figure), an `hrv` contributor is added
    * scoring the night's HRV against this baseline. Omit it and the score renormalises over the other
    * contributors exactly as before (BLE nights and callers without history are unaffected).
    */
@@ -461,6 +462,12 @@ export interface SleepScoreBaselines {
   habitualWakeHour: number | null
   awakeFractionBaselineMean: number | null
   awakeFractionBaselineSd: number | null
+  /** #5246: the nights each normal was worked out from (too few for a null one). No score reads them. */
+  hrvBaselineNights: number
+  /** #3374: how many of `hrvBaselineNights` carry the source's average rather than our figure. */
+  hrvBaselineAverageNights: number
+  hrBaselineNights: number
+  awakeFractionBaselineNights: number
 }
 
 /**
@@ -586,7 +593,29 @@ export function sleepScoreBaselines(
       minNights, aggregate: 'median', window: SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS,
       device: scored ? deviceOf(given) : undefined, algorithmVersion: scored ? scored.sourceAlgorithmVersion : undefined,
     },
-  ).value
+  )
+  /** The HRV figure a prior night brings to the normal, by the one pick the normal and its counts share. */
+  const priorPick = (s: BaselineSessionInput) => {
+    const h = priorNightHrv(s, scored)
+    return h && hrvNightInNormal(h.method) ? h : null
+  }
+  const hrv = autonomic(s => priorPick(s)?.hrvMs, s => s.hrvSource, scored?.hrvSource, SLEEP_HRV_BASELINE_MIN_NIGHTS)
+  // #3374: how many of those nights are on the source's average. The same nights in the same groups and
+  // window, each read as 1 (ours) or 2 (average), so the mean above 1 is the average's share.
+  const hrvMethods = perDeviceNormal(
+    allNights.map((s, i) => {
+      const h = priorPick(s)
+      return {
+        date: String(i).padStart(6, '0'), value: h ? (h.method === 'source_average' ? 2 : 1) : null,
+        source: s.hrvSource, algorithmVersion: s.sourceAlgorithmVersion,
+      }
+    }),
+    {
+      minNights: 1, aggregate: 'mean', window: SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS,
+      device: scored ? deviceOf(scored.hrvSource) : undefined, algorithmVersion: scored ? scored.sourceAlgorithmVersion : undefined,
+    },
+  )
+  const hr = autonomic(s => s.avgHeartRate, s => s.avgHeartRateSource, scored?.avgHeartRateSource, SLEEP_HR_BASELINE_MIN_NIGHTS)
   const localHour = (d: Date) => {
     const [h, m] = formatInTimeZone(d, tz, 'HH:mm').split(':').map(Number)
     return h + m / 60
@@ -602,15 +631,16 @@ export function sleepScoreBaselines(
     : null
 
   return {
-    hrvBaselineMs: autonomic(s => {
-      const h = priorNightHrv(s, scored)
-      return h && hrvNightInNormal(h.method) ? h.hrvMs : null
-    }, s => s.hrvSource, scored?.hrvSource, SLEEP_HRV_BASELINE_MIN_NIGHTS),
-    hrBaselineBpm: autonomic(s => s.avgHeartRate, s => s.avgHeartRateSource, scored?.avgHeartRateSource, SLEEP_HR_BASELINE_MIN_NIGHTS),
+    hrvBaselineMs: hrv.value,
+    hrBaselineBpm: hr.value,
     habitualBedHour: nights.length >= SLEEP_SCHEDULE_MIN_NIGHTS ? circularMeanHour(nights.map(s => localHour(bedAt(s)))) : null,
     habitualWakeHour: nights.length >= SLEEP_SCHEDULE_MIN_NIGHTS ? circularMeanHour(nights.map(s => localHour(wakeAt(s)))) : null,
     awakeFractionBaselineMean,
     awakeFractionBaselineSd,
+    hrvBaselineNights: hrv.nights,
+    hrvBaselineAverageNights: Math.round(((hrvMethods.value ?? 1) - 1) * hrvMethods.nights),
+    hrBaselineNights: hr.nights,
+    awakeFractionBaselineNights: awakeFractions.length,
   }
 }
 

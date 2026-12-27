@@ -1,13 +1,15 @@
 // #5159: night HRV recorded before local midnight reaches its night when it arrives late or is deleted,
-// and the day the night ends loses its stored scores only when that value changes. All numbers are made up.
+// and the day the night ends is scored again only when that value changes (#5235). All numbers are made up.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { getDb, getPool, ensureSchema } from '../client'
-import { applyHealthConnectBatch, rebuildHealthConnect } from '../slices/health-connect'
+import { applyHealthConnectBatch } from '../slices/health-connect'
 import { applyAppleHealthBatch, rebuildAppleHealth } from '../slices/apple-health'
 import type { AcceptedHealthConnectRecord } from '@trainingai/shared/validation/health-connect-import'
 import type { AppleImportBatch } from '@trainingai/shared/validation/apple-health-import'
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
+import { buildDayAudit } from '@trainingai/shared/health/score-audit/build-day-audit'
+import type { WorkoutRepository } from '@/lib/data/repository'
 
 const url = process.env.DATABASE_URL
 const canRun = !!url && ['localhost', '127.0.0.1', '::1'].includes(new URL(url).hostname)
@@ -16,12 +18,13 @@ const WATCH = 'com.test.watch'
 const PAD = 'com.test.pad'
 const users: string[] = []
 
-// Recent days, so their stored scores are ones a rebuild would clear for recompute.
+// Recent days, so their stored scores are ones an import scores again.
 const MORNING = shiftDateStr(todayInTz(TZ), -3)
 const EVENING = shiftDateStr(MORNING, -1)
 const at = (day: string, time: string) => `${day}T${time}:00+10:00`
 
 let db: ReturnType<typeof getDb>
+let repo: WorkoutRepository
 async function person() {
   const user = randomUUID()
   users.push(user)
@@ -37,6 +40,9 @@ const seedScore = (user: string, day = MORNING) => getPool().query(
     ON CONFLICT (user_id,day) DO UPDATE SET readiness_score=70, readiness_source='generic-derived'`, [user, day])
 const score = async (user: string, day = MORNING) => (await getPool().query(
   'SELECT readiness_score FROM oura_daily_derived WHERE user_id=$1 AND day=$2', [user, day])).rows[0].readiness_score
+/** The finished-day scorer's own answer for the day, from what is stored now. */
+const rescored = async (user: string) => (await buildDayAudit({ repo, userId: user, date: MORNING, tz: TZ }))
+  .pillars.find(p => p.pillar === 'readiness')!.persist!.score
 /** A night HRV a higher-ranked source already holds. */
 const ringHrv = (user: string) => getPool().query(
   `INSERT INTO body_metrics(user_id,date,hrv_ms,source_map) VALUES($1,$2,60,'{"hrv_ms":"oura_ble"}')`, [user, MORNING])
@@ -45,6 +51,7 @@ beforeAll(async () => {
   if (!canRun) return
   await ensureSchema()
   db = getDb()
+  repo = await (await import('@/lib/data')).getRepositoryAsync()
 })
 afterAll(async () => {
   if (canRun) await getPool().query('DELETE FROM users WHERE id=ANY($1::uuid[])', [users])
@@ -60,31 +67,37 @@ describe.skipIf(!canRun)('Health Connect HRV recorded before local midnight', ()
   const evening = reading('evening', at(EVENING, '23:00'), 45)
 
   async function rebuild(user: string) {
-    while ((await rebuildHealthConnect(db, user, TZ)).pending);
+    // Through the repository: the re-score after a rebuild is its half (#5235).
+    while (((await repo.rebuildHealthConnect(user, TZ)) as { pending?: boolean }).pending);
   }
   async function send(user: string, records: AcceptedHealthConnectRecord[], deleted: string[] = []) {
     await applyHealthConnectBatch(db, user, { records, deleted }, TZ)
     await rebuild(user)
   }
   const night = [{ date: MORNING, hrv_ms: 45, source: 'health_connect_native' }]
+  // A second reading the day is scored on, so it can still be scored once the HRV is gone.
+  const resting: AcceptedHealthConnectRecord =
+    { ...base('resting', WATCH, at(MORNING, '03:00')), type: 'RestingHeartRate', value: 55 }
 
   it('reaches its night when it arrives after the sleep, and the day is rescored', async () => {
     const user = await person()
-    await send(user, [sleep])
+    await send(user, [sleep, resting])
     await seedScore(user)
     await send(user, [evening])
     expect(await hrv(user)).toEqual(night)
-    expect(await score(user)).toBeNull()
+    expect(await score(user)).toBe(await rescored(user))
+    expect(await score(user)).not.toBe(70)
   })
 
   it('leaves its night with its record, and the day is rescored', async () => {
     const user = await person()
-    await send(user, [sleep, evening])
+    await send(user, [sleep, resting, evening])
     expect(await hrv(user)).toEqual(night)
     await seedScore(user)
     await send(user, [], ['evening'])
     expect(await hrv(user)).toEqual([])
-    expect(await score(user)).toBeNull()
+    expect(await score(user)).toBe(await rescored(user))
+    expect(await score(user)).not.toBe(70)
   })
 
   it('rebuilds to what a first import gives', async () => {
@@ -147,13 +160,13 @@ describe.skipIf(!canRun)('Health Connect HRV recorded before local midnight', ()
     expect(await score(user)).toBe(70)
   })
 
-  it('still rescores the next day for another record in the same upload', async () => {
+  it('keeps the score when the other record in the upload is one readiness does not read', async () => {
     const user = await person()
     await send(user, [sleep])
     await seedScore(user)
     const weight: AcceptedHealthConnectRecord = { ...base('weight', PAD, at(MORNING, '07:00')), type: 'Weight', value: 70 }
     await send(user, [weight, reading('stray', at(EVENING, '15:00'), 50)])
-    expect(await score(user)).toBeNull()
+    expect(await score(user)).toBe(70)
   })
 })
 

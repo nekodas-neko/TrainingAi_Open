@@ -90,6 +90,8 @@ export async function POST(req: NextRequest) {
   const event = OuraWebhookEvent.safeParse(raw)
   if (!event.success) return json({ error: 'Invalid body' }, 400)
 
+  // Stays unset for a fault before the Oura account is matched to a person: there is nobody to name.
+  let userId: string | undefined
   try {
     const repo = await getRepositoryAsync()
     const outcome = await handleOuraWebhookEvent({
@@ -97,6 +99,7 @@ export async function POST(req: NextRequest) {
       repo, config: config.oauth, rescore: rescoreReadinessAfterAnswer(repo, scoreTodayReadiness),
       workoutHr: workoutHrReattributor(repo),
       stillRhr: stillRhrRefresher(repo),
+      onUser: id => { userId = id },
       afterWrite: (u) => settleWalkingPlanSoon(repo, u),
     }, event.data)
     // Only the outcome's name goes back; no user id, no health data.
@@ -106,7 +109,7 @@ export async function POST(req: NextRequest) {
       logWarn('[oura] webhook: Oura unavailable, asking for a retry:', err)
       return json({ error: 'Temporarily unavailable' }, 503)
     }
-    reportServerError(err, { url: '/api/oura/webhook' })
+    reportServerError(err, { userId, url: '/api/oura/webhook' })
     return json({ error: 'Temporarily unavailable' }, 503)
   }
 }

@@ -50,13 +50,15 @@ async function logsForPlan(
 }
 
 async function getHandler(req: NextRequest) {
+  const person: { userId?: string } = {};
   try {
-    return await handleWorkoutData(req);
+    return await handleWorkoutData(req, person);
   } catch (err) {
     // K8: one of the two reads the whole offline architecture leans on. An
     // uncaught throw here (e.g. drifted prod data the local seed can't reproduce)
     // otherwise 500s with no server trace — record it before the framework 500.
-    reportServerError(err, { url: req.nextUrl.pathname });
+    // Not signed in again here: with the database down that only delays the 500 (#5242).
+    reportServerError(err, { userId: person.userId, url: req.nextUrl.pathname });
     return NextResponse.json({ error: "Failed to load workout data" }, { status: 500 });
   }
 }
@@ -84,7 +86,7 @@ function regeneratePrescriptionInBackground(
   })
 }
 
-async function handleWorkoutData(req: NextRequest) {
+async function handleWorkoutData(req: NextRequest, person: { userId?: string }) {
   const { searchParams } = new URL(req.url);
   const sessionParam = searchParams.get("tab") ?? searchParams.get("session") ?? "";
   const aiDeload = searchParams.get("aiDeload") === "1";
@@ -97,6 +99,7 @@ async function handleWorkoutData(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  person.userId = userId;
 
   const repo = await getRepository();
 

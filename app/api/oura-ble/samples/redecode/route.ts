@@ -12,6 +12,7 @@ import { getRepositoryAsync } from '@/lib/data'
 import { redecodeJobKind, REDECODE_BUSY_MESSAGE, REDECODE_BUSY_FOR_STRESS_MESSAGE } from '@/lib/oura-ble/redecode-job-kind'
 import { logError } from '@/lib/observability/log-error'
 import { withNoStore } from '@/lib/api/no-store'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 // Issue 2236: `?stressBackfill=1` adds the daytime-stress buckets history never got. Its own strict
 // schema: any other parameter (date, dump, a typo) is a 400 rather than ignored,
@@ -210,6 +211,9 @@ async function getHandler(req: Request) {
     return adminErrorResponse(err)
   }
 
+  // The job card polls every 3 s: 20 a minute.
+  if (!rateLimit(`oura-ble-redecode-poll:${userId}`, 60, 60_000)) return tooManyRequests()
+
   const repo = await getRepositoryAsync()
   await repo.reapStaleRedecodeJobs(userId)
 
@@ -219,7 +223,7 @@ async function getHandler(req: Request) {
   // asked about, which is the same shape as a correct answer. The empty string is excluded
   // separately because `Number('')` is 0, which would poll job 0 rather than being refused.
   const id = idParam != null && idParam.trim() !== '' ? Number(idParam) : null
-  if (idParam != null && (id == null || !Number.isInteger(id))) {
+  if (idParam != null && (id == null || !Number.isSafeInteger(id))) {
     return NextResponse.json({ error: 'Invalid jobId' }, { status: 400 })
   }
 

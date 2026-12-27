@@ -25,7 +25,11 @@ export const NutritionIngredientSchema = z.object({
 export const NutritionIngredientsSchema = z.array(NutritionIngredientSchema).max(40)
 
 /**
- * #5174: an ingredient list a save route accepts. `estimated` says the per-100 g figures are a guess (#3749);
- * it is kept here and not above, because the schema above is what a model is asked to fill.
+ * #5174: an ingredient list a save route accepts. `estimated` says the per-100 g figures are a guess (#3749),
+ * `statedEnergy` that they are a saved food's own (#5270). Both are kept here and not above, because
+ * the schema above is what a model is asked to fill.
  */
-export const SavedNutritionIngredientsSchema = z.array(NutritionIngredientSchema.extend({ estimated: z.boolean().optional() })).max(40)
+export const SavedNutritionIngredientsSchema = z.array(NutritionIngredientSchema.extend({
+  estimated: z.boolean().optional(),
+  statedEnergy: z.boolean().optional(),
+})).max(40)

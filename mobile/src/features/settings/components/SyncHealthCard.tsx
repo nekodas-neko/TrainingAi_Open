@@ -25,6 +25,7 @@ import { useStrapSession } from '../../devices/strap/StrapProvider';
 import { useScaleSession } from '../../devices/scale/ScaleProvider';
 import { useSetAsideCount, useUnsaved, unsavedNote } from '../data/device-uploads';
 import { SYNC_STEP_LIMIT_MS, withDeadline } from '../../../core/sync/deadline';
+import { discardHistoryChange } from '../../activities/data/activity-delete';
 const RETRY_SLOW =
   'Still retrying. The change stays saved on this phone and uploads on its own.';
 // Every Preview outbox that sets a refused change aside (`core/sync/set-aside.ts`, #3638), as one
@@ -75,7 +76,10 @@ function useSetAsideQueues(): SetAsideQueue[] {
       queues.push({
         failed: store.failed(),
         retry: (item) => store.retryRejected(item.id),
-        discard: (item) => store.discardRejected(item.id, item.unreadable),
+        discard: (item) =>
+          store === history.queue
+            ? discardHistoryChange(history.queue, activityStore, item.id, item.unreadable)
+            : store.discardRejected(item.id, item.unreadable),
         state: (item) => store.retryState(item.id),
       });
     }

@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server'
-import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -20,6 +20,7 @@ async function handlePost(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(userId)
   try {
     await requireAdmin(userId, session.user?.isAdmin)
   } catch (err) {

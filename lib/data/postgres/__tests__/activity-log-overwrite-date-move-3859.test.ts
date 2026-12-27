@@ -145,7 +145,8 @@ describe.skipIf(!canRun)('outbox edit that moves a timed activity log to another
     await push(DAY, payload(id))
     await repo.deleteActivityLog(USER, id)
     expect((await push(MOVED, payload(id))).errors).toEqual([])
-    expect(await rows()).toEqual([{ id, date: MOVED, startTime: '08:00', title: 'Walk', deleted: true }])
+    // #5256: nothing is written to the deleted row, so it keeps the day it had.
+    expect(await rows()).toEqual([{ id, date: DAY, startTime: '08:00', title: 'Walk', deleted: true }])
   })
 
   it("refuses another user's id and leaves their row untouched", async () => {

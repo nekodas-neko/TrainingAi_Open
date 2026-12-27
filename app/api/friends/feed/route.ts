@@ -1,4 +1,4 @@
-import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
@@ -10,6 +10,7 @@ import { rateLimit } from '@/lib/rate-limit'
 async function handleGet() {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
   if (!rateLimit(`friends-feed:${session.user.id}`, 30, 60_000)) {
     return noStoreJson({ error: 'Too many requests' }, { status: 429 })
   }

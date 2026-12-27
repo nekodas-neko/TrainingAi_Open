@@ -4,6 +4,7 @@ import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { errorLog } from '@trainingai/shared/logger'
+import { reportServerError } from '@/lib/observability'
 import { liftPreferenceFromRow } from '@trainingai/shared/ai-periodization/lift-preference'
 import { withNoStore } from '@/lib/api/no-store'
 
@@ -43,6 +44,7 @@ async function getHandler(req: Request) {
     return NextResponse.json({ preferences }, { headers: CACHE_HEADERS })
   } catch (error) {
     errorLog(error, 'API /coach/lift-preferences')
+    reportServerError(error, { userId: userId, url: '/api/coach/lift-preferences' })
     return NextResponse.json({ error: 'Could not read lift preferences' }, { status: 500 })
   }
 }

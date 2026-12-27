@@ -30,6 +30,8 @@ export class ApiError extends Error {
    * sends no flag, which reads as false.
    */
   busy = false;
+  /** A 503 whose body says `unavailable: true`: the route says the outside service did not answer. */
+  unavailable = false;
   /** #4469: the server's `Retry-After` on this answer, in milliseconds, when it sent whole seconds. */
   retryAfterMs?: number;
   constructor(status: number, code?: string, notice?: string, path?: string, validation = false, serverMessage?: string) {
@@ -124,6 +126,7 @@ function failedRequest(path: string, status: number, body: unknown, code?: strin
     typeof error === 'string' && error.length > 0 && error.length <= 200 ? error : undefined,
   );
   failure.busy = status === 409 && (body as { busy?: unknown } | null)?.busy === true;
+  failure.unavailable = status === 503 && (body as { unavailable?: unknown } | null)?.unavailable === true;
   return failure;
 }
 /** The paused sentence for an AI failure, else the caller's own line. Never any other server text. */

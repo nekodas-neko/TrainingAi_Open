@@ -1,4 +1,5 @@
 import * as healthConnect from './slices/health-connect'
+import * as nativeHealth from './slices/native-health'
 import { sumSectionTotals } from './ai-usage-totals'
 import type { BudgetWorkout, BudgetBodyMetric } from '@trainingai/shared/nutrition/day-budget'
 import { stampNightHrvMethod } from './slices/night-hrv-method'
@@ -13,7 +14,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, isFoodLogDeletedError, FOOD_LOG_DELETED_WARNING, SupplementDeletedError, isSupplementDeletedError, SUPPLEMENT_DELETED_WARNING, ActivityDeletedError, isActivityDeletedError, ACTIVITY_DELETED_WARNING, SLEEP_NIGHT_REMOVED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites, lockRenameAccounts } from './exercise-name-tables'
@@ -90,6 +91,7 @@ import { overnightRecoveryHours, recoveryContributors } from './slices/readiness
 import { parseManualNight, isManualSleepRemoval, ManualSleepRemovePayloadSchema } from '@trainingai/shared/health/manual-sleep'
 import { PartialNightPayloadSchema } from '@trainingai/shared/health/partial-night'
 import { withNightRescore, partialNightRescore, scoreNightForDate, RESCORE_WINDOW_DAYS } from '@/lib/health/rescore-nights'
+import { withImportRescore } from '@/lib/health/rescore-imported-days'
 import { fillMissingOvernightHrv } from './overnight-hrv-backfill'
 import { SLEEP_SCORE_HISTORY_DAYS } from '@trainingai/shared/health/sleep-score-for-date'
 import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
@@ -128,6 +130,7 @@ import type {
 import type { Injury } from '@trainingai/shared/types/injury'
 import type { Supplement, SupplementWithStatus, SupplementDose, SupplementVial } from '@trainingai/shared/types/supplement'
 import * as n from './slices/nutrition'
+import { isUuid } from '@trainingai/shared/validation/uuid'
 import * as coverageSlice from './slices/input-coverage'
 import * as mp from './slices/meal-plans'
 import * as social from './slices/social'
@@ -555,9 +558,12 @@ function workoutSessionIdOf(payload: unknown): string | null {
 
 export class PostgresWorkoutRepository implements WorkoutRepository {
   async applyHealthConnectBatch(userId:string,batch:import('@trainingai/shared/validation/health-connect-import').AcceptedHealthConnectBatch,timezone?:string){return healthConnect.applyHealthConnectBatch(this.db,userId,batch,timezone)}
-  async rebuildHealthConnect(userId:string,timezone:string){return healthConnect.rebuildHealthConnect(this.db,userId,timezone)}
+  async listOwedImportDays(userId: string) { return nativeHealth.listOwedImportDays(this.db, userId) }
+  async clearOwedImportDay(userId: string, day: string) { return nativeHealth.clearOwedImportDay(this.db, userId, day) }
+  async setOwedImportDay(userId: string, day: string, owed: import('../repository').OwedImportDay | null) { return nativeHealth.setOwedImportDay(this.db, userId, day, owed) }
+  async rebuildHealthConnect(userId:string,timezone:string){return withImportRescore(this,userId,timezone,'health_connect_native',owe=>healthConnect.rebuildHealthConnect(this.db,userId,timezone,owe))}
   async applyAppleHealthBatch(userId:string,batch:import('@trainingai/shared/validation/apple-health-import').AppleImportBatch,timezone?:string){return appleHealth.applyAppleHealthBatch(this.db,userId,batch,timezone)}
-  async rebuildAppleHealth(userId:string,timezone:string){return appleHealth.rebuildAppleHealth(this.db,userId,timezone)}
+  async rebuildAppleHealth(userId:string,timezone:string){return withImportRescore(this,userId,timezone,'apple_health',owe=>appleHealth.rebuildAppleHealth(this.db,userId,timezone,owe))}
 
   /** Last daytime-HRV refit ATTEMPT per user (see maybeRefitDaytimeHrvModel). Static because the
    *  throttle must outlive any single repository instance within the process. */
@@ -3268,10 +3274,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // #3859: look the id up for any user, so another user's id is refused rather than
       // falling through to an insert that dies on the primary key.
       const [before] = id
-        ? await this.db.select({ userId: s.activityLogs.userId, date: s.activityLogs.date })
+        ? await this.db.select({ userId: s.activityLogs.userId, date: s.activityLogs.date, deletedAt: s.activityLogs.deletedAt })
             .from(s.activityLogs).where(eq(s.activityLogs.id, id)).limit(1)
         : []
       if (before && before.userId !== userId) throw new Error('Activity log not found')
+      // #5256: a deleted activity takes no write, and no clash is cleared for it.
+      if (before?.deletedAt) throw new ActivityDeletedError()
       // Outbox replay: the user's own explicit save wins (last-write-wins), and the
       // updated_at bump makes the merge visible to getSyncDelta. activity_logs has two
       // unique constraints — the PK on `id` and a partial index on
@@ -3333,45 +3341,59 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
               )).limit(1)
             if (clash && !clash.deletedAt) throw new Error(activityClashMessage(data.date, data.startTime))
             if (clash) {
-              // Only while it is still a tombstone: a create revived it between the read and here,
-              // so it is live now and the edit is refused like any live clash (the push retries).
+              // Only while it is still a tombstone holding this minute. An import may have revived it
+              // since the read, or a save without the account lock (the web create) may have cleared
+              // it and taken the minute. Either way the minute is a live row's now, and the edit is
+              // refused like any live clash (the push retries).
               const cleared = await x.update(s.activityLogs)
                 .set({ startTime: null, updatedAt: new Date() })
                 .where(and(
                   eq(s.activityLogs.id, clash.id),
                   eq(s.activityLogs.userId, userId),
+                  eq(s.activityLogs.startTime, data.startTime),
                   isNotNull(s.activityLogs.deletedAt),
                 ))
                 .returning({ id: s.activityLogs.id })
               if (cleared.length !== 1) throw new Error(activityClashMessage(data.date, data.startTime))
             }
           }
-          return x.update(s.activityLogs)
+          const written = await x.update(s.activityLogs)
             .set({ ...set, date: values.date })
-            .where(and(eq(s.activityLogs.id, id!), eq(s.activityLogs.userId, userId)))
+            .where(and(eq(s.activityLogs.id, id!), eq(s.activityLogs.userId, userId), isNull(s.activityLogs.deletedAt)))
             .returning()
+          // Deleted between the read above and this write: thrown here so a cleared clash rolls back.
+          if (!written.length) throw new ActivityDeletedError()
+          return written
         })
         if (updated.length !== 1) throw new Error('Activity log not found')
         await this.dropZoneMinutesForActivityDates(userId, [before.date, updated[0].date], opts?.tz)
         return this.rowToActivityLog(updated[0])
       }
       const [r] = data.startTime
-        ? await this.db.insert(s.activityLogs).values(values).onConflictDoUpdate({
+        ? await this.db.transaction(async x => {
+          await lockAccountRow(x as never, userId) // #5124: two of the person’s rows may be written
+          // #5264. A new activity never takes a deleted one's row and id: a queued save of the old
+          // one, sent afterwards, names that id and would overwrite the new one, route included. The
+          // tombstone gives up its minute instead, as an edit (#4311) and a web create (#5012) do.
+          // DV-19 asked that the new activity not be born deleted and that it reach every device:
+          // it is its own live row, and the tombstone's bumped `updated_at` takes the old one away.
+          await x.update(s.activityLogs)
+            .set({ startTime: null, updatedAt: new Date() })
+            .where(and(
+              eq(s.activityLogs.userId, userId),
+              eq(s.activityLogs.date, data.date),
+              eq(s.activityLogs.startTime, data.startTime!),
+              isNotNull(s.activityLogs.deletedAt),
+            ))
+          return x.insert(s.activityLogs).values(values).onConflictDoUpdate({
             target: [s.activityLogs.userId, s.activityLogs.date, s.activityLogs.startTime],
             targetWhere: isNotNull(s.activityLogs.startTime),
             // #5012. A new id never overwrites a live activity logged in the app. It still takes over
-            // a deleted row (DV-19) and a Health Connect import (#3044), and an edit of the same id
-            // goes through.
-            setWhere: sql`${s.activityLogs.deletedAt} IS NOT NULL OR ${s.activityLogs.externalSource} IS NOT NULL OR ${s.activityLogs.id} = excluded.id`,
-            // DV-19. The natural-identity index covers tombstones, so a new activity saved at the
-            // minute of a deleted one lands on the deleted row, and without this it stays deleted
-            // and never reaches any device. Only a DIFFERENT id revives it: a stale edit to the
-            // deleted activity itself is the same id, and delete keeps winning over that.
+            // a live Health Connect import (#3044), and an edit of the same id goes through. A row
+            // deleted since the statement above takes nothing: the push is retried.
+            setWhere: sql`(${s.activityLogs.externalSource} IS NOT NULL AND ${s.activityLogs.deletedAt} IS NULL) OR ${s.activityLogs.id} = excluded.id`,
             set: {
               ...set,
-              deletedAt: sql`CASE WHEN ${s.activityLogs.id} = excluded.id THEN ${s.activityLogs.deletedAt} ELSE NULL END`,
-              // #3309. The reason goes with the tombstone: a revived row has none.
-              deletedReason: sql`CASE WHEN ${s.activityLogs.id} = excluded.id THEN ${s.activityLogs.deletedReason} ELSE NULL END`,
               // #3044. An in-app save landing on a Health Connect row's minute makes it the in-app
               // log: without this it kept Health Connect's id, so the next sync rewrote it with
               // Health Connect's times and the sweep deleted it once that session went. An edit to
@@ -3380,6 +3402,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
               externalId: sql`CASE WHEN ${s.activityLogs.id} = excluded.id THEN ${s.activityLogs.externalId} ELSE NULL END`,
             },
           }).returning()
+        })
         : await this.db.insert(s.activityLogs).values(values).onConflictDoUpdate({
             target: s.activityLogs.id,
             set,
@@ -3433,7 +3456,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
   private async activityLogAt(userId: string, date: string, startTime: string): Promise<ActivityLog | null> {
     const [row] = await this.db.select().from(s.activityLogs)
-      .where(and(eq(s.activityLogs.userId, userId), eq(s.activityLogs.date, date), eq(s.activityLogs.startTime, startTime)))
+      // Live only: a deleted row is never the answer to a save (#5264).
+      .where(and(eq(s.activityLogs.userId, userId), eq(s.activityLogs.date, date), eq(s.activityLogs.startTime, startTime), isNull(s.activityLogs.deletedAt)))
       .limit(1)
     return row ? this.rowToActivityLog(row) : null
   }
@@ -3669,7 +3693,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (Object.keys(set).length === 0) return
     await this.db.update(s.activityLogs)
       .set(set)
-      .where(and(eq(s.activityLogs.id, id), eq(s.activityLogs.userId, userId)))
+      .where(and(eq(s.activityLogs.id, id), eq(s.activityLogs.userId, userId), isNull(s.activityLogs.deletedAt)))
   }
 
   // Returns whether the (id, user) pair matched anything, so the route can stop reporting success
@@ -3700,7 +3724,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // 'health_connect_sweep') comes back when its id reappears, since the sweep is Health Connect
   // no longer returning it and the id returning means it is there again. A tombstone with no reason
   // (every one from before the column) reads as an app delete and stays deleted. A different record
-  // at the minute of a tombstoned Health Connect row takes the row over (see below).
+  // at the minute of a swept Health Connect row takes the row over (see below).
   async upsertHealthConnectActivityLog(
     userId: string, externalId: string, log: HealthConnectActivityLogInput, tz?: string,
   ): Promise<HealthConnectActivityLogOutcome> {
@@ -3734,18 +3758,34 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (r) { await this.dropZoneMinutesForActivityDates(userId, [log.date], tz); return 'inserted' }
       // The `(user, date, start_time)` index covers tombstones. When Health Connect replaces a record
       // with a new one at the same minute, the sweep tombstones the old row, and the new record could
-      // otherwise never be stored. It takes over that row instead. Only a tombstoned Health Connect
+      // otherwise never be stored. It takes over that row instead. Only a swept Health Connect
       // row: a live row keeps its minute, and an in-app log the owner deleted stays deleted. The
       // row's notes stay, since they are the owner's.
+      //
+      // #5264: a session the owner deleted here is not taken over, or a queued edit of it would
+      // land on the new one and its record id would be lost. It gives up its minute, keeping its id
+      // and record id, and the new record gets a row of its own.
+      const atMinute = and(
+        eq(s.activityLogs.userId, userId),
+        eq(s.activityLogs.date, log.date),
+        eq(s.activityLogs.startTime, log.startTime),
+        eq(s.activityLogs.externalSource, HEALTH_CONNECT_SOURCE),
+        isNotNull(s.activityLogs.deletedAt),
+      )
+      const freed = await this.db.update(s.activityLogs)
+        .set({ startTime: null, updatedAt: new Date() })
+        .where(and(atMinute, sql`${s.activityLogs.deletedReason} IS DISTINCT FROM 'health_connect_sweep'`))
+        .returning({ id: s.activityLogs.id })
+      if (freed.length) {
+        const [own] = await this.db.insert(s.activityLogs).values({ userId, ...fields })
+          .onConflictDoNothing()
+          .returning({ id: s.activityLogs.id })
+        if (own) await this.dropZoneMinutesForActivityDates(userId, [log.date], tz)
+        return own ? 'inserted' : 'taken'
+      }
       const taken = await this.db.update(s.activityLogs)
         .set({ ...fields, deletedAt: null, deletedReason: null, updatedAt: new Date() })
-        .where(and(
-          eq(s.activityLogs.userId, userId),
-          eq(s.activityLogs.date, log.date),
-          eq(s.activityLogs.startTime, log.startTime),
-          eq(s.activityLogs.externalSource, HEALTH_CONNECT_SOURCE),
-          isNotNull(s.activityLogs.deletedAt),
-        ))
+        .where(and(atMinute, eq(s.activityLogs.deletedReason, 'health_connect_sweep')))
         .returning({ id: s.activityLogs.id })
       if (taken.length) await this.dropZoneMinutesForActivityDates(userId, [log.date], tz)
       return taken.length ? 'inserted' : 'taken'
@@ -4380,6 +4420,21 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     userId: string,
     night: import('@trainingai/shared/health/manual-sleep').ManualSleepNight,
   ): Promise<{ id: string | null; shadowed: boolean }> {
+    // #5235: a night typed or edited for an earlier day re-scores it, as a revised Oura night does:
+    // no later read would. Today's is stored by the next read, so it is left to it. A day older than
+    // the re-score window is named as the owner's own change, so it is scored too.
+    const tz = (await this.getUserById(userId))?.timezone ?? DEFAULT_TZ
+    const today = todayInTz(tz)
+    const write = () => this.writeManualSleepNight(userId, night)
+    if (night.date >= today) return write()
+    const old = night.date < shiftDateStr(today, -RESCORE_WINDOW_DAYS)
+    return withNightRescore(this, userId, write, saved => (old && saved.id && !saved.shadowed ? [night.date] : []))
+  }
+
+  private async writeManualSleepNight(
+    userId: string,
+    night: import('@trainingai/shared/health/manual-sleep').ManualSleepNight,
+  ): Promise<{ id: string | null; shadowed: boolean }> {
     const fields = {
       sleepStart:     night.sleepStart,
       sleepEnd:       night.sleepEnd,
@@ -4451,6 +4506,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (!id) return { id: null, shadowed: true }
     const visible = await this.listSleepSessions(userId, night.date, night.date)
     return { id, shadowed: !visible.some(r => r.id === id) }
+  }
+
+  /** Whether this day holds sleep rows of this user's and every one of them is removed. */
+  private async sleepNightRemoved(userId: string, date: string): Promise<boolean> {
+    const rows = await this.db.select({ deletedAt: s.sleepSessions.deletedAt }).from(s.sleepSessions)
+      .where(and(eq(s.sleepSessions.userId, userId), eq(s.sleepSessions.date, date)))
+    return rows.length > 0 && rows.every(r => r.deletedAt != null)
   }
 
   /**
@@ -6966,20 +7028,32 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             // Same ownership check as the web route, savedMealId included — the sibling-surface
             // rule: a check the route makes and the push branch skips is how the two drift.
             if (!(await this.foodLogRefsValid(userId, String(p.mealTypeId), String(p.foodItemId), savedMealId))) {
-              errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'FK ownership check failed' })
+              // #5255: the meal type can be deleted after its logs, so a skipped edit is told apart here.
+              if (!(isUuid(p.id) && await n.isFoodLogDeleted(this.db, userId, p.id))) {
+                errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'FK ownership check failed' })
+                continue
+              }
+              warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: FOOD_LOG_DELETED_WARNING })
+              processed++
               continue
             }
-            await this.createFoodLog(userId, {
-              id:                 String(p.id),
-              date:               mut.date,
-              mealTypeId:         String(p.mealTypeId),
-              foodItemId:         String(p.foodItemId),
-              quantityMultiplier: qm,
-              loggedAt:           p.loggedAt ? new Date(String(p.loggedAt)) : undefined,
-              savedMealId,
-              mealGroupId,
-              mealGroupName,
-            })
+            try {
+              await this.createFoodLog(userId, {
+                id:                 String(p.id),
+                date:               mut.date,
+                mealTypeId:         String(p.mealTypeId),
+                foodItemId:         String(p.foodItemId),
+                quantityMultiplier: qm,
+                loggedAt:           p.loggedAt ? new Date(String(p.loggedAt)) : undefined,
+                savedMealId,
+                mealGroupId,
+                mealGroupName,
+              })
+            } catch (err) {
+              // #5255: the log was deleted since this edit was queued. As for a saved meal (#4312).
+              if (!isFoodLogDeletedError(err)) throw err
+              warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: FOOD_LOG_DELETED_WARNING })
+            }
           }
           processed++
         } else if (mut.domain === 'supplement_logs') {
@@ -7026,20 +7100,25 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
               errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'Invalid supplements payload: missing name' })
               continue
             }
-            await this.createSupplement(userId, {
-              id:              String(p.id),
-              name,
-              dose:            p.dose ? String(p.dose) : null,
-              defaultAmount:   typeof p.defaultAmount === 'number' ? p.defaultAmount : null,
-              unit:            typeof p.unit === 'string' ? p.unit : null,
-              reminderEnabled: Boolean(p.reminderEnabled),
-              startedOn:       typeof p.startedOn === 'string' ? p.startedOn : null,
-              stoppedOn:       typeof p.stoppedOn === 'string' ? p.stoppedOn : null,
-              dosePrompt:      Boolean(p.dosePrompt),
-              reminderTime:    p.reminderTime ? String(p.reminderTime) : null,
-              sortOrder:       typeof p.sortOrder === 'number' ? p.sortOrder : 0,
-              active:          p.active !== false,
-            })
+            try {
+              await this.createSupplement(userId, {
+                id:              String(p.id),
+                name,
+                dose:            p.dose ? String(p.dose) : null,
+                defaultAmount:   typeof p.defaultAmount === 'number' ? p.defaultAmount : null,
+                unit:            typeof p.unit === 'string' ? p.unit : null,
+                reminderEnabled: Boolean(p.reminderEnabled),
+                startedOn:       typeof p.startedOn === 'string' ? p.startedOn : null,
+                stoppedOn:       typeof p.stoppedOn === 'string' ? p.stoppedOn : null,
+                dosePrompt:      Boolean(p.dosePrompt),
+                reminderTime:    p.reminderTime ? String(p.reminderTime) : null,
+                sortOrder:       typeof p.sortOrder === 'number' ? p.sortOrder : 0,
+                active:          p.active !== false,
+              })
+            } catch (err) {
+              if (!isSupplementDeletedError(err)) throw err
+              warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: SUPPLEMENT_DELETED_WARNING })
+            }
           }
           processed++
         } else if (mut.domain === 'saved_meals') {
@@ -7134,14 +7213,20 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             continue
           }
           const { startTime, durationMin, endTime: providedEndTime } = parsed.data
-          const saved = await this.saveActivityLog(userId, {
-            ...parsed.data,
-            id: p.id,
-            endTime: deriveEndTime(startTime, durationMin, providedEndTime),
-          }, { overwrite: true })
-          // #5060: a retry of a save whose answer was lost is matched to the same row by
-          // `sameActivity`, so it is told the same id as the first time.
-          if (saved.id !== p.id && mut.id) filed.push({ id: mut.id, rowId: saved.id })
+          try {
+            const saved = await this.saveActivityLog(userId, {
+              ...parsed.data,
+              id: p.id,
+              endTime: deriveEndTime(startTime, durationMin, providedEndTime),
+            }, { overwrite: true })
+            // #5060: a retry of a save whose answer was lost is matched to the same row by
+            // `sameActivity`, so it is told the same id as the first time.
+            if (saved.id !== p.id && mut.id) filed.push({ id: mut.id, rowId: saved.id })
+          } catch (err) {
+            // #5256: the activity was deleted since this edit was queued. The delete wins.
+            if (!isActivityDeletedError(err)) throw err
+            warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: ACTIVITY_DELETED_WARNING })
+          }
           processed++
         } else if (mut.domain === 'fitness_tests') {
           const p = clean as Record<string, unknown>
@@ -7544,7 +7629,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           }
           const saved = await this.setManualSleepStart(userId, mut.date.replace(/\//g, '-'), at)
           if (!saved) {
-            throw new Error(`manual_bedtime: no sleep session for ${mut.date}`)
+            // #5258: a day whose every night was removed will not take this bedtime on any retry.
+            if (!(await this.sleepNightRemoved(userId, mut.date.replace(/\//g, '-')))) {
+              throw new Error(`manual_bedtime: no sleep session for ${mut.date}`)
+            }
+            warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: SLEEP_NIGHT_REMOVED_WARNING })
           }
           processed++
         } else if (mut.domain === 'partial_night') {
@@ -8986,9 +9075,15 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .onConflictDoUpdate({
         target: s.supplements.id,
         set: { ...rest, updatedAt: new Date() },
-        setWhere: eq(s.supplements.userId, userId),
+        // #5255: a deleted supplement takes no write, so the answer below can say so.
+        setWhere: and(eq(s.supplements.userId, userId), isNull(s.supplements.deletedAt)),
       })
       .returning()
+    if (!r && id) {
+      const [own] = await this.db.select({ deletedAt: s.supplements.deletedAt }).from(s.supplements)
+        .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId))).limit(1)
+      if (own?.deletedAt) throw new SupplementDeletedError()
+    }
     return this.rowToSupplement(r)
   }
 
@@ -9016,9 +9111,15 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (data.active !== undefined) set.active = data.active
     const [r] = await this.db.update(s.supplements)
       .set(set)
-      .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId)))
+      .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId), isNull(s.supplements.deletedAt)))
       .returning()
-    if (!r) throw new NotFoundError('Supplement')
+    if (!r) {
+      // #5255: deleted since this was read. Another account's id and an unknown one answer as before.
+      const [own] = await this.db.select({ deletedAt: s.supplements.deletedAt }).from(s.supplements)
+        .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId))).limit(1)
+      if (own?.deletedAt) throw new SupplementDeletedError()
+      throw new NotFoundError('Supplement')
+    }
     return this.rowToSupplement(r)
   }
 
@@ -9699,7 +9800,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async getOvernightRecoveryHours(userId: string, dates: string[], tz: string) { return overnightRecoveryHours(this.db, userId, dates, tz) }
   async getRecoveryContributors(userId: string, from: string, to: string) { return recoveryContributors(this.db, userId, from, to) }
   async upsertOuraDailyDerived(userId: string, day: string, patch: import('../repository').OuraDailyDerivedPatch) { return oura.upsertOuraDailyDerived(this.db, userId, day, patch) }
-  async clearNightDerivedScores(userId: string, day: string, pillars: { sleep: boolean; readiness: boolean }) { return oura.clearNightDerivedScores(this.db, userId, day, pillars) }
+  async clearNightDerivedScores(userId: string, day: string, pillars: { sleep: boolean; readiness: boolean; activity?: boolean }) { return oura.clearNightDerivedScores(this.db, userId, day, pillars) }
   async getOuraStorageStats() { return oura.getOuraStorageStats(this.db) }
   async vacuumOuraRawSamples() { return oura.vacuumOuraRawSamples() }
   async vacuumTableFull(table: import('./slices/oura').VacuumFullTable) { return oura.vacuumTableFull(table) }

@@ -4,11 +4,14 @@ import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { getRepository } from '@/lib/data'
 import { z } from 'zod'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { routeErrorResponse } from '@/lib/api/route-errors'
+import { routeErrorResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { withNoStore } from '@/lib/api/no-store'
+import { rateLimit } from '@/lib/rate-limit'
 
 // One activity type.
 const MAX_BODY_BYTES = 8 * 1024
+
+const ACTIVITY_TYPE_ID = /^[a-z0-9-]{1,60}$/
 
 const ActivityTypeBody = z.object({
   label:           z.string().min(1).max(40),
@@ -104,9 +107,12 @@ export async function DELETE(req: NextRequest) {
     return adminErrorResponse(err)
   }
 
+  if (!rateLimit(`admin-activity-types-delete:${session.user.id}`, 20, 60_000)) return tooManyRequests()
   const { searchParams } = new URL(req.url)
   const id = searchParams.get('id')
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 })
+  // Not a uuid: the id is the slug `createActivityType` makes from the label.
+  if (!ACTIVITY_TYPE_ID.test(id)) return NextResponse.json({ error: 'Invalid id' }, { status: 400 })
   if (id === 'other') return NextResponse.json({ error: "Cannot delete the 'other' activity type" }, { status: 400 })
 
   const repo = await getRepository()

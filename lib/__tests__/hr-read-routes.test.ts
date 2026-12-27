@@ -271,8 +271,8 @@ describe('/api/workout/exercise-hr-trend', () => {
   })
 
   it('matches by id when it has one, and by name otherwise', async () => {
-    await trend(`?exerciseId=ex-1&exerciseName=Press`)
-    expect(getSetHrStatsForExercise.mock.calls[0][1]).toMatchObject({ exerciseId: 'ex-1', exerciseName: 'Press' })
+    await trend(`?exerciseId=33333333-3333-4333-8333-333333333333&exerciseName=Press`)
+    expect(getSetHrStatsForExercise.mock.calls[0][1]).toMatchObject({ exerciseId: '33333333-3333-4333-8333-333333333333', exerciseName: 'Press' })
 
     getSetHrStatsForExercise.mockClear()
     await trend(`?exerciseName=Press`)

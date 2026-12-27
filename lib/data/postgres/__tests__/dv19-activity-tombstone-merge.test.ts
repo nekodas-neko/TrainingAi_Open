@@ -1,7 +1,8 @@
 // DV-19 — the server keeps one activity per (user, date, start_time), and that index covers
 // tombstones. An outbox push merges on it, so a NEW activity saved at the minute of a deleted one
 // landed on the deleted row and stayed deleted: saved on the phone, gone everywhere else. A stale
-// edit to the deleted activity itself must still lose to the delete.
+// edit to the deleted activity itself must still lose to the delete, and (#5264) must not reach the
+// new one, so the new one keeps its own id and the deleted row gives up its minute.
 //
 // Runs only against a real local dev Postgres — skips cleanly without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
@@ -19,7 +20,7 @@ describe.skipIf(!canRun)('activity push at the minute of a deleted activity (DV-
     startTime: '09:18', endTime: '09:58', durationMin: 40,
   })
   const row = async () => (await pool.query(
-    `SELECT id, title, deleted_at IS NOT NULL AS deleted FROM activity_logs WHERE user_id = $1`, [USER],
+    `SELECT id, title, deleted_at IS NOT NULL AS deleted FROM activity_logs WHERE user_id = $1 ORDER BY created_at`, [USER],
   )).rows
 
   beforeAll(async () => {
@@ -46,8 +47,27 @@ describe.skipIf(!canRun)('activity push at the minute of a deleted activity (DV-
     const old = randomUUID()
     await repo.saveActivityLog(USER, walk(old, 'Deleted walk'), { overwrite: true })
     await repo.deleteActivityLog(USER, old)
-    await repo.saveActivityLog(USER, walk(randomUUID(), 'New walk'), { overwrite: true })
-    expect(await row()).toEqual([{ id: old, title: 'New walk', deleted: false }])
+    const next = randomUUID()
+    const saved = await repo.saveActivityLog(USER, walk(next, 'New walk'), { overwrite: true })
+    expect(saved.id).toBe(next)
+    expect(await row()).toEqual([
+      { id: old, title: 'Deleted walk', deleted: true },
+      { id: next, title: 'New walk', deleted: false },
+    ])
+  })
+
+  it('a queued save of the deleted activity, sent after the new one, changes neither (#5264)', async () => {
+    const old = randomUUID(), next = randomUUID()
+    await repo.saveActivityLog(USER, walk(old, 'Old walk'), { overwrite: true })
+    await repo.deleteActivityLog(USER, old)
+    await repo.saveActivityLog(USER, { ...walk(next, 'New walk'), routePolyline: 'new-route' }, { overwrite: true })
+    await expect(repo.saveActivityLog(USER, { ...walk(old, 'Old walk edited'), routePolyline: 'old-route' }, { overwrite: true }))
+      .rejects.toThrow('Activity was deleted')
+    expect((await pool.query(`SELECT route_polyline FROM activity_logs WHERE id = $1`, [next])).rows)
+      .toEqual([{ route_polyline: 'new-route' }])
+    // A retry of the new save lands on its own row.
+    expect((await repo.saveActivityLog(USER, walk(next, 'New walk'), { overwrite: true })).id).toBe(next)
+    expect(await row()).toHaveLength(2)
   })
 
   it('an edit of the same activity updates its type; another id at its minute does not (#5012)',async()=>{
@@ -66,7 +86,9 @@ describe.skipIf(!canRun)('activity push at the minute of a deleted activity (DV-
     const id = randomUUID()
     await repo.saveActivityLog(USER, walk(id, 'Walk'), { overwrite: true })
     await repo.deleteActivityLog(USER, id)
-    await repo.saveActivityLog(USER, walk(id, 'Edited offline before the delete synced'), { overwrite: true })
-    expect((await row())[0].deleted).toBe(true)
+    // #5256: it is refused, and nothing is written.
+    await expect(repo.saveActivityLog(USER, walk(id, 'Edited offline before the delete synced'), { overwrite: true }))
+      .rejects.toThrow('Activity was deleted')
+    expect(await row()).toEqual([{ id, title: 'Walk', deleted: true }])
   })
 })

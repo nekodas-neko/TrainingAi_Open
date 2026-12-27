@@ -149,6 +149,12 @@ export interface NutritionIngredient {
    * older client parses a response that carries it, and the plan-save schema strips it.
    */
   estimated?: boolean
+  /**
+   * #5270. True when the figures were copied from a saved food that keeps its stated calories (a
+   * barcode, a name search, or typed by hand), so logging them must not repair the calories from the
+   * macros. Set by code only, never by a model. Stored with a plan meal's ingredients.
+   */
+  statedEnergy?: boolean
   // Client-only stable identity for editable-list rendering (never sent to/from the
   // server) — a refine/new scan replaces the whole array, and keying by index carries
   // stale input/focus state into the wrong row when the ingredient count changes.

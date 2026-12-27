@@ -669,6 +669,18 @@ export class SQLiteLocalStore implements LocalStore {
     );
   }
 
+  async dropRemovedNightLocally(date: string): Promise<void> {
+    const now = new Date().toISOString();
+    await runSQL(
+      // Only a typed night is hidden: a measured one can have arrived for the date since.
+      `UPDATE sleep_sessions SET manual_sleep_start=NULL, sync_status='synced',
+          deleted_at=CASE WHEN manual_entry=1 THEN COALESCE(deleted_at, ?) ELSE deleted_at END,
+          updated_at=CASE WHEN manual_entry=1 THEN ? ELSE updated_at END
+        WHERE date=?`,
+      [now, now, date],
+    );
+  }
+
   async upsertManualSleepLocally(night: LocalManualSleepNight): Promise<string> {
     // One manual night per date, as the server's partial unique key has it: an existing one for the
     // date is edited and keeps its id, so a second save before the first has synced is still one

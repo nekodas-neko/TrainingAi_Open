@@ -10,6 +10,7 @@ import { invalidateMealPlans } from '@/lib/cache-groups'
 import { cachedFetch, readCacheSync } from '@/lib/sqlite/cache'
 import { TTL_MEDIUM } from '@trainingai/shared/cache-ttl'
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients'
+import { withoutStatedEnergy } from '@trainingai/shared/nutrition/food-source'
 import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
 import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit'
 import { MealMacroBars, DayMacroTotals } from './meal-macro-bars'
@@ -127,7 +128,7 @@ export function MealPlanEditSheet({ plan, onOpenChange, onChanged }: Props) {
           avoidNames: variant!.meals.map(m => m.name),
           ...(opts ? {
             instruction: opts.instruction,
-            currentMeal: { name: meal.name, ingredients: meal.ingredients },
+            currentMeal: { name: meal.name, ingredients: withoutStatedEnergy(meal.ingredients) },
           } : {}),
         }),
       })

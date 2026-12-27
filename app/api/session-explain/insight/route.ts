@@ -10,9 +10,10 @@ import { buildSessionInsightText } from '@trainingai/shared/session-explain/insi
 import { withNoStore } from '@/lib/api/no-store'
 
 async function getHandler() {
+  let userId: string | undefined
   try {
     const session = await auth()
-    const userId = session?.user?.id
+    userId = session?.user?.id
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     // Every open of "Why this session" reaches this now that the text is a template with no cache
@@ -21,7 +22,7 @@ async function getHandler() {
       return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
     }
 
-    const tz = session.user?.timezone ?? DEFAULT_TZ
+    const tz = session?.user?.timezone ?? DEFAULT_TZ
     const repo = await getRepository()
 
     // Q-293 removed a fast path that read a cached narrative from the `sessionId` query param
@@ -47,7 +48,7 @@ async function getHandler() {
 
     return new Response(text, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
   } catch (error) {
-    reportServerError(error, { url: '/api/session-explain/insight' })
+    reportServerError(error, { userId, url: '/api/session-explain/insight' })
     // Q-483: `errorLog` returns `[ERROR]: ${error}`, and returning that as the body published the
     // whole failing statement — every column of `workout_sessions` — to the client. Measured on a
     // malformed id, which reaches the driver as 22P02. The log line above keeps the full detail and

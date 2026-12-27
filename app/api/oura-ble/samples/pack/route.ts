@@ -6,6 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { logError } from '@/lib/observability/log-error'
+import { reportServerError } from '@/lib/observability'
 import { withNoStore } from '@/lib/api/no-store'
 
 // A single tuning number (or a short note). The body is optional on all of these.
@@ -75,6 +76,7 @@ export async function POST(req: Request) {
     // itself failed, which must surface rather than read as "packed 0" — the caller decides whether
     // to press again, and "nothing to do" and "it broke" are different answers.
     logError('[oura-ble] pack failed:', err)
+    reportServerError(err, { userId: session.user.id, url: '/api/oura-ble/samples/pack' })
     return NextResponse.json(
       { error: err instanceof Error ? safeErrorText(err) : 'pack failed' },
       { status: 500 },

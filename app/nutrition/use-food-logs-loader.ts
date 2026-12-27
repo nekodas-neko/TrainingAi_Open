@@ -1,8 +1,9 @@
-import { useCallback, type Dispatch, type SetStateAction, type MutableRefObject } from 'react'
+import { useCallback, useEffect, type Dispatch, type SetStateAction, type MutableRefObject } from 'react'
 import type { FoodLogWithItem } from '@trainingai/shared/types/nutrition'
 import { cachedFetch } from '@/lib/sqlite/cache'
 import { NUTRITION_FOOD_LOGS_TTL } from '@trainingai/shared/cache-ttl'
 import { getLocalStore } from '@/lib/local-store'
+import { subscribeDroppedFoodLogs } from '@/lib/local-store/deleted-elsewhere-signal'
 import { decideLogsApplication } from './food-log-application'
 import { toLocalFoodItems, toLocalFoodLogs } from './food-log-hydration'
 import { pendingDeletedIds, withoutPendingDeletes } from '@trainingai/shared/sync/pending-deletes'
@@ -27,6 +28,12 @@ export function useFoodLogsLoader({ userId, logsDateRef, selectedDateRef, setLog
   selectedDateRef: MutableRefObject<string>
   setLogs: Dispatch<SetStateAction<FoodLogWithItem[]>>
 }) {
+  // #5255: a food an upload found deleted elsewhere leaves the list and its total at once. A reload
+  // cannot do it: an empty day is not allowed to replace a list that has rows.
+  useEffect(() => subscribeDroppedFoodLogs(
+    ids => setLogs(prev => prev.filter(l => !ids.has(l.id))),
+  ), [setLogs])
+
   return useCallback(async (today: string) => {
     const applyLogs = (next: FoodLogWithItem[]) => {
       // Read outside the updater: reading the ref *inside* would let React's dev-mode double-invoke

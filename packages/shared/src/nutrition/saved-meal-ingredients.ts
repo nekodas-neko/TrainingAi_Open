@@ -36,6 +36,10 @@ export function savedMealToIngredients(meal: SavedMeal): NutritionIngredient[] {
       proteinPer100g: roundTo(Math.max(0, Number(food.proteinG) || 0) * per100, 1),
       carbsPer100g: roundTo(Math.max(0, Number(food.carbsG) || 0) * per100, 1),
       fatPer100g: roundTo(Math.max(0, Number(food.fatG) || 0) * per100, 1),
+      // #5270. An 'ai' food's figures are a model's, so they keep the model repair.
+      ...(food.source === 'barcode' || food.source === 'text' || food.source === 'manual'
+        ? { statedEnergy: true }
+        : {}),
     })
   }
   return out

@@ -214,6 +214,18 @@ describe('/api/oura/webhook (#2859)', () => {
       expect(reportServerError).toHaveBeenCalledOnce()
     })
 
+    // #5232: the owner-scoped error read only shows a fault that carries its person.
+    it('records a failure against the person the event was for, or nobody before that is known', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(FIXTURES.daily_readiness))
+      repo.upsertOuraDaily.mockRejectedValueOnce(new Error('db down'))
+      expect((await POST(eventReq(EVENT))).status).toBe(503)
+      expect(reportServerError.mock.calls.at(-1)?.[1]).toEqual({ userId: USER, url: '/api/oura/webhook' })
+
+      repo.getUserIdByOuraUserId.mockRejectedValueOnce(new Error('db down'))
+      expect((await POST(eventReq(EVENT))).status).toBe(503)
+      expect(reportServerError.mock.calls.at(-1)?.[1]).toEqual({ userId: undefined, url: '/api/oura/webhook' })
+    })
+
     it('answers 429 when rate limited, before reading the body', async () => {
       rateLimit.mockReturnValue(false)
       expect((await POST(eventReq(EVENT))).status).toBe(429)

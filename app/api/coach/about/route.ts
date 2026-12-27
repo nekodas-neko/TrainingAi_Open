@@ -5,6 +5,7 @@ import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { errorLog } from '@trainingai/shared/logger'
+import { reportServerError } from '@/lib/observability'
 import { CoachContextSchema } from '@trainingai/shared/coach/context'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { buildCoachAbout } from '@/lib/coach/about'
@@ -61,6 +62,7 @@ async function getHandler(req: Request) {
     return NextResponse.json(result.about, { headers: CACHE_HEADERS })
   } catch (error) {
     errorLog(error, 'API /coach/about')
+    reportServerError(error, { userId: userId, url: '/api/coach/about' })
     return NextResponse.json({ error: 'Could not read the Coach context' }, { status: 500 })
   }
 }

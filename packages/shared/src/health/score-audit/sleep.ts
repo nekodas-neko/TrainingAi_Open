@@ -1,16 +1,14 @@
 import { formatInTimeZone } from 'date-fns-tz'
-import { rowsInNormalGroup } from '../per-device-normal'
 import {
   computeSleepScore,
   sleepScoreBaselines,
-  priorNightHrv, sleepNightHrv,
+  sleepNightHrv,
   SLEEP_MODEL,
   SLEEP_WEIGHTS,
   SLEEP_HRV_BASELINE_MIN_NIGHTS,
   SLEEP_HR_BASELINE_MIN_NIGHTS,
   SLEEP_SCHEDULE_MIN_NIGHTS,
   SLEEP_AWAKE_FRACTION_BASELINE_MIN_NIGHTS,
-  MAIN_SLEEP_MIN_HOURS,
   restlessFractionOf,
   sleepComponentsToContributors,
 } from '@trainingai/shared/health/sleep-score'
@@ -61,27 +59,20 @@ export function buildSleepAudit(input: SleepAuditInput): PillarAudit {
   const gaps: string[] = []
   const notes: string[] = []
 
-  // Personal overnight-HRV baseline — trailing mean of the PRIOR nights only, so the night being
+  // Personal overnight-HRV baseline — trailing median of the PRIOR nights only, so the night being
   // scored never contributes to the bar it's judged against. Same rule the readiness route applies.
   const baselines = sleepScoreBaselines(prior, tz, night ?? undefined)
   const hrvBaselineMs = baselines.hrvBaselineMs
-  const mainPrior = prior.filter(s => isPartialNight(s) || (s.durationHours ?? 0) >= MAIN_SLEEP_MIN_HOURS)
-  // #3001: only the nights of the device that measured this one count toward its HRV normal, and
-  // #3075 stage 5: under the same algorithm version, by the rule the score itself keys by.
-  const priorHrv = (night
-    ? rowsInNormalGroup(mainPrior, s => s.hrvSource, s => s.sourceAlgorithmVersion, { source: night.hrvSource, algorithmVersion: night.sourceAlgorithmVersion })
-    : mainPrior)
-    .map(s => priorNightHrv(s, night ?? undefined)).filter((h): h is NonNullable<typeof h> => h != null && hrvNightInNormal(h.method))
   // #3374: which of the two figures this night and its normal are made of, so neither is silent.
   const nightHrv = night ? sleepNightHrv(night) : null
   const ours = nightHrv?.method === 'series_median'
-  const averagedPriors = priorHrv.filter(h => h.method === 'source_average').length
+  const { hrvBaselineNights, hrvBaselineAverageNights } = baselines
   // Said only once our figure is in play; a history of source averages alone reads as it always did.
-  const mix = ours || averagedPriors < priorHrv.length
-    ? ` ${averagedPriors} of the prior nights are on the source's average (no series of ours).` : ''
+  const mix = ours || hrvBaselineAverageNights < hrvBaselineNights
+    ? ` ${hrvBaselineAverageNights} of the prior nights are on the source's average (no series of ours).` : ''
   if (hrvBaselineMs == null) {
     gaps.push(
-      `Overnight-HRV contributor excluded: only ${priorHrv.length} prior night(s) from this night's device carry an HRV reading, ` +
+      `Overnight-HRV contributor excluded: only ${baselines.hrvBaselineNights} prior night(s) from this night's device carry an HRV reading, ` +
       `${SLEEP_HRV_BASELINE_MIN_NIGHTS} needed. Its ${SLEEP_WEIGHTS.hrv} weight redistributes across the rest.`,
     )
   }
@@ -188,10 +179,10 @@ export function buildSleepAudit(input: SleepAuditInput): PillarAudit {
         unit: '× baseline',
         source: ours
           ? 'sleep_sessions.overnight_hrv_ms ÷ trailing prior-night median'
-          : 'sleep_sessions.average_hrv_ms ÷ trailing prior-night mean',
+          : 'sleep_sessions.average_hrv_ms ÷ trailing prior-night median',
         note: hrvBaselineMs != null
-          ? `Night ${nightHrv?.hrvMs ?? '—'} ms vs baseline ${Math.round(hrvBaselineMs)} ms from ${priorHrv.length} prior nights.${mix}`
-          : `Baseline not mature (${priorHrv.length}/${SLEEP_HRV_BASELINE_MIN_NIGHTS} prior nights with HRV).`,
+          ? `Night ${nightHrv?.hrvMs ?? '—'} ms vs baseline ${Math.round(hrvBaselineMs)} ms from ${hrvBaselineNights} prior nights.${mix}`
+          : `Baseline not mature (${hrvBaselineNights}/${SLEEP_HRV_BASELINE_MIN_NIGHTS} prior nights with HRV).`,
       },
       excludedReason: 'no mature overnight-HRV baseline, or no HRV reading this night',
     },
@@ -203,9 +194,9 @@ export function buildSleepAudit(input: SleepAuditInput): PillarAudit {
           ? Math.round((night.avgHeartRate / baselines.hrBaselineBpm) * 1000) / 1000
           : null,
         unit: '× baseline',
-        source: 'sleep_sessions.avg_heart_rate ÷ trailing prior-night mean',
+        source: 'sleep_sessions.avg_heart_rate ÷ trailing prior-night median',
         note: baselines.hrBaselineBpm != null
-          ? `Night ${night?.avgHeartRate ?? '—'} bpm vs baseline ${Math.round(baselines.hrBaselineBpm)} bpm. Lower is better.`
+          ? `Night ${night?.avgHeartRate ?? '—'} bpm vs baseline ${Math.round(baselines.hrBaselineBpm)} bpm from ${baselines.hrBaselineNights} prior nights. Lower is better.`
           : `Baseline not mature (${SLEEP_HR_BASELINE_MIN_NIGHTS} prior nights with an HR reading needed).`,
       },
       excludedReason: 'no mature overnight-HR baseline, or no HR reading this night',
@@ -286,7 +277,7 @@ export function buildSleepAudit(input: SleepAuditInput): PillarAudit {
       hrvBaselineMs: {
         value: hrvBaselineMs != null ? Math.round(hrvBaselineMs * 10) / 10 : null,
         unit: 'ms rMSSD',
-        source: `trailing mean of ${priorHrv.length} prior nights`,
+        source: `trailing-window median; ${baselines.hrvBaselineNights} prior nights qualify`,
       },
       contributionSum: {
         value: contributionSum(contributors),
@@ -301,7 +292,7 @@ export function buildSleepAudit(input: SleepAuditInput): PillarAudit {
       },
       awakeFractionBaselineMean: {
         value: baselines.awakeFractionBaselineMean != null ? Math.round(baselines.awakeFractionBaselineMean * 1000) / 1000 : null,
-        source: `trailing mean of ${prior.filter(s => s.awakHours != null && (s.durationHours ?? 0) >= MAIN_SLEEP_MIN_HOURS).length} prior nights`,
+        source: `trailing mean of ${baselines.awakeFractionBaselineNights} prior nights`,
       },
       awakeFractionBaselineSd: {
         value: baselines.awakeFractionBaselineSd != null ? Math.round(baselines.awakeFractionBaselineSd * 1000) / 1000 : null,

@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
     }
     // Past the scope branch only — a missing calendar grant is the user's consent state, not a
     // server fault, and it is the common case on this route.
-    reportServerError(err, { url: '/api/log-calendar-event' });
+    reportServerError(err, { userId: session?.user?.id, url: '/api/log-calendar-event' });
     return NextResponse.json({ error: "Calendar write failed" }, { status: 500 });
   }
 }

@@ -186,12 +186,15 @@ async function writeHeld(
   const fill = touchesSleep ? async () => { overnightHrv = await writer.fillOvernightHrv(userId) } : undefined
   const { sleep, sleepTombstoned, sleepPeriods } = await withNightRescore(touchesSleep ? rescore : undefined, userId, async () => {
     const sleepPeriods = await writer.upsertOuraCloudSleepPeriods(userId, writes.sleepPeriods)
-    const sleep = writes.sleep.length > 0 ? await writer.upsertOuraCloudSleep(userId, writes.sleep) : { written: 0, skippedOverlap: 0 }
+    const sleep = writes.sleep.length > 0
+      ? await writer.upsertOuraCloudSleep(userId, writes.sleep)
+      : { written: 0, skippedOverlap: 0, movedFrom: undefined }
     const sleepTombstoned = await writer.tombstoneOuraCloudSleep(userId, writes.deletedSleepIds) +
       (writes.retypedSleepIds.length > 0 ? await writer.tombstoneOuraCloudSleep(userId, writes.retypedSleepIds, { keepPeriodType: true }) : 0)
     if (touchesSleep) {
       await writer.syncOuraMainSleepBodyMetrics(userId, {
-        days: [...writes.sleep.map(r => r.date), ...writes.sleepPeriods.map(p => p.day)],
+        // #5227: and the day a period left, so Oura's HRV and resting HR do not stay behind on it.
+        days: [...writes.sleep.map(r => r.date), ...writes.sleepPeriods.map(p => p.day), ...(sleep.movedFrom ?? [])],
         ouraIds: [...writes.deletedSleepIds, ...writes.retypedSleepIds],
       }, { overnightHrv })
     }

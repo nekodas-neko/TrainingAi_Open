@@ -4,6 +4,7 @@ import { auth } from '@/auth';
 import { getRepositoryAsync } from '@/lib/data';
 import { presentedNativeFamily } from '@/lib/auth/mobile/session';
 import { rateLimit } from '@/lib/rate-limit';
+import { reportServerError } from '@/lib/observability';
 import { readJsonLimited } from '@trainingai/shared/http/request-guards';
 
 // #3280. Signs another device out: revokes its refresh-token family with reason `user`. The device
@@ -36,6 +37,7 @@ export async function POST(req: NextRequest) {
     return json({ ok: true });
   } catch {
     console.error('[native-session/devices/revoke] revoke failed');
+    reportServerError(new Error('[native-session/devices/revoke] revoke failed'), { userId, url: '/api/auth/native-session/devices/revoke' });
     return json({ error: 'Revoking is temporarily unavailable' }, 503);
   }
 }

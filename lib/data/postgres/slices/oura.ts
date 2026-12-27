@@ -695,7 +695,9 @@ export async function upsertOuraSleep(
  */
 export async function upsertOuraCloudSleep(
   db: Db, userId: string, rows: OuraSleepUpsertRow[],
-): Promise<{ written: number; skippedOverlap: number; yielded: number }> {
+): Promise<{ written: number; skippedOverlap: number; yielded: number; movedFrom?: string[] }> {
+  // #5227: the days a period left, which no incoming document names any more.
+  const movedFrom = new Set<string>()
   const { kept, skipped, yielded } = await settleNights(db, userId, rows.filter(r => r.ouraId), 'oura_cloud', {
     ownId: r => r.ouraId,
     includeSameStart: true,
@@ -729,9 +731,10 @@ export async function upsertOuraCloudSleep(
       // holding a stale and a new version of one night used to leave both live).
       await upsertOuraSleep(db, userId, [r], 'oura_cloud', { replaceOwnCloud: true })
       if (before) await recordSleepRevision(db, userId, before)
+      if (before && before.date !== r.date) movedFrom.add(before.date)
     },
   })
-  return { written: kept.length, skippedOverlap: skipped, yielded }
+  return { written: kept.length, skippedOverlap: skipped, yielded, ...(movedFrom.size ? { movedFrom: [...movedFrom] } : {}) }
 }
 
 // ── #2210: a night Oura revised is recorded, not just replaced ─────────────────────────────────
@@ -3690,19 +3693,24 @@ export function readinessClearSet() {
 
 /**
  * #3079. Nulls a day's stored Sleep Score and/or readiness when the night they were scored from has
- * changed or gone (an Oura revision or delete). `upsertOuraDailyDerived` COALESCEs, so it can never
+ * changed or gone (an Oura revision or delete), and its Activity score when an import changes today's
+ * movement (#5247). `upsertOuraDailyDerived` COALESCEs, so it can never
  * clear a column; this is the one statement that does, and only the named pillar's columns.
  * `updated_at` moves so the delta pull carries the nulls to the device (its apply writes every column
  * as sent), as `deleteManualSleepNight` does. Returns whether a row was changed.
  */
 export async function clearNightDerivedScores(
-  db: Db, userId: string, day: string, pillars: { sleep: boolean; readiness: boolean },
+  db: Db, userId: string, day: string, pillars: { sleep: boolean; readiness: boolean; activity?: boolean },
 ): Promise<boolean> {
   const set: Partial<typeof s.ouraDailyDerived.$inferInsert> = {}
   const present: SQL[] = []
   if (pillars.sleep) {
     Object.assign(set, { sleepScore: null, sleepContributors: null })
     present.push(isNotNull(s.ouraDailyDerived.sleepScore), isNotNull(s.ouraDailyDerived.sleepContributors))
+  }
+  if (pillars.activity) {
+    set.activityScore = null
+    present.push(isNotNull(s.ouraDailyDerived.activityScore))
   }
   if (pillars.readiness) {
     // #3086: the illness radar's fields are stored beside readiness from the same night inputs, so
