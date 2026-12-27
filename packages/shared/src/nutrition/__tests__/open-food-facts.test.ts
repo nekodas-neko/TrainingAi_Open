@@ -199,3 +199,32 @@ describe('product name and brand are cleaned at ingestion (#4630)', () => {
     expect(cleanOffText('Oat bar')).toBe('Oat bar')
   })
 })
+
+// #5266. Made-up products whose energy is given only in kJ.
+describe('offProductToNutrition with energy only in kJ', () => {
+  const product = (nutriments: Record<string, number>, serving_size?: string) =>
+    offProductToNutrition({ product_name: 'Made-up bar', serving_size, nutriments })
+
+  it('reads the per-100 g kJ, scaled to the serving', () => {
+    expect(product({ 'energy-kj_100g': 836.8 }, '50 g')?.calories).toBe(100)
+    expect(product({ energy_100g: 836.8 })?.calories).toBe(200)
+  })
+
+  it('reads the per-serving kJ', () => {
+    expect(product({ 'energy-kj_serving': 418.4, 'energy-kj_100g': 836.8 }, '40 g')?.calories).toBe(100)
+    expect(product({ energy_serving: 418.4 }, '40 g')?.calories).toBe(100)
+  })
+
+  it('does not take a per-serving value without a known serving', () => {
+    expect(product({ energy_serving: 418.4, energy_100g: 836.8 }, '1 slice')?.calories).toBe(200)
+    expect(product({ energy_serving: 418.4 }, '1 slice')).toBeNull()
+  })
+
+  it('keeps a zero in kJ as a real zero', () => {
+    expect(product({ energy_100g: 0 })?.calories).toBe(0)
+  })
+
+  it('prefers kcal where both are given', () => {
+    expect(product({ 'energy-kcal_100g': 150, energy_100g: 836.8 })?.calories).toBe(150)
+  })
+})

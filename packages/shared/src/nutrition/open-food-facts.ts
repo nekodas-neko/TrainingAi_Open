@@ -1,6 +1,7 @@
 import type { NutritionScanResult } from '../types/nutrition'
 import { hasVisibleCharacter } from '../validation/visible-name'
 import { promptSafeLine } from '../ai/untrusted-text'
+import { KJ_PER_KCAL } from '../health/hr-energy'
 
 // Mapping an Open Food Facts product to this app's nutrition shape.
 //
@@ -60,6 +61,17 @@ const MILLILITRES = new RegExp(`${NUM}\\s*(?:ml|millilitres?|milliliters?)(?![a-
 const num = (s: string) => parseFloat(s.replace(',', '.'))
 
 /**
+ * One basis' energy in kcal ('serving' or '100g'): OFF's kcal field, else its kJ one (#5266).
+ * `energy_*` is OFF's normalised energy, always in kJ.
+ */
+function offKcal(n: NonNullable<OffProduct['nutriments']>, basis: 'serving' | '100g'): number | undefined {
+  const kcal = n[`energy-kcal_${basis}`]
+  if (kcal != null) return kcal
+  const kj = n[`energy-kj_${basis}`] ?? n[`energy_${basis}`]
+  return kj != null ? kj / KJ_PER_KCAL : undefined
+}
+
+/**
  * The serving's grams when they are actually known: the amount in `serving_size` text, else OFF's
  * own `serving_quantity`. Null when neither says, which callers paper over
  * with 100 — and the case where the `*_serving` values must not be trusted, because they are per
@@ -84,7 +96,8 @@ export function servingSizeGrams(servingSize: string | undefined): number {
  * One OFF product as a nutrition result.
  *
  * Returns null when the product carries **no energy field at all** — OFF has many entries that are a
- * name and nothing else, and `null` is how the caller learns the barcode did not resolve.
+ * name and nothing else, and `null` is how the caller learns the barcode did not resolve. Energy
+ * given only in kJ counts (`offKcal`).
  *
  * **Absent and zero are different, and conflating them was LB-15.** The guard used to be
  * `if (!(calories > 0)) return null`, and `perServing` returns `0` for a missing field — so a
@@ -112,8 +125,8 @@ export function offProductToNutrition(p: OffProduct): NutritionScanResult | null
     return 0
   }
 
-  const kcalServing = useServing ? n['energy-kcal_serving'] : undefined
-  const kcal100g = n['energy-kcal_100g']
+  const kcalServing = useServing ? offKcal(n, 'serving') : undefined
+  const kcal100g = offKcal(n, '100g')
   if (kcalServing == null && kcal100g == null) return null
 
   const calories = Math.round(perServing(kcalServing, kcal100g))
