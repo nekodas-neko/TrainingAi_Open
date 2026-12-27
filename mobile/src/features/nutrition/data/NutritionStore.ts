@@ -122,6 +122,10 @@ const operationSchema = MutationSchema.extend({
   // the payload: the server converts an edit against a merged-away food onto its keeper, and the
   // read-back then confirms it by grams instead of by quantity.
   sentServingG: z.number().positive().optional(),
+  // #5260. What the log held before this change, so a read-back showing neither that nor this
+  // change is known to be a later one. Null for a log this phone created; absent on a delete or a
+  // change saved by an earlier build, where the two cannot be told apart.
+  before: z.object({ quantityMultiplier: z.number(), mealTypeId: z.string() }).nullable().optional(),
   // #4429. A food log this phone created that no push has carried yet. Cleared (and saved) before
   // its first push is sent, so a delete queued after that always follows it; absent on a change
   // saved by an earlier build, which may already have been sent. While it is set the server has
@@ -334,6 +338,33 @@ function storedCheckin({ eveningAnswered, ...payload }: Record<string, unknown>)
     }
   }
   return payload;
+}
+function beforeChange(log: FoodLog) {
+  return { quantityMultiplier: log.quantityMultiplier, mealTypeId: log.mealTypeId };
+}
+// Whether the day just read back shows this food-log change, or a later one made over it.
+function logConfirmed(state: NutritionState, op: NutritionOperation) {
+  const found = (state.data.days[op.date] ?? []).find((x) => x.id === op.payload.id);
+  if (op.payload.deleted) {
+    return !found;
+  }
+  if (!found) {
+    return false;
+  }
+  if (
+    logReadbackMatches(found, op.payload, op.sentServingG) &&
+    found.mealTypeId === op.payload.mealTypeId
+  ) {
+    return true;
+  }
+  // #5260: the server took this change, and another phone or the web then changed the same log. A
+  // log this phone created has nothing earlier to show, so any other value is a later one.
+  return (
+    op.before !== undefined &&
+    (op.before === null ||
+      found.quantityMultiplier !== op.before.quantityMultiplier ||
+      found.mealTypeId !== op.before.mealTypeId)
+  );
 }
 function confirmedOperation(state: NutritionState, op: NutritionOperation) {
   const p = op.payload;
@@ -911,6 +942,7 @@ export class NutritionStore {
       date: string;
       payload: Record<string, unknown>;
       sentServingG?: number;
+      before?: NutritionOperation['before'];
       unseen?: boolean;
     }[],
     knownFoods: Food[] = [],
@@ -1346,6 +1378,7 @@ export class NutritionStore {
       domain: NutritionOperation['domain'];
       date: string;
       payload: Record<string, unknown>;
+      before?: NutritionOperation['before'];
       unseen?: boolean;
     }[] = [];
     const available = this.view(date).foods.slice();
@@ -1391,6 +1424,7 @@ export class NutritionStore {
         domain: 'food_logs',
         date,
         unseen: true,
+        before: null,
         payload: {
           id: this.uuid(),
           mealTypeId,
@@ -1457,6 +1491,7 @@ export class NutritionStore {
         domain: 'food_logs',
         date: log.date,
         sentServingG: log.foodItem.servingSizeG,
+        before: beforeChange(log),
         payload: {
           id: log.id,
           mealTypeId,
@@ -1572,6 +1607,7 @@ export class NutritionStore {
         domain: 'food_logs',
         date: log.date,
         sentServingG: log.foodItem.servingSizeG,
+        before: beforeChange(log),
         payload: {
           id: log.id,
           mealTypeId,
@@ -2115,14 +2151,7 @@ export class NutritionStore {
       }));
     }
     if (op.domain === 'food_logs') {
-      const found = (this.current.data.days[op.date] ?? []).find((x) => x.id === op.payload.id);
-      if (
-        op.payload.deleted
-          ? found
-          : !found ||
-            !logReadbackMatches(found, op.payload, op.sentServingG) ||
-            found.mealTypeId !== op.payload.mealTypeId
-      ) {
+      if (!logConfirmed(this.current, op)) {
         throw new ChangeRefused('Readback not confirmed.');
       }
     }
@@ -2241,19 +2270,8 @@ export class NutritionStore {
         data: { ...state.data, foods: mergeIds(state.data.foods, items) },
       }));
     }
-    if (kind === 'logs') {
-      const found = (this.current.data.days[op.date] ?? []).find(
-        (x) => x.id === op.payload.id,
-      );
-      if (
-        op.payload.deleted
-          ? found
-          : !found ||
-            !logReadbackMatches(found, op.payload, op.sentServingG) ||
-            found.mealTypeId !== op.payload.mealTypeId
-      ) {
-        throw new ChangeRefused('Readback not confirmed.');
-      }
+    if (kind === 'logs' && !logConfirmed(this.current, op)) {
+      throw new ChangeRefused('Readback not confirmed.');
     }
     if (!confirmedOperation(this.current, op)) {
       throw new ChangeRefused('Readback not confirmed.');

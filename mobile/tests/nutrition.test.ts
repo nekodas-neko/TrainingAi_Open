@@ -2094,3 +2094,82 @@ test('a tick answered after an account switch stays queued (#5257)', async () =>
   await reopened.initialize();
   assert.equal(reopened.getSnapshot().operations.length, 1);
 });
+
+// #5260. The server took this phone's change, and the same row was changed again before the phone
+// read it back. `meanwhile` is what the other phone or the web did in between.
+async function changedBeforeReadBack(
+  change: (store: NutritionStore, log: ReturnType<NutritionStore['view']>['logs'][number]) => Promise<unknown>,
+  meanwhile: (row: ReturnType<typeof scaledLog>) => void,
+) {
+  const f = fixture();
+  const store = await ready(f);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await store.sync();
+  const log = store.view(date).logs[0];
+  const post = f.connection.post;
+  let once = true;
+  f.connection.post = async (path: string, body: unknown) => {
+    const answer = await post(path, body);
+    if (once && path.endsWith('sync/push')) {
+      once = false;
+      meanwhile(f.logs[0]);
+    }
+    return answer;
+  };
+  f.online(false);
+  await change(store, log);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 6, f);
+  return { f, store };
+}
+function assertNewerShown(store: NutritionStore, quantity: number) {
+  assert.deepEqual(store.failed(), [], 'nothing in Sync health');
+  assert.equal(store.getSnapshot().operations.length, 0, 'nothing left queued');
+  assert.equal(store.view(date).logs[0].quantityMultiplier, quantity, 'the newer value is shown');
+}
+
+test('an accepted edit that a newer one overtook before the read-back is settled (#5260)', async () => {
+  const { store } = await changedBeforeReadBack(
+    (store, log) => store.editLog(log, 2),
+    (row) => (row.quantityMultiplier = 4),
+  );
+  assertNewerShown(store, 4);
+});
+test('an accepted new food changed elsewhere before the read-back is settled (#5260)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  const post = f.connection.post;
+  f.connection.post = async (path: string, body: unknown) => {
+    const answer = await post(path, body);
+    if (f.logs[0]) f.logs[0].quantityMultiplier = 4;
+    return answer;
+  };
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await syncTimes(store, 6, f);
+  assertNewerShown(store, 4);
+});
+test('an accepted edit the read-back still shows as before is not settled (#5260)', async () => {
+  const { store } = await changedBeforeReadBack(
+    (store, log) => store.editLog(log, 2),
+    (row) => (row.quantityMultiplier = 1),
+  );
+  assert.deepEqual(
+    store.failed().map((item) => item.error),
+    ['Readback not confirmed.'],
+  );
+});
+test('an accepted edit whose read-back failed is not settled (#5260)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await store.sync();
+  f.failRead(true);
+  await store.editLog(store.view(date).logs[0], 2);
+  await syncTimes(store, 6, f);
+  assert.equal(store.getSnapshot().operations.length, 1, 'still waiting for its read-back');
+  f.logs[0].quantityMultiplier = 4;
+  f.failRead(false);
+  await syncTimes(store, 1, f);
+  assertNewerShown(store, 4);
+});
