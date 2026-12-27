@@ -148,28 +148,30 @@ describe.skipIf(!canRun)('storing them', () => {
     const user = await person()
     // Today: the one day a rebuild still clears (#5235). A finished day is scored again instead.
     const day = todayInTz(TZ)
+    // Just after local midnight these clock times are still ahead, so none is later than now.
+    const today = (time: string) => new Date(Math.min(Date.now(), Date.parse(at(day, time)))).toISOString()
     const stored = async () => (await getPool().query(
       'SELECT readiness_score FROM oura_daily_derived WHERE user_id=$1', [user])).rows[0].readiness_score
     const reset = () => getPool().query(
       `INSERT INTO oura_daily_derived(user_id,day,readiness_score,readiness_source) VALUES($1,$2,70,'generic-derived')
         ON CONFLICT (user_id,day) DO UPDATE SET readiness_score=70, readiness_source='generic-derived'`, [user, day])
     const resting: AcceptedHealthConnectRecord =
-      { ...base('resting', PAD, at(day, '07:00')), type: 'RestingHeartRate', value: 55 }
+      { ...base('resting', PAD, today('07:00')), type: 'RestingHeartRate', value: 55 }
 
     await reset()
-    await send(user, [oxygen('o', at(day, '01:00'), 96), breaths('b', at(day, '02:00'), 14)])
+    await send(user, [oxygen('o', today('01:00'), 96), breaths('b', today('02:00'), 14)])
     expect(await stored()).toBe(70)
     await send(user, [], ['o', 'b'])
     expect(await stored()).toBe(70)
     // A reading readiness is scored from still clears it, alone or in the same upload.
-    await send(user, [resting, oxygen('o2', at(day, '01:00'), 96)])
+    await send(user, [resting, oxygen('o2', today('01:00'), 96)])
     expect(await stored()).toBeNull()
     // And it does when it was still waiting to be rebuilt as the readings arrived.
     await reset()
     await applyHealthConnectBatch(db, user, {
-      records: [{ ...resting, id: 'resting-2', value: 61, start: at(day, '07:05'), end: at(day, '07:05') }], deleted: [],
+      records: [{ ...resting, id: 'resting-2', value: 61, start: today('07:05'), end: today('07:05') }], deleted: [],
     }, TZ)
-    await send(user, [oxygen('o3', at(day, '03:00'), 96)])
+    await send(user, [oxygen('o3', today('03:00'), 96)])
     expect(await stored()).toBeNull()
   })
 
