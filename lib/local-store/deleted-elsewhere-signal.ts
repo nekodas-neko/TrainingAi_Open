@@ -22,7 +22,19 @@ export function announceDroppedFoodLogs(ids: ReadonlySet<string>, tell: boolean)
   if (tell) say(FOOD_LOG_DELETED_NOTICE, 'food-log-deleted');
 }
 
-export function announceDroppedSupplements(tell: boolean): void {
+const supplementListeners = new Set<Listener>();
+
+export function subscribeDroppedSupplements(listener: Listener): () => void {
+  supplementListeners.add(listener);
+  return () => { supplementListeners.delete(listener); };
+}
+
+export function announceDroppedSupplements(ids: ReadonlySet<string>, tell: boolean): void {
+  for (const listener of supplementListeners) listener(ids);
+  // Today's reminder was scheduled while the supplement was still there.
+  void import('@/lib/supplement-reminders')
+    .then(r => Promise.all([...ids].map(id => r.cancelSupplementReminder(id))))
+    .catch(() => {});
   void import('@/lib/cache-groups').then(c => c.invalidateSupplements()).catch(() => {});
   if (tell) say(SUPPLEMENT_DELETED_NOTICE, 'supplement-deleted');
 }

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { cachedFetchToday, readTodayCacheSync } from "@/lib/sqlite/cache";
 import { TTL_MEDIUM } from "@trainingai/shared/cache-ttl";
 import { getLocalStore } from "@/lib/local-store";
+import { subscribeDroppedSupplements } from "@/lib/local-store/deleted-elsewhere-signal";
 import { localSupplementsToStatus } from "@/lib/supplements/local-status";
 import { todayInTz } from "@trainingai/shared/date-utils";
 import type { SupplementWithStatus } from "@trainingai/shared/types/supplement";
@@ -17,6 +18,11 @@ import type { SupplementWithStatus } from "@trainingai/shared/types/supplement";
 export function useSupplements(userId: string | undefined, tz: string, tabEpoch: number) {
   const [supplements, setSupplements] = useState<SupplementWithStatus[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // A supplement an upload found deleted elsewhere leaves the list at once.
+  useEffect(() => subscribeDroppedSupplements(
+    ids => setSupplements(prev => prev.filter(s => !ids.has(s.id))),
+  ), []);
 
   // Seeded in an effect, never a useState initializer: a skeleton flash on a repeat visit is a bug.
   useEffect(() => {

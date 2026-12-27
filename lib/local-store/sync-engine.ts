@@ -1471,7 +1471,7 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
     }
   };
   if (droppedLogs.size) announceDroppedFoodLogs(droppedLogs, await deletedElsewhere('food_logs', droppedLogs));
-  if (droppedSupplements.size) announceDroppedSupplements(await deletedElsewhere('supplements', droppedSupplements));
+  if (droppedSupplements.size) announceDroppedSupplements(droppedSupplements, await deletedElsewhere('supplements', droppedSupplements));
   if (droppedActivities.size) announceDroppedActivities(await deletedElsewhere('activity_logs', droppedActivities));
   if (removedNights) announceRemovedNight(tellRemovedNight);
 
