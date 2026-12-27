@@ -169,7 +169,8 @@ export function applyReferenceDensities(
   const out = ingredients.map(ing => {
     const d = resolveIngredientDensity(ing.name, ctx)
     // Rebuilt rather than spread, so a stale `estimated` from an earlier pass cannot survive a match.
-    const { estimated: _stale, ...rest } = ing
+    // `statedEnergy` goes too: this list is a model's, and it keeps the model repair (#5270).
+    const { estimated: _stale, statedEnergy: _stated, ...rest } = ing
     if (!d) return { ...rest, estimated: true }
     matched++
     return {

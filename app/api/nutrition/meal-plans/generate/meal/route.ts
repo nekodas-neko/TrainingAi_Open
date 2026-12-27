@@ -48,6 +48,8 @@ const IngredientInputSchema = z.object({
   // sends a meal's ingredients back as it holds them. Accepted so that round trip is not a 400;
   // never read.
   estimated: z.boolean().optional(),
+  // #5270. Likewise: a client holding a plan meal may send it. Never read.
+  statedEnergy: z.boolean().optional(),
 }).strict()
 
 const RequestSchema = z.object({

@@ -88,6 +88,14 @@ describe.skipIf(!canRun)('the estimate mark on a saved meal plan (#5174)', () =>
     expect(text).toContain('"estimated":true')
   })
 
+  it('keeps a saved food\u2019s origin through a plan save, a read and a meal edit (#5270)', async () => {
+    const stated = { ...known, statedEnergy: true }
+    const meal = await save([stated])
+    expect(meal.ingredients).toEqual([stated])
+    expect((await meals.PATCH(req({ ingredients: [stated, known] }, 'PATCH'), { params: Promise.resolve({ mealId: meal.id }) })).status).toBe(200)
+    expect((await read()).ingredients).toEqual([stated, known])
+  })
+
   it('still refuses a mark that is not true or false', async () => {
     expect((await plans.POST(req(planBody([{ ...known, estimated: 'yes' }])))).status).toBe(400)
   })
