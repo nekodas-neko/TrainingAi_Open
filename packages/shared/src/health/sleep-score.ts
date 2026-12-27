@@ -430,8 +430,8 @@ export interface SleepScoreOptions {
   /** Overrides `SLEEP_SCORE_V2_FROM` (tests only): the first wake date scored on the V2 curve. */
   v2From?: string | null
   /**
-   * The user's personal overnight-HRV baseline (rMSSD ms) — typically the trailing ~28-night mean of
-   * `averageHrvMs`. When supplied (and this night has an `averageHrvMs`), an `hrv` contributor is added
+   * The user's personal overnight-HRV baseline (rMSSD ms) — the median of `averageHrvMs` over the
+   * trailing `SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS`. When supplied (and this night has an `averageHrvMs`), an `hrv` contributor is added
    * scoring the night's HRV against this baseline. Omit it and the score renormalises over the other
    * contributors exactly as before (BLE nights and callers without history are unaffected).
    */

@@ -59,7 +59,7 @@ export function buildSleepAudit(input: SleepAuditInput): PillarAudit {
   const gaps: string[] = []
   const notes: string[] = []
 
-  // Personal overnight-HRV baseline — trailing mean of the PRIOR nights only, so the night being
+  // Personal overnight-HRV baseline — trailing median of the PRIOR nights only, so the night being
   // scored never contributes to the bar it's judged against. Same rule the readiness route applies.
   const baselines = sleepScoreBaselines(prior, tz, night ?? undefined)
   const hrvBaselineMs = baselines.hrvBaselineMs
@@ -177,7 +177,7 @@ export function buildSleepAudit(input: SleepAuditInput): PillarAudit {
           ? Math.round((night.averageHrvMs / hrvBaselineMs) * 1000) / 1000
           : null,
         unit: '× baseline',
-        source: 'sleep_sessions.average_hrv_ms ÷ trailing prior-night mean',
+        source: 'sleep_sessions.average_hrv_ms ÷ trailing prior-night median',
         note: hrvBaselineMs != null
           ? `Night ${night?.averageHrvMs ?? '—'} ms vs baseline ${Math.round(hrvBaselineMs)} ms from ${priorHrv.length} prior nights.`
           : `Baseline not mature (${priorHrv.length}/${SLEEP_HRV_BASELINE_MIN_NIGHTS} prior nights with HRV).`,
@@ -192,7 +192,7 @@ export function buildSleepAudit(input: SleepAuditInput): PillarAudit {
           ? Math.round((night.avgHeartRate / baselines.hrBaselineBpm) * 1000) / 1000
           : null,
         unit: '× baseline',
-        source: 'sleep_sessions.avg_heart_rate ÷ trailing prior-night mean',
+        source: 'sleep_sessions.avg_heart_rate ÷ trailing prior-night median',
         note: baselines.hrBaselineBpm != null
           ? `Night ${night?.avgHeartRate ?? '—'} bpm vs baseline ${Math.round(baselines.hrBaselineBpm)} bpm. Lower is better.`
           : `Baseline not mature (${SLEEP_HR_BASELINE_MIN_NIGHTS} prior nights with an HR reading needed).`,
@@ -272,7 +272,7 @@ export function buildSleepAudit(input: SleepAuditInput): PillarAudit {
       hrvBaselineMs: {
         value: hrvBaselineMs != null ? Math.round(hrvBaselineMs * 10) / 10 : null,
         unit: 'ms rMSSD',
-        source: `trailing mean of ${priorHrv.length} prior nights`,
+        source: `trailing-window median; ${priorHrv.length} prior nights qualify`,
       },
       contributionSum: {
         value: contributionSum(contributors),
