@@ -18,6 +18,7 @@ vi.mock('@/lib/data', () => ({
     getMostRecentConfirmedWeightKg: vi.fn(async () => null),
     insertScaleRawSample: vi.fn(),
     getConfirmedScaleTrendForDate,
+    listConfirmedScaleSamplesForDate: vi.fn(async () => []),
     upsertBodyMetrics,
   })),
 }))
@@ -74,7 +75,7 @@ describe('POST /api/scale-ble/samples — the trend row is keyed to the day of t
     const res = await post(reading(backdatedIso))   // reading() weighs more than 70
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ isAdditionalReadingForDay: true })
-    expect(upsertBodyMetrics).not.toHaveBeenCalled()
+    expect(upsertBodyMetrics.mock.calls[0][1][0]).toMatchObject({ weightKg: 70 })
   })
 
   it('replaces the day when the new reading is LOWER, and reports the trend as changed', async () => {

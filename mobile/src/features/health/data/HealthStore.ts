@@ -52,6 +52,7 @@ import {
 } from './models.ts';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { withLoggedDeviceSteps } from '@trainingai/shared/health/activity-steps';
+import { knownDeviceSteps, typedStepsShown } from '@trainingai/shared/health/day-steps';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 import { UndoRefused } from '../../../shared/ui/undo/UndoStore.ts';
 import { HELD_COPY_MS } from '../../workouts/data/WorkoutResources.ts';
@@ -105,7 +106,8 @@ const operationSchema = MutationSchema.extend({
             ? Object.keys(p).length === 1 &&
               typeof p.waterMlDelta === 'number' &&
               validWaterMlDeltaOrNull(p.waterMlDelta) !== null
-            : Object.keys(p).length === 1 &&
+            : // #5238: a typed step count may carry the devices' count it was typed against.
+              Object.keys(p).filter((key) => key !== 'stepsDevice' || !('steps' in p)).length === 1 &&
               BodyMetadataPostSchema.safeParse(
                 'bodyFatPct' in p ? { bodyFat: p.bodyFatPct } : p,
               ).success &&
@@ -218,7 +220,13 @@ const key = 'health-records.v1';
 export const SUBJECTS: Record<HealthOperation['domain'], (op: HealthOperation) => unknown[] | null> = {
   // The fields a body entry sets: the server writes each, so two entries with the same set
   // are about the same row-fields; one that sets other fields never replaces this one.
-  body_metrics: (op) => [op.date, Object.keys(op.payload).sort().join('+')],
+  body_metrics: (op) => [
+    op.date,
+    Object.keys(op.payload)
+      .filter((key) => key !== 'stepsDevice')
+      .sort()
+      .join('+'),
+  ],
   // The server keeps one live manual night per wake date (saveManualSleepNight), whatever the
   // night's id, so a save or removal on that date replaces the one before it.
   manual_sleep: (op) => [op.date],
@@ -402,8 +410,18 @@ export class HealthStore {
     this.writes = result.catch(() => undefined);
     return result;
   }
-  async logMetric(field: 'weightKg' | 'bodyFat' | 'steps', value: number, date: string) {
-    const payload = BodyMetadataPostSchema.parse({ [field]: value });
+  async logMetric(
+    field: 'weightKg' | 'bodyFat' | 'steps',
+    value: number,
+    date: string,
+    deviceSteps?: number | null,
+  ) {
+    // #5238: the devices' count on screen when the number was typed, so the server can tell a floor
+    // from a correction even when a larger count reached it while this entry waited.
+    const payload = BodyMetadataPostSchema.parse({
+      [field]: value,
+      ...(field === 'steps' && deviceSteps != null ? { stepsDevice: deviceSteps } : {}),
+    });
     await this.enqueue(
       'body_metrics',
       date,
@@ -1155,9 +1173,21 @@ export function overlayBody(
     } else {
       // #3095: a logged step count replaces the device's count, not the treadmill-inclusive figure
       // the row may carry, so the tile keeps the session's steps after a save.
-      const { steps, ...rest } = op.payload;
+      const { steps, stepsDevice, ...rest } = op.payload;
       Object.assign(row, rest);
-      if (typeof steps === 'number') Object.assign(row, withLoggedDeviceSteps(row, steps));
+      if (typeof steps === 'number') {
+        // #5238: the server's rule for a number typed today, so the tile does not dip while it waits.
+        const deviceNow = knownDeviceSteps(row);
+        const shown =
+          op.date >= today
+            ? typedStepsShown(steps, typeof stepsDevice === 'number' ? stepsDevice : null, deviceNow)
+            : steps;
+        Object.assign(row, withLoggedDeviceSteps(row, shown));
+        if (shown === steps) {
+          row.stepsSource = 'manual';
+          row.stepsDevice = deviceNow ?? (typeof stepsDevice === 'number' ? stepsDevice : null);
+        }
+      }
     }
     if (result.weekToDate && op.date >= weekStartForDay(today) && op.date <= today) {
       result.weekToDate = { ...result.weekToDate };

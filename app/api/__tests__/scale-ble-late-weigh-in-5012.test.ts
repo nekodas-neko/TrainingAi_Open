@@ -15,6 +15,7 @@ vi.mock('@/lib/data', () => ({
     getUserById: vi.fn(async () => ({ timezone: TZ, heightCm: 180, dateOfBirth: '1990-01-01', sex: 'male' })),
     getMostRecentConfirmedWeightKg: vi.fn(async () => null),
     getConfirmedScaleTrendForDate: vi.fn(async () => null),
+    listConfirmedScaleSamplesForDate: vi.fn(async () => []),
     insertScaleRawSample,
     upsertBodyMetrics,
   })),

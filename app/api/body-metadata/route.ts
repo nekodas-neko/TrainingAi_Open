@@ -67,6 +67,8 @@ export interface BodyMetaRow {
    * again (#3095). Absent means `steps` already is the device's count.
    */
   deviceSteps?: number | null;
+  stepsSource?: string;
+  stepsDevice?: number;
   distanceKm: number | null;
   restingHeartRate: number | null;
   hrvMs: number | null;
@@ -110,7 +112,7 @@ export interface WeekToDate {
   waterMl: number;
 }
 
-function toRow(m: { date: string; weightKg?: number; bodyFatPct?: number; bodyFatSource?: string; calories?: number; proteinG?: number; carbsG?: number; fatG?: number; steps?: number; distanceKm?: number; restingHeartRate?: number; hrvMs?: number; spo2Pct?: number; waterMl?: number; waistCm?: number; chestCm?: number; armCm?: number; thighCm?: number; hipCm?: number; neckCm?: number; skeletalMusclePct?: number; fatFreeMassKg?: number; subcutaneousFatPct?: number; visceralFatIndex?: number; bodyWaterPct?: number; muscleMassKg?: number; boneMassKg?: number; proteinPct?: number; bmrKcal?: number; metabolicAge?: number }, calibration: BodyFatCalibration | null): BodyMetaRow {
+function toRow(m: { date: string; weightKg?: number; bodyFatPct?: number; bodyFatSource?: string; calories?: number; proteinG?: number; carbsG?: number; fatG?: number; steps?: number; distanceKm?: number; restingHeartRate?: number; hrvMs?: number; spo2Pct?: number; waterMl?: number; stepsSource?: string; stepsDevice?: number; waistCm?: number; chestCm?: number; armCm?: number; thighCm?: number; hipCm?: number; neckCm?: number; skeletalMusclePct?: number; fatFreeMassKg?: number; subcutaneousFatPct?: number; visceralFatIndex?: number; bodyWaterPct?: number; muscleMassKg?: number; boneMassKg?: number; proteinPct?: number; bmrKcal?: number; metabolicAge?: number }, calibration: BodyFatCalibration | null): BodyMetaRow {
   const corrected = correctBodyFatPct(m.bodyFatPct ?? null, m.bodyFatSource ?? null, calibration);
   return {
     date:             m.date,
@@ -123,6 +125,9 @@ function toRow(m: { date: string; weightKg?: number; bodyFatPct?: number; bodyFa
     carb:             m.carbsG            ?? null,
     fat:              m.fatG              ?? null,
     steps:            m.steps             ?? null,
+    // #5238: whose count it is, and the devices' own under a typed one, for the Log steps sheet.
+    ...(m.stepsSource ? { stepsSource: m.stepsSource } : {}),
+    ...(m.stepsDevice != null ? { stepsDevice: m.stepsDevice } : {}),
     distanceKm:       m.distanceKm        ?? null,
     restingHeartRate: m.restingHeartRate  ?? null,
     hrvMs:            m.hrvMs             ?? null,
@@ -408,6 +413,7 @@ export async function POST(req: NextRequest) {
     carbsG:     body.carb       ?? undefined,
     fatG:       body.fat        ?? undefined,
     steps:      body.steps      ?? undefined,
+    stepsDevice: body.stepsDevice,
     distanceKm: body.distanceKm ?? undefined,
     waistCm:    body.waistCm    ?? undefined,
     chestCm:    body.chestCm    ?? undefined,

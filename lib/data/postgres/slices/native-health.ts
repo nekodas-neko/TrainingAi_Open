@@ -6,6 +6,7 @@ import { groupSleepPeriods } from '@trainingai/shared/health/sleep-night';
 import { HEALTH_IMPORT_MAX_INTERVAL_DAYS } from '@trainingai/shared/health/import-limits';
 import { HR_RETENTION_DAYS, dropObservedHrDayFor, markZoneMinutesStale, readinessClearSet, settleNights } from './oura';
 import { initialSourceMap, mergeSet, type SourceColumn } from '../../health-source';
+import { applyDaySteps, withdrawDaySteps } from './day-steps';
 import type { getDb } from '../client';
 import * as s from '../schema';
 import { lockAccountRow } from '@/lib/coach/lock-wait'
@@ -19,7 +20,6 @@ type Interval = { start: string; end: string; sleep?: boolean; unscored?: boolea
 const columns: SourceColumn[] = [
   ['weightKg', 'weight_kg'],
   ['restingHeartRate', 'resting_heart_rate'],
-  ['steps', 'steps'],
   ['activeCalories', 'active_calories'],
   ['hrvMs', 'hrv_ms'],
   ['spo2Pct', 'spo2_pct'],
@@ -153,6 +153,9 @@ export async function rebuildNativeHealth(
     const hrvBefore = await nightHrv();
     for (const row of days) {
       const current = daily.find((day) => day.date === row.day);
+      // #5238: steps follow the day-count rule, not the column ladder.
+      if (current?.steps == null && typeof row.daily?.steps === 'number')
+        await withdrawDaySteps(tx, userId, row.day, source, row.daily.steps);
       for (const { prop, col } of columns) {
         if (
           current?.[prop as keyof typeof current] != null ||
@@ -182,6 +185,7 @@ export async function rebuildNativeHealth(
           daily.map((day) => ({
             userId,
             ...day,
+            steps: null,
             sourceMap: initialSourceMap(columns, day, source),
           })),
         )
@@ -189,6 +193,13 @@ export async function rebuildNativeHealth(
           target: [body.userId, body.date],
           set: { ...mergeSet('body_metrics', columns, source), updatedAt: new Date() },
         });
+    await applyDaySteps(
+      tx,
+      userId,
+      daily.flatMap((day) => (day.steps == null ? [] : [{ date: day.date, steps: day.steps }])),
+      source,
+      { timezone },
+    );
 
     const t = s.sleepSessions;
     const prefix = source === 'apple_health' ? 'apple-health:' : 'health-connect-native:';

@@ -22,6 +22,8 @@ export interface LogState {
   unit: string;
   step: number;
   value: string;
+  /** #5238: the devices' step count behind `value`, when it is known. */
+  deviceSteps?: number | null;
 }
 
 interface MetricLogSheetProps {
@@ -50,6 +52,10 @@ export function MetricLogSheet({ logState, userId, onClose, onSaved }: MetricLog
     // Never queue a value the server will drop. The Save button is already disabled for this, but
     // the guard is what makes "never queue it" true rather than merely hard to reach.
     if (metricBoundError(logState.field, value)) return
+    // #5238: saving the count the sheet was filled with is not typing one.
+    if (logState.field === 'steps' && parseFloat(value) === parseFloat(logState.value)) return onClose()
+    const typedAgainst: Record<string, number> = logState.field === 'steps' && logState.deviceSteps != null
+      ? { stepsDevice: logState.deviceSteps } : {}
     setSaving(true)
     try {
       const date = todayInTz(tz)
@@ -65,7 +71,7 @@ export function MetricLogSheet({ logState, userId, onClose, onSaved }: MetricLog
       let savedLocally = false
       if (store && localField) {
         try {
-          const leanPayload: Record<string, number | null> = { [localField]: numVal }
+          const leanPayload: Record<string, number | null> = { [localField]: numVal, ...typedAgainst }
           await store.upsertBodyMetric({
             date,
             weightKg:         localField === 'weightKg'   ? numVal : null,
@@ -162,7 +168,7 @@ export function MetricLogSheet({ logState, userId, onClose, onSaved }: MetricLog
         const res = await fetch("/api/body-metadata", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ localDate: date, [logState.field]: numVal }),
+          body: JSON.stringify({ localDate: date, [logState.field]: numVal, ...typedAgainst }),
         })
         if (!res.ok) throw new Error()
       }

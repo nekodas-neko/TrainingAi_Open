@@ -27,6 +27,7 @@ import { EnergyBalanceCard, ProteinCard, RingCards, StepsCard, WaterCard } from 
 import { useNoHeartSource } from '../../home/data/useNoEnergySource';
 import { NoHeartSourceCard } from './NoHeartSourceCard';
 import { logSeedReading } from '@trainingai/shared/health/activity-steps';
+import { knownDeviceSteps } from '@trainingai/shared/health/day-steps';
 
 const NO_ROWS: never[] = [];
 // Health Connect is named with the ring and strap: a watch's readings reach this chart through it.
@@ -222,6 +223,7 @@ function BodyPanelImpl({
           key={log}
           field={log}
           initial={rawInitial ?? null}
+          deviceSteps={knownDeviceSteps(today)}
           onClose={() => setLog(null)}
         />
       )}

@@ -135,6 +135,8 @@ export const BodyMetadataPostSchema = z.object({
   // `integer`, so the round has to happen somewhere; doing it here keeps the route a pass-through.
   steps:      z.number().min(STEPS_MIN).max(STEPS_MAX).nullish()
                 .transform(v => (v == null ? v : Math.round(v))),
+  // #5238: the devices' count on the screen `steps` was typed on, when it was known.
+  stepsDevice: z.number().int().min(STEPS_MIN).max(STEPS_MAX).optional(),
   distanceKm: z.number().min(DISTANCE_KM_MIN).max(DISTANCE_KM_MAX).nullish(),
   waistCm:    measurementCm,
   chestCm:    measurementCm,

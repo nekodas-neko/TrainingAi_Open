@@ -51,6 +51,7 @@ import { classifyClockRegression, resolveDsToMs, resolveMsToDs, dsToMs, msToDs, 
 import { spo2PctFromR } from '@/lib/oura-ble/spo2'
 import { numericField as numArr } from '@trainingai/shared/health/night-vitals'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { applyDaySteps } from './slices/day-steps'
 import { fillMissingNightSources } from '@trainingai/shared/health/per-device-normal'
 import { readSwitchDay } from '@trainingai/shared/health/switch-day-read'
 import { latestIllnessFromDerived } from '@trainingai/shared/health/illness-radar'
@@ -2848,7 +2849,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (metrics.length === 0) return
     // #2985: the Oura writers merge across the switch to the Oura API by day (`mergeSet`).
     const ouraCloudFrom = source === 'oura_cloud' || source === 'oura_ble' ? await this.getOuraCloudSwitchDay(userId) : null
-    await this.db.insert(s.bodyMetrics)
+    // #5238: steps are not merged by the column ladder. The row is written without them and the count
+    // then applied by `applyDaySteps`, both in one transaction.
+    const stepWrites = collapseOnConflict(metrics, m => m.date, keepLatestNonNull)
+      .flatMap(m => m.steps == null ? [] : [{ date: m.date, steps: m.steps, deviceSeen: m.stepsDevice }])
+    const timezone = stepWrites.length > 0 ? (await this.getUserById(userId))?.timezone : null
+    const write = async (db: Pick<typeof this.db, 'insert' | 'select' | 'update'>) => {
+    await db.insert(s.bodyMetrics)
       // Health Connect ingest and the sync push both send batches keyed only by `date`; one repeat
       // rejects every metric in the batch (21000). The rank arm keeps a stored value when the
       // incoming one is NULL and every row here shares `source`, so `keepLatestNonNull` is that arm.
@@ -2858,7 +2865,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           weightKg: m.weightKg ?? null, bodyFatPct: m.bodyFatPct ?? null,
           calories: m.calories ?? null, proteinG: m.proteinG ?? null,
           carbsG: m.carbsG ?? null, fatG: m.fatG ?? null,
-          steps: m.steps ?? null, distanceKm: m.distanceKm ?? null,
+          steps: null, distanceKm: m.distanceKm ?? null,
           restingHeartRate: m.restingHeartRate ?? null, hrvMs: m.hrvMs ?? null,
           spo2Pct: m.spo2Pct ?? null, waterMl: m.waterMl ?? null,
           activeCalories: (m as BodyMetrics).activeCalories ?? null,
@@ -2876,6 +2883,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         target: [s.bodyMetrics.userId, s.bodyMetrics.date],
         set: mergeSet('body_metrics', BODY_METRICS_SOURCE_COLS, source, { ouraCloudFrom }),
       })
+    if (stepWrites.length > 0) await applyDaySteps(db, userId, stepWrites, source, { timezone, ouraCloudFrom })
+    }
+    if (stepWrites.length > 0) await this.db.transaction(write)
+    else await write(this.db)
     await this.refreshBodyComp(userId, metrics, source)
   }
 
@@ -3033,6 +3044,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       calories: r.calories ?? undefined, proteinG: r.proteinG ?? undefined,
       carbsG: r.carbsG ?? undefined, fatG: r.fatG ?? undefined,
       steps: r.steps ?? undefined, stepsSource: r.sourceMap?.steps ?? undefined, distanceKm: r.distanceKm ?? undefined,
+      stepsDevice: r.sourceMap?.steps_device != null ? Number(r.sourceMap.steps_device) : undefined,
       restingHeartRate: r.restingHeartRate ?? undefined,
       hrvMs: r.hrvMs ?? undefined,
       hrvSource: r.sourceMap?.hrv_ms ?? undefined,
@@ -6829,6 +6841,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             carbsG:           bounded('carbsG', p.carbsG, validMacroGOrNull),
             fatG:             bounded('fatG', p.fatG, validMacroGOrNull),
             steps:            bounded('steps', p.steps, validStepsOrNull),
+            // #5238: the devices' count on the screen a typed number was typed on.
+            stepsDevice:      bounded('stepsDevice', p.stepsDevice, validStepsOrNull),
             distanceKm:       bounded('distanceKm', p.distanceKm, validDistanceKmOrNull),
             // These four reach the DB ONLY here (the web schema doesn't accept them) and were
             // type-checked with no bounds while every sibling used a validator — so a 5,000% SpO2

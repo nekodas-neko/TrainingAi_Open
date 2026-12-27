@@ -15,6 +15,7 @@ import { invalidateBodyMetricWrite, invalidateReadinessInputs } from "@/lib/cach
 import type { LocalBodyMetric } from "@/lib/local-store/types"
 import { metricBoundError } from "@/components/health/metric-bounds"
 import { logSeedValue } from "@/components/health/log-seed-value"
+import { knownDeviceSteps } from "@trainingai/shared/health/day-steps"
 import { withIndoorSteps } from "@trainingai/shared/health/activity-steps"
 import { logError } from '@/lib/observability/log-error'
 
@@ -45,6 +46,10 @@ export function LogValueSheet({ widget, onClose, userId, metaToday, metaRecent, 
     // Q-321: never queue a value the server will drop. This sheet had NO bounds check at all — not
     // even the `> 0` its sibling carried — across seven fields.
     if (metricBoundError(widget.key, logValue)) return;
+    // #5238: saving the count the sheet was filled with is not typing one.
+    if (widget.key === 'steps' && parseFloat(logValue) === parseFloat(logSeedValue(widget.key, metaToday, metaRecent))) return onClose();
+    const deviceSteps = widget.key === 'steps' ? knownDeviceSteps(metaToday) : null;
+    const typedAgainst: Record<string, number> = deviceSteps != null ? { stepsDevice: deviceSteps } : {};
     setLogSaving(true);
     try {
       const date = todayInTz(tz);
@@ -78,7 +83,7 @@ export function LogValueSheet({ widget, onClose, userId, metaToday, metaRecent, 
           const waterTotal = isWater ? (existingToday?.waterMl ?? 0) + numVal : null;
           const leanPayload: Record<string, number | null> = isWater
             ? { waterMlDelta: numVal }
-            : { [localField]: numVal };
+            : { [localField]: numVal, ...typedAgainst };
           await store.upsertBodyMetric({
             date,
             weightKg:         widget.key === 'weightKg'    ? numVal : null,
@@ -200,7 +205,7 @@ export function LogValueSheet({ widget, onClose, userId, metaToday, metaRecent, 
             : await fetch("/api/body-metadata", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ localDate: date, [widget.key]: numVal }),
+                body: JSON.stringify({ localDate: date, [widget.key]: numVal, ...typedAgainst }),
               });
           if (!res.ok) throw new Error();
           await invalidateBodyMetricWrite();
