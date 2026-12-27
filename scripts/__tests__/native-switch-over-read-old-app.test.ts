@@ -18,6 +18,12 @@ describe('findInCopy', () => {
     })
   })
 
+  it('reads a listing with CRLF line ends, as Windows\u2019 tar.exe prints', async () => {
+    const { findInCopy, listEntries } = await load()
+    const found = findInCopy(listEntries(['./', DB, LOG, ''].join('\r\n')))
+    expect(found.database).toBe(DB)
+  })
+
   it.each([
     ['nothing at all, as a refused run-as leaves', []],
     ['no database', [LOG]],

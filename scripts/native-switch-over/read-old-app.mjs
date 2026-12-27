@@ -24,6 +24,11 @@ export const STORAGE_KEYS = [
   'ta-oura-ble-pending-live-steps', 'ta-oura-ble-pending-live-steps-auto', 'ta-oura-ble-pending-accel-chunks',
 ];
 
+/** `tar -tf`'s lines. Windows' tar.exe ends them with CRLF. */
+export function listEntries(output) {
+  return output.split(/\r?\n/).filter(Boolean);
+}
+
 /** Where the database and the localStorage are in the listing; throws when either is not there. */
 export function findInCopy(entries) {
   const database = entries.find((e) => /^(\.\/)?databases\/trainingaiSQLite\.db$/.test(e));
@@ -58,7 +63,7 @@ async function main(tarPath, executablePath) {
   const run = (args) => execFileSync('tar', args, { cwd: dirname(tar), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   let listing;
   try {
-    listing = run(['-tf', basename(tar)]).split('\n').filter(Boolean);
+    listing = listEntries(run(['-tf', basename(tar)]));
   } catch {
     throw new Error(`${tar} is not a readable tar file. Stop and tell the Orchestrator.`);
   }
