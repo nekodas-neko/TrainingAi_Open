@@ -9157,9 +9157,15 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (data.active !== undefined) set.active = data.active
     const [r] = await this.db.update(s.supplements)
       .set(set)
-      .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId)))
+      .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId), isNull(s.supplements.deletedAt)))
       .returning()
-    if (!r) throw new NotFoundError('Supplement')
+    if (!r) {
+      // #5255: deleted since this was read. Another account's id and an unknown one answer as before.
+      const [own] = await this.db.select({ deletedAt: s.supplements.deletedAt }).from(s.supplements)
+        .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId))).limit(1)
+      if (own?.deletedAt) throw new SupplementDeletedError()
+      throw new NotFoundError('Supplement')
+    }
     return this.rowToSupplement(r)
   }
 

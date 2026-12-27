@@ -227,4 +227,25 @@ describe.skipIf(!canRun)('food log edit after delete (#5255)', () => {
     expect(await row(id)).toEqual(before)
     expect((await patch(logId())).status).toBe(404)
   })
+
+  it('the supplement edit route answers a deleted supplement as deleted and writes nothing', async () => {
+    const id = logId()
+    await repo.createSupplement(ids.a, { id, name: 'Test tablet', dose: null, reminderEnabled: false, reminderTime: null, sortOrder: 0, active: true })
+    await repo.deleteSupplement(id, ids.a)
+    const read = async () => (await pool.query(`SELECT name, active, updated_at FROM supplements WHERE id = $1`, [id])).rows[0]
+    const before = await read()
+    const { PATCH } = await import('@/app/api/supplements/[id]/route')
+    const patch = (target: string) => PATCH(
+      new NextRequest(`http://localhost/api/supplements/${target}`, { method: 'PATCH', body: JSON.stringify({ active: true }) }),
+      { params: Promise.resolve({ id: target }) },
+    )
+
+    const res = await patch(id)
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ id, deleted: true })
+    expect(await read()).toEqual(before)
+    expect((await patch(logId())).status).toBe(404)
+    await pool.query(`DELETE FROM supplements WHERE id = $1`, [id])
+  })
 })
