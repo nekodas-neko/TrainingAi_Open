@@ -65,7 +65,7 @@ describe.skipIf(!canRun)('a day whose re-score did not happen', () => {
     const upsert = repo.upsertOuraDailyDerived.bind(repo)
     let failed = false
     vi.spyOn(repo, 'upsertOuraDailyDerived').mockImplementation(async (...args) => {
-      if (!failed && args[2].modelVersions && 'sleep' in args[2].modelVersions) {
+      if (!failed && (args[2].modelVersions as Record<string, unknown> | undefined)?.sleep) {
         failed = true
         throw new Error('made-up failure')
       }
