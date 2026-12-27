@@ -5,6 +5,7 @@ import { getRepository } from '@/lib/data'
 import { SupplementPatchSchema } from '@trainingai/shared/validation/supplement'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { rateLimit } from '@/lib/rate-limit'
+import { isSupplementDeletedError } from '@trainingai/shared/errors'
 
 // One supplement.
 const MAX_BODY_BYTES = 16 * 1024
@@ -28,8 +29,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const repo = await getRepository()
   // Q-463: an id that is not yours (or does not exist) answered 500 with an empty body.
   return withRouteErrors(async () => {
-    const supplement = await repo.updateSupplement(id, session.user!.id!, parsed.data)
-    return NextResponse.json(supplement)
+    try {
+      return NextResponse.json(await repo.updateSupplement(id, session.user!.id!, parsed.data))
+    } catch (err) {
+      // #5255: deleted since this screen read it. Answered as a deleted food log is.
+      if (isSupplementDeletedError(err)) return NextResponse.json({ id, deleted: true })
+      throw err
+    }
   })
 }
 

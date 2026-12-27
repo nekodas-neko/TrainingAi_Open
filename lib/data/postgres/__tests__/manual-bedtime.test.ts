@@ -24,13 +24,14 @@ describe.skipIf(!canRun)('manual bedtime (Q-519)', () => {
   let pool: import('pg').Pool
   let repo: import('@/lib/data/repository').WorkoutRepository
 
-  const seedNight = async (userId: string, date = DATE, start = MEASURED_START) => {
+  // `updatedAt` is set on insert: the BEFORE UPDATE trigger replaces any value a later UPDATE gives.
+  const seedNight = async (userId: string, date = DATE, start = MEASURED_START, updatedAt = new Date()) => {
     await pool.query(
       `INSERT INTO sleep_sessions
          (user_id, date, sleep_start, sleep_end, duration_hours, efficiency, time_in_bed_hours,
-          average_hrv_ms, lowest_heart_rate, source_map)
-       VALUES ($1,$2,$3,$4,3.08,84,3.67,61,53,'{"duration_hours":"oura_ble"}'::jsonb)`,
-      [userId, date, start, MEASURED_END])
+          average_hrv_ms, lowest_heart_rate, source_map, updated_at)
+       VALUES ($1,$2,$3,$4,3.08,84,3.67,61,53,'{"duration_hours":"oura_ble"}'::jsonb,$5)`,
+      [userId, date, start, MEASURED_END, updatedAt])
   }
 
   const readNight = async (userId = USER, date = DATE) => (await pool.query(
@@ -130,9 +131,7 @@ describe.skipIf(!canRun)('manual bedtime (Q-519)', () => {
   })
 
   it('advances updated_at, so the sync delta carries it', async () => {
-    await seedNight(USER)
-    await pool.query(
-      `UPDATE sleep_sessions SET updated_at = now() - interval '1 hour' WHERE user_id = $1`, [USER])
+    await seedNight(USER, DATE, MEASURED_START, new Date(Date.now() - 3_600_000))
     const before = (await pool.query(
       'SELECT updated_at FROM sleep_sessions WHERE user_id = $1', [USER])).rows[0].updated_at
     await repo.setManualSleepStart(USER, DATE, REMEMBERED)

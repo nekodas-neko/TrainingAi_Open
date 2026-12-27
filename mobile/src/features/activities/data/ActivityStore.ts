@@ -1,3 +1,5 @@
+import { ACTIVITY_DELETED_NOTICE } from '@trainingai/shared/errors';
+import { wasSkippedForDeletedRow } from '../../../core/sync/push-answer.ts';
 import { sameActivityField, sameActivityValue } from '@trainingai/shared/validation/activity-log';
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run';
 import { resolveFailedOutboxIds } from '@trainingai/shared/sync/push-retry';
@@ -126,7 +128,15 @@ const savedSchema = z.object({
   unreadable: z.array(unreadableSchema).default([]),
   // #4726: set-aside rows a newer save of the same record replaced, kept until seen.
   setAside: noticesSchema.default([]),
+  // #5256: activities this phone is deleting (nothing to tell when an edit of one is skipped), and
+  // those the server has said are deleted (a finished walk is not queued again for one).
+  removedHere: z.array(z.string()).catch([]).default([]),
+  gone: z.array(z.string()).catch([]).default([]),
 });
+// Enough to outlast any queued edit.
+const MAX_REMEMBERED_IDS = 50;
+const remember = (ids: string[], id: string) =>
+  [...ids.filter((item) => item !== id), id].slice(-MAX_REMEMBERED_IDS);
 // The recording's GPS points, kept apart from the main record so a fix every few seconds does not
 // rewrite every saved activity with it. Tied to the recording by its start time, which is set once
 // at Start and survives the session's ID being replaced by the server's after an upload.
@@ -181,6 +191,9 @@ function replaceRow<T extends { rejected?: Rejection; sent?: ActivityPayload }>(
 function filedUnder(data: Data, from: string, to: string): Data {
   return {
     ...data,
+    // The server gives a deleted row's id to a new activity at the same date and time, so what was
+    // remembered about that id is about an activity that no longer goes by it.
+    ...forgetId(data, to),
     rows: data.rows
       .filter((row) => row.payload.id !== to)
       .map((row) =>
@@ -193,6 +206,10 @@ function filedUnder(data: Data, from: string, to: string): Data {
       run.payload.activityLogId === from ? { ...run, payload: { ...run.payload, activityLogId: to } } : run,
     ),
   };
+}
+function forgetId(data: Pick<Data, 'gone' | 'removedHere'>, id: string) {
+  const other = (entry: string) => entry !== id;
+  return { gone: data.gone.filter(other), removedHere: data.removedHere.filter(other) };
 }
 /** A kept recording, and when it is one that was left open too long to resume (#4745). */
 export type KeptRecording = KeptRecord & {
@@ -252,7 +269,10 @@ export function keptFirst(kept: RoutePoint[], live: RoutePoint[]): RoutePoint[] 
   const last = kept.at(-1)?.t ?? -Infinity;
   return [...kept, ...live.filter((point) => point.t > last)];
 }
-type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs' | 'unreadable' | 'setAside'>;
+type Data = Pick<
+  z.infer<typeof savedSchema>,
+  'session' | 'rows' | 'tests' | 'runs' | 'unreadable' | 'setAside' | 'removedHere' | 'gone'
+>;
 export type ActivityState = Data & {
   /** Saved recordings this version could not read, copied aside whole (#4725). Not saved in the record. */
   kept: KeptRecording[];
@@ -268,6 +288,8 @@ export const emptyActivity: ActivityState = {
   runs: [],
   unreadable: [],
   setAside: [],
+  removedHere: [],
+  gone: [],
   kept: [],
   route: [],
   ready: false,
@@ -506,6 +528,8 @@ export class ActivityStore {
           runs: data?.runs ?? [],
           unreadable: data?.unreadable ?? [],
           setAside: data?.setAside ?? [],
+          removedHere: data?.removedHere ?? [],
+          gone: data?.gone ?? [],
           route,
           error: null,
         });
@@ -913,6 +937,8 @@ export class ActivityStore {
         runs: value.runs,
         unreadable: value.unreadable,
         setAside: value.setAside,
+        removedHere: value.removedHere,
+        gone: value.gone,
         error: null,
       });
     });
@@ -1118,6 +1144,10 @@ export class ActivityStore {
       }
       const guidance = session.guidance;
       const readings = hrSamples(hr).length;
+      // #5256: the walk was deleted elsewhere. More heart rate must not queue it again.
+      if (data.gone.includes(session.id) || data.removedHere.includes(session.id)) {
+        return data;
+      }
       if (guidance.saved && readings <= (guidance.hrReadings ?? 0)) {
         return data;
       }
@@ -1405,6 +1435,7 @@ export class ActivityStore {
               }),
             ),
             filed: z.array(z.object({ id: z.string(), rowId: z.uuid() })).optional(),
+            warnings: z.unknown().optional(),
           })
           .parse(answer);
         if (generation !== this.generation) {
@@ -1427,6 +1458,11 @@ export class ActivityStore {
         }
         if (ack.processed !== 1 || ack.errors.length) {
           throw new Error('Upload not confirmed.');
+        }
+        if (activityRow && wasSkippedForDeletedRow(id, ack)) {
+          await this.dropDeleted(id);
+          this.confirmedInRun = true;
+          continue;
         }
         if (activityRow) {
           // #5060: taken on the answer itself, so a failed read-back cannot lose it.
@@ -1515,6 +1551,30 @@ export class ActivityStore {
         });
       }
     }
+  }
+  // #5256: the server wrote nothing because the activity is deleted. Every queued edit of it goes,
+  // set-aside ones included, with the route they carry. A queued delete is in the history queue and
+  // stays there. A run completion filed under it stays too: the run was still done.
+  private dropDeleted(id: string) {
+    return this.write((data) => ({
+      ...data,
+      rows: data.rows.filter((row) => row.payload.id !== id),
+      gone: remember(data.gone, id),
+      setAside: data.removedHere.includes(id)
+        ? data.setAside
+        : addNotice(data.setAside, ACTIVITY_DELETED_NOTICE),
+    }));
+  }
+  /** This phone is deleting the activity, so a skipped edit of it is not news. */
+  noteDeleting(id: string) {
+    return this.write((data) => ({ ...data, removedHere: remember(data.removedHere, id) }));
+  }
+  /** That delete was never saved, or was discarded: the activity stays. */
+  forgetDeleting(id: string) {
+    return this.write((data) => ({
+      ...data,
+      removedHere: data.removedHere.filter((entry) => entry !== id),
+    }));
   }
   // Counts one server refusal against a queued item (an unchanged copy, in case it was edited
   // meanwhile): backoff until the fifth, then it is dead-lettered and the flush passes it over.

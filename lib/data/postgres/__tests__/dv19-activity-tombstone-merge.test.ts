@@ -66,7 +66,9 @@ describe.skipIf(!canRun)('activity push at the minute of a deleted activity (DV-
     const id = randomUUID()
     await repo.saveActivityLog(USER, walk(id, 'Walk'), { overwrite: true })
     await repo.deleteActivityLog(USER, id)
-    await repo.saveActivityLog(USER, walk(id, 'Edited offline before the delete synced'), { overwrite: true })
-    expect((await row())[0].deleted).toBe(true)
+    // #5256: it is refused, and nothing is written.
+    await expect(repo.saveActivityLog(USER, walk(id, 'Edited offline before the delete synced'), { overwrite: true }))
+      .rejects.toThrow('Activity was deleted')
+    expect(await row()).toEqual([{ id, title: 'Walk', deleted: true }])
   })
 })

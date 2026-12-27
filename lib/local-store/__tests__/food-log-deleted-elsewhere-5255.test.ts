@@ -17,6 +17,8 @@ const { holder, toast, invalidate } = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/local-store/index', () => ({ getLocalStore: () => holder.store }))
 vi.mock('sonner', () => ({ toast }))
+const { cancelReminder } = vi.hoisted(() => ({ cancelReminder: vi.fn(async () => {}) }))
+vi.mock('@/lib/supplement-reminders', () => ({ cancelSupplementReminder: cancelReminder }))
 vi.mock('@/lib/cache-groups', () => ({ invalidateNutritionWrite: invalidate, invalidateSupplements: invalidate }))
 
 import { SQLiteLocalStore } from '../sqlite-backend'
@@ -129,6 +131,8 @@ describe('a food-log edit the server skipped as deleted (#5255)', () => {
     expect(row.deleted_at).not.toBeNull()
     await vi.waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1))
     expect(toast.info.mock.calls[0][0]).toBe('A supplement you changed had been deleted, so the change was not saved.')
+    // Today's reminder for it was already scheduled.
+    await vi.waitFor(() => expect(cancelReminder).toHaveBeenCalledWith('sup-a'))
   })
 
   it('is as before against a server that says nothing', async () => {

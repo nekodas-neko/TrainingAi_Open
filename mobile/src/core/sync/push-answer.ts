@@ -1,4 +1,6 @@
 import {
+  ACTIVITY_DELETED_WARNING,
+  SLEEP_NIGHT_REMOVED_WARNING,
   FOOD_LOG_DELETED_WARNING,
   SAVED_MEAL_DELETED_WARNING,
   SUPPLEMENT_DELETED_WARNING,
@@ -52,15 +54,18 @@ export function wasSkippedForDeletedMeal(id: string, answer: { warnings?: unknow
   );
 }
 
-/** Whether the server skipped this food-log or supplement edit because its row is deleted (#5255). */
-function wasSkippedForDeletedRow(id: string, answer: { warnings?: unknown }): boolean {
+/** Whether the server skipped this food-log, supplement, activity or bedtime edit because its row is deleted. */
+export function wasSkippedForDeletedRow(id: string, answer: { warnings?: unknown }): boolean {
   return (
     Array.isArray(answer.warnings) &&
     answer.warnings.some((entry) => {
       const w = entry as { id?: unknown; warning?: unknown } | null;
       return (
         w?.id === id &&
-        (w.warning === FOOD_LOG_DELETED_WARNING || w.warning === SUPPLEMENT_DELETED_WARNING)
+        (w.warning === FOOD_LOG_DELETED_WARNING ||
+          w.warning === SUPPLEMENT_DELETED_WARNING ||
+          w.warning === ACTIVITY_DELETED_WARNING ||
+          w.warning === SLEEP_NIGHT_REMOVED_WARNING)
       );
     })
   );

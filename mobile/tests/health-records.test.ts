@@ -1129,3 +1129,139 @@ test('Health row keys: a night is keyed by its wake date, an unnamed change by i
   const noId2 = op('partial_night', '2026-10-10', {}, 7);
   assert.notEqual(subject(noId), subject(noId2));
 });
+
+// #5258: the night a queued bedtime was for has been removed on another device. The server says so;
+// the bedtime is dropped with the copy of the night, and the person is told once.
+const NIGHT_GONE_NOTICE = 'A bedtime you entered was for a night that had been removed, so it was not saved.';
+async function bedtimeForRemovedNight() {
+  const f = fixture();
+  const get = f.connection.get;
+  let nights = [
+    sleepSchema.parse({
+      id: id(60),
+      date,
+      sleepStart: '2026-10-09T14:00:00Z',
+      sleepEnd: '2026-10-09T21:00:00Z',
+      durationHours: 7,
+    }),
+  ];
+  f.connection.get = async (path) => (path === '/api/sleep-sessions' ? nights : get(path));
+  const post = f.connection.post;
+  const answered = { removed: false };
+  (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
+    await post(path, body);
+    const [mutation] = (body as { mutations: { id: string; domain: string }[] }).mutations;
+    return answered.removed && mutation.domain === 'manual_bedtime'
+      ? { processed: 1, errors: [], warnings: [{ id: mutation.id, warning: 'skipped: the night was removed' }] }
+      : { processed: 1, errors: [] };
+  };
+  const store = f.store();
+  await store.refresh();
+  const remove = () => {
+    answered.removed = true;
+    nights = [];
+  };
+  return { f, store, remove };
+}
+function assertBedtimeDropped(store: ReturnType<ReturnType<typeof fixture>['store']>) {
+  const state = store.getSnapshot();
+  assert.deepEqual(state.operations, []);
+  assert.equal(store.failed().length, 0);
+  assert.equal(overlaySleep(state.sleep ?? [], state.operations).length, 0);
+  assert.deepEqual(state.setAside, [NIGHT_GONE_NOTICE]);
+}
+
+test('a bedtime for a night removed elsewhere is dropped and told once (#5258)', async () => {
+  const { store, remove } = await bedtimeForRemovedNight();
+  remove();
+  await store.rememberBedtime(date, '2026-10-09T13:00:00Z');
+  await store.sync();
+  assertBedtimeDropped(store);
+});
+
+test('two queued bedtimes and a lost answer end the same way (#5258)', async () => {
+  const { f, store, remove } = await bedtimeForRemovedNight();
+  remove();
+  f.setOnline(false);
+  await store.rememberBedtime(date, '2026-10-09T13:00:00Z');
+  await store.rememberBedtime(date, '2026-10-09T12:30:00Z');
+  await store.sync();
+  f.setOnline(true);
+  f.loseReply();
+  await store.sync();
+  f.later();
+  await store.sync();
+  assertBedtimeDropped(store);
+});
+
+test('a bedtime set aside before the update clears on Retry (#5258)', async () => {
+  const { f, store, remove } = await bedtimeForRemovedNight();
+  const post = f.connection.post;
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  await store.rememberBedtime(date, '2026-10-09T13:00:00Z');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    f.later();
+    await store.sync();
+  }
+  assert.equal(store.failed().length, 1);
+  remove();
+  (f.connection as { post: unknown }).post = post;
+  await store.acknowledgeSetAside();
+  await store.retryRejected(store.failed()[0].id);
+  await store.sync();
+  assertBedtimeDropped(store);
+});
+
+test('an answer that lands after an account switch keeps the bedtime queued (#5258)', async () => {
+  const { f, store, remove } = await bedtimeForRemovedNight();
+  remove();
+  const post = f.connection.post;
+  (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
+    const answer = await post(path, body);
+    store.cancel();
+    return answer;
+  };
+  await store.rememberBedtime(date, '2026-10-09T13:00:00Z');
+  await store.sync();
+  (f.connection as { post: unknown }).post = async () => {
+    throw new Error('offline');
+  };
+  const reopened = f.store();
+  await reopened.initialize();
+  assert.equal(reopened.getSnapshot().operations.length, 1);
+});
+
+// #5268 review. A typed night is held back after a refusal, a bedtime is queued behind it, and the
+// server holds only removed rows for the date: the skipped bedtime has to leave the queue.
+test('a skipped bedtime behind a night being entered again is sent once, not again and again (#5258)', async () => {
+  const { f, store, remove } = await bedtimeForRemovedNight();
+  const post = f.connection.post;
+  let bedtimes = 0;
+  (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
+    const [mutation] = (body as { mutations: { id: string; domain: string }[] }).mutations;
+    if (mutation.domain === 'manual_sleep') {
+      return rejection(mutation, false);
+    }
+    // Stops the loop, so a resend fails the test instead of hanging it.
+    if (mutation.domain === 'manual_bedtime' && ++bedtimes > 5) {
+      throw new Error('offline');
+    }
+    return post(path, body);
+  };
+  remove();
+  f.setOnline(false);
+  await store.saveNight('2026-10-09T13:30:00Z', '2026-10-09T21:00:00Z', 'Australia/Brisbane');
+  await store.rememberBedtime(date, '2026-10-09T13:00:00Z');
+  await store.sync();
+  f.setOnline(true);
+  bedtimes = 0;
+  f.later();
+  await store.sync();
+  assert.equal(bedtimes, 1);
+  assert.deepEqual(
+    store.getSnapshot().operations.map((op) => op.domain),
+    ['manual_sleep'],
+  );
+  assert.deepEqual(store.getSnapshot().setAside, [NIGHT_GONE_NOTICE]);
+});

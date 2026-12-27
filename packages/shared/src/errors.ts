@@ -111,6 +111,33 @@ export function isSupplementDeletedError(err: unknown): err is SupplementDeleted
   )
 }
 
+const ACTIVITY_DELETED_MARKER = 'trainingai/activity-deleted'
+
+/** #5256. The same for an edit of a deleted activity. */
+export class ActivityDeletedError extends Error {
+  readonly __kind = ACTIVITY_DELETED_MARKER
+  constructor() {
+    super('Activity was deleted')
+    this.name = 'ActivityDeletedError'
+  }
+}
+
+export const ACTIVITY_DELETED_WARNING = 'skipped: the activity was deleted'
+
+export const ACTIVITY_DELETED_NOTICE = 'An activity you changed had been deleted, so the change was not saved.'
+
+export function isActivityDeletedError(err: unknown): err is ActivityDeletedError {
+  return (
+    err instanceof ActivityDeletedError ||
+    (typeof err === 'object' && err !== null && (err as { __kind?: unknown }).__kind === ACTIVITY_DELETED_MARKER)
+  )
+}
+
+/** #5258. The `warnings` entry for a bedtime whose night has been removed. */
+export const SLEEP_NIGHT_REMOVED_WARNING = 'skipped: the night was removed'
+
+export const SLEEP_NIGHT_REMOVED_NOTICE = 'A bedtime you entered was for a night that had been removed, so it was not saved.'
+
 /**
  * There is deliberately **no separate `NotOwnedError` with its own status**, though the backlog
  * entry named one.

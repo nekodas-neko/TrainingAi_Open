@@ -14,7 +14,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, isFoodLogDeletedError, FOOD_LOG_DELETED_WARNING, SupplementDeletedError, isSupplementDeletedError, SUPPLEMENT_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, isFoodLogDeletedError, FOOD_LOG_DELETED_WARNING, SupplementDeletedError, isSupplementDeletedError, SUPPLEMENT_DELETED_WARNING, ActivityDeletedError, isActivityDeletedError, ACTIVITY_DELETED_WARNING, SLEEP_NIGHT_REMOVED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites, lockRenameAccounts } from './exercise-name-tables'
@@ -3306,10 +3306,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // #3859: look the id up for any user, so another user's id is refused rather than
       // falling through to an insert that dies on the primary key.
       const [before] = id
-        ? await this.db.select({ userId: s.activityLogs.userId, date: s.activityLogs.date })
+        ? await this.db.select({ userId: s.activityLogs.userId, date: s.activityLogs.date, deletedAt: s.activityLogs.deletedAt })
             .from(s.activityLogs).where(eq(s.activityLogs.id, id)).limit(1)
         : []
       if (before && before.userId !== userId) throw new Error('Activity log not found')
+      // #5256: a deleted activity takes no write, and no clash is cleared for it.
+      if (before?.deletedAt) throw new ActivityDeletedError()
       // Outbox replay: the user's own explicit save wins (last-write-wins), and the
       // updated_at bump makes the merge visible to getSyncDelta. activity_logs has two
       // unique constraints — the PK on `id` and a partial index on
@@ -3384,10 +3386,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
               if (cleared.length !== 1) throw new Error(activityClashMessage(data.date, data.startTime))
             }
           }
-          return x.update(s.activityLogs)
+          const written = await x.update(s.activityLogs)
             .set({ ...set, date: values.date })
-            .where(and(eq(s.activityLogs.id, id!), eq(s.activityLogs.userId, userId)))
+            .where(and(eq(s.activityLogs.id, id!), eq(s.activityLogs.userId, userId), isNull(s.activityLogs.deletedAt)))
             .returning()
+          // Deleted between the read above and this write: thrown here so a cleared clash rolls back.
+          if (!written.length) throw new ActivityDeletedError()
+          return written
         })
         if (updated.length !== 1) throw new Error('Activity log not found')
         await this.dropZoneMinutesForActivityDates(userId, [before.date, updated[0].date], opts?.tz)
@@ -3707,7 +3712,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (Object.keys(set).length === 0) return
     await this.db.update(s.activityLogs)
       .set(set)
-      .where(and(eq(s.activityLogs.id, id), eq(s.activityLogs.userId, userId)))
+      .where(and(eq(s.activityLogs.id, id), eq(s.activityLogs.userId, userId), isNull(s.activityLogs.deletedAt)))
   }
 
   // Returns whether the (id, user) pair matched anything, so the route can stop reporting success
@@ -4547,6 +4552,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (!id) return { id: null, shadowed: true }
     const visible = await this.listSleepSessions(userId, night.date, night.date)
     return { id, shadowed: !visible.some(r => r.id === id) }
+  }
+
+  /** Whether this day holds sleep rows of this user's and every one of them is removed. */
+  private async sleepNightRemoved(userId: string, date: string): Promise<boolean> {
+    const rows = await this.db.select({ deletedAt: s.sleepSessions.deletedAt }).from(s.sleepSessions)
+      .where(and(eq(s.sleepSessions.userId, userId), eq(s.sleepSessions.date, date)))
+    return rows.length > 0 && rows.every(r => r.deletedAt != null)
   }
 
   /**
@@ -7247,14 +7259,20 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             continue
           }
           const { startTime, durationMin, endTime: providedEndTime } = parsed.data
-          const saved = await this.saveActivityLog(userId, {
-            ...parsed.data,
-            id: p.id,
-            endTime: deriveEndTime(startTime, durationMin, providedEndTime),
-          }, { overwrite: true })
-          // #5060: a retry of a save whose answer was lost is matched to the same row by
-          // `sameActivity`, so it is told the same id as the first time.
-          if (saved.id !== p.id && mut.id) filed.push({ id: mut.id, rowId: saved.id })
+          try {
+            const saved = await this.saveActivityLog(userId, {
+              ...parsed.data,
+              id: p.id,
+              endTime: deriveEndTime(startTime, durationMin, providedEndTime),
+            }, { overwrite: true })
+            // #5060: a retry of a save whose answer was lost is matched to the same row by
+            // `sameActivity`, so it is told the same id as the first time.
+            if (saved.id !== p.id && mut.id) filed.push({ id: mut.id, rowId: saved.id })
+          } catch (err) {
+            // #5256: the activity was deleted since this edit was queued. The delete wins.
+            if (!isActivityDeletedError(err)) throw err
+            warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: ACTIVITY_DELETED_WARNING })
+          }
           processed++
         } else if (mut.domain === 'fitness_tests') {
           const p = clean as Record<string, unknown>
@@ -7657,7 +7675,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           }
           const saved = await this.setManualSleepStart(userId, mut.date.replace(/\//g, '-'), at)
           if (!saved) {
-            throw new Error(`manual_bedtime: no sleep session for ${mut.date}`)
+            // #5258: a day whose every night was removed will not take this bedtime on any retry.
+            if (!(await this.sleepNightRemoved(userId, mut.date.replace(/\//g, '-')))) {
+              throw new Error(`manual_bedtime: no sleep session for ${mut.date}`)
+            }
+            warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: SLEEP_NIGHT_REMOVED_WARNING })
           }
           processed++
         } else if (mut.domain === 'partial_night') {
@@ -9135,9 +9157,15 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (data.active !== undefined) set.active = data.active
     const [r] = await this.db.update(s.supplements)
       .set(set)
-      .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId)))
+      .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId), isNull(s.supplements.deletedAt)))
       .returning()
-    if (!r) throw new NotFoundError('Supplement')
+    if (!r) {
+      // #5255: deleted since this was read. Another account's id and an unknown one answer as before.
+      const [own] = await this.db.select({ deletedAt: s.supplements.deletedAt }).from(s.supplements)
+        .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId))).limit(1)
+      if (own?.deletedAt) throw new SupplementDeletedError()
+      throw new NotFoundError('Supplement')
+    }
     return this.rowToSupplement(r)
   }
 
