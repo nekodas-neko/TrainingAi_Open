@@ -195,10 +195,10 @@ describe.skipIf(!canRun)('Health Connect ledger and projections', () => {
     );
   });
   it('#2992: clears only readiness this import fed, so an Oura Cloud day keeps its scores', async () => {
-    // Today, the one day a rebuild still clears (#5235), anchored to local midday.
+    // Today, the one day a rebuild still clears (#5235): local midday, or now while midday is still ahead.
     const tz = 'Australia/Brisbane';
     const day = todayInTz(tz);
-    const noon = new Date(dateStrMidnightInTz(day, tz).getTime() + 12 * 3_600_000);
+    const noon = new Date(Math.min(Date.now(), dateStrMidnightInTz(day, tz).getTime() + 12 * 3_600_000));
     // A resting heart rate: a reading readiness is scored from (#5247).
     const resting: HealthConnectRecord = {
       ...record,
@@ -260,7 +260,7 @@ describe.skipIf(!canRun)('Health Connect ledger and projections', () => {
   it('#3077: a day any Oura input fed is never cleared by an import, whatever its label', async () => {
     const tz = 'Australia/Brisbane';
     const day = todayInTz(tz);
-    const noon = new Date(dateStrMidnightInTz(day, tz).getTime() + 12 * 3_600_000);
+    const noon = new Date(Math.min(Date.now(), dateStrMidnightInTz(day, tz).getTime() + 12 * 3_600_000));
     const resting: HealthConnectRecord = {
       ...record,
       id: 'resting-3077',

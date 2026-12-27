@@ -135,10 +135,13 @@ describe.skipIf(!canRun)('activity edit after delete (#5256)', () => {
     const id = await made()
     await repo.deleteActivityLog(ids.a, id)
 
-    const res = await push(edit('m1', crypto.randomUUID(), 'New walk'))
+    const next = crypto.randomUUID()
+    const res = await push(edit('m1', next, 'New walk'))
 
     expect(res.warnings ?? []).toEqual([])
-    expect((await row(id)).deleted_at).toBeNull()
+    // Its own row (#5264): the deleted one stays deleted.
+    expect((await row(next)).deleted_at).toBeNull()
+    expect((await row(id)).deleted_at).not.toBeNull()
   })
 
   it('the metrics backfill writes nothing to a deleted activity', async () => {

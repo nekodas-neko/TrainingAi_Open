@@ -233,3 +233,39 @@ test('a discarded delete is not remembered', async () => {
   await discardHistoryChange(history as any, store, 'change');
   assert.deepEqual(f.stored().removedHere, []);
 });
+
+// #5268 leftovers.
+const discardable = {
+  getSnapshot: () => ({
+    operations: [{ id: 'change', domain: 'activity_logs', payload: { id, deleted: true } }],
+  }),
+  discardRejected: async () => {},
+};
+test('a discard still succeeds when the activity store cannot open', async () => {
+  await discardHistoryChange(discardable as any, {
+    noteDeleting: async () => {},
+    forgetDeleting: async () => { throw new Error('Could not open saved activities.'); },
+  }, 'change');
+});
+test('heart rate that arrives while a delete waits is uploaded if the delete is discarded', async () => {
+  const f = fixture();
+  const store = await opened(f);
+  await store.start(
+    { id: 'walk', label: 'Walk', icon: 'walk', isDistanceBased: true },
+    { kind: 'walk', config: { ...defaultWalk, sets: 1 }, saved: false },
+  );
+  await store.begin();
+  f.later();
+  await store.finish();
+  await store.saveWalk('Australia/Brisbane');
+  await settle(store);
+  await store.noteDeleting(id);
+  await store.saveWalk('Australia/Brisbane', { avgHr: 100, readings: [beat(0)] } as never);
+  await store.discard();
+  await settle(store);
+  assert.equal(f.sent.length, 1, 'nothing goes up behind the waiting delete');
+  await discardHistoryChange(discardable as any, store, 'change');
+  await settle(store);
+  assert.equal(f.sent.length, 2);
+  assert.ok(f.sent[1].avgHr, 'the heart rate is in it');
+});

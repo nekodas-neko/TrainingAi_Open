@@ -124,8 +124,8 @@ describe.skipIf(!canRun)('one answer to which program is active (#5194)', () => 
 
   it('keeps a confirmed early week and an open check-in with their program across delete and Undo', async () => {
     const { readCheckinState } = await import('@/lib/weekly-checkin/engine')
-    const { checkinWeekStart } = await import('@trainingai/shared/weekly-checkin/due')
-    const week = checkinWeekStart(new Date(), TZ)
+    // Yesterday's week: on a Monday the card still open is last week's (the grace day).
+    const week = weekStartForDay(shiftDateStr(todayInTz(TZ), -1))
     await pool.query(`UPDATE programs SET early_deload_week_start = $2 WHERE id = $1`, [LIVE, weekStartForDay(todayInTz(TZ))])
     await pool.query(
       `INSERT INTO weekly_checkins (user_id, week_start, applies_week_start) VALUES ($1, $2, $3)`,

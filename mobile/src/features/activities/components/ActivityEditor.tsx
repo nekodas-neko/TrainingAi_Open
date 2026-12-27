@@ -110,14 +110,17 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
               delete payload.caloriesBurned;
             }
             try {
-              await activity.store!.saveRecord({
-                ...payload,
-                endTime: deriveEndTime(
-                  log.startTime ?? undefined,
-                  payload.durationMin as number | undefined,
-                  undefined,
-                ),
-              });
+              await activity.store!.saveRecord(
+                {
+                  ...payload,
+                  endTime: deriveEndTime(
+                    log.startTime ?? undefined,
+                    payload.durationMin as number | undefined,
+                    undefined,
+                  ),
+                },
+                log,
+              );
             } catch (cause) {
               const refusal = saveRefusal(
                 cause,

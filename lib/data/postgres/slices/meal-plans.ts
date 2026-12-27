@@ -13,7 +13,7 @@
 // the owner deleting their own saved meal silently nulled a stranger's plan meal. Every path now
 // goes through `assertOwnedMealRefs`.
 
-import { eq, and, asc, desc, gte, lte, inArray, isNull, sql } from 'drizzle-orm'
+import { eq, and, asc, desc, gte, lte, inArray, isNull, isNotNull, sql } from 'drizzle-orm'
 import { UserFacingError } from '@trainingai/shared/errors'
 import { planMealTypeId } from '@trainingai/shared/nutrition/meal-type-for-time'
 import { listMealTypes } from './nutrition'
@@ -647,26 +647,47 @@ export async function savePlanMealAnswer(
   if (!meal) return null
   if (!(await ownedVariantPlanId(db, meal.variantId, userId))) return null
 
-  // Revive first, insert second — and that order is the whole subtlety.
+  // Change a row first, insert last — and that order is the whole subtlety.
   //
   // The unique index is partial on `deleted_at IS NULL`, so a soft-deleted row (declined, then
   // undone) is invisible to an INSERT's conflict target: the insert simply succeeds and the table
   // ends up holding two rows for the same meal and day. `listPlanMealAnswers` filters the deleted
-  // one out, so the duplicate is invisible from the app and only shows up as row growth. Updating
-  // first, unconditionally, collapses both cases — live row or tombstone — into one revive.
+  // one out, so the duplicate is invisible from the app and only shows up as row growth.
+  //
+  // #5274: one row only. A slot can hold a deleted row AND a live one (an estimate made after the
+  // undo keeps the tombstone), and reviving both is refused by that index. So the live row is
+  // changed if there is one; only when there is none is the newest deleted row revived.
   const now = sql`now()`
-  // BF-203a: the row it revives may be an ESTIMATE. A decline outranks the app's assumption, so the
-  // revive writes `answer = 'no'` and clears the estimate's macros. Setting only `deletedAt` would
-  // leave an estimate the user just declined still counting in the day.
-  const [revived] = await db.update(s.planMealAnswers)
-    .set({ answer: 'no', ...NO_ESTIMATE, deletedAt: null, answeredAt: now, updatedAt: now })
-    .where(and(
-      eq(s.planMealAnswers.userId, userId),
-      eq(s.planMealAnswers.logDate, input.logDate),
-      eq(s.planMealAnswers.planMealId, input.planMealId),
-    ))
-    .returning()
-  if (revived) return rowToAnswer(revived)
+  const slot = and(
+    eq(s.planMealAnswers.userId, userId),
+    eq(s.planMealAnswers.logDate, input.logDate),
+    eq(s.planMealAnswers.planMealId, input.planMealId),
+  )
+  // BF-203a: the row it takes may be an ESTIMATE. A decline outranks the app's assumption, so it
+  // writes `answer = 'no'` and clears the estimate's macros. Setting only `deletedAt` would leave an
+  // estimate the user just declined still counting in the day.
+  const declined = { answer: 'no', ...NO_ESTIMATE, deletedAt: null, answeredAt: now, updatedAt: now }
+  // Under the account lock, so two saves of one slot cannot each revive a different deleted row.
+  const changed = await db.transaction(async x => {
+    await lockAccountRowForReplace(x as never, userId)
+    const [live] = await x.update(s.planMealAnswers).set(declined)
+      .where(and(slot, isNull(s.planMealAnswers.deletedAt)))
+      .returning()
+    if (live) return live
+
+    const [tombstone] = await x.select({ id: s.planMealAnswers.id }).from(s.planMealAnswers)
+      .where(and(slot, isNotNull(s.planMealAnswers.deletedAt)))
+      .orderBy(desc(s.planMealAnswers.deletedAt), desc(s.planMealAnswers.id)).limit(1)
+    if (tombstone) {
+      // Still deleted: a write without the lock reviving it first leaves this to the insert below.
+      const [revived] = await x.update(s.planMealAnswers).set(declined)
+        .where(and(eq(s.planMealAnswers.id, tombstone.id), isNotNull(s.planMealAnswers.deletedAt)))
+        .returning()
+      if (revived) return revived
+    }
+    return null
+  })
+  if (changed) return rowToAnswer(changed)
 
   // A client-supplied id that already names a row (another user's, or this user's row for a different
   // meal or day) would collide on the primary key, which the conflict target below does not cover,
