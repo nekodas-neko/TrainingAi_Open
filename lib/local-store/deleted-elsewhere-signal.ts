@@ -1,0 +1,28 @@
+// #5255: the server skipped an edit because the row had been deleted elsewhere. The upload runs
+// behind the screen that made the edit, so this is how the person and that screen hear of it.
+import { FOOD_LOG_DELETED_NOTICE, SUPPLEMENT_DELETED_NOTICE } from '@trainingai/shared/errors';
+
+type Listener = (ids: ReadonlySet<string>) => void;
+const listeners = new Set<Listener>();
+
+export function subscribeDroppedFoodLogs(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+// Dynamic imports keep sonner and the cache out of the sync engine's static graph.
+function say(notice: string, id: string): void {
+  void import('sonner').then(({ toast }) => toast.info(notice, { id })).catch(() => {});
+}
+
+/** `tell` is false where this phone was deleting the food anyway. */
+export function announceDroppedFoodLogs(ids: ReadonlySet<string>, tell: boolean): void {
+  for (const listener of listeners) listener(ids);
+  void import('@/lib/cache-groups').then(c => c.invalidateNutritionWrite()).catch(() => {});
+  if (tell) say(FOOD_LOG_DELETED_NOTICE, 'food-log-deleted');
+}
+
+export function announceDroppedSupplements(tell: boolean): void {
+  void import('@/lib/cache-groups').then(c => c.invalidateSupplements()).catch(() => {});
+  if (tell) say(SUPPLEMENT_DELETED_NOTICE, 'supplement-deleted');
+}

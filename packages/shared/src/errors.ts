@@ -64,6 +64,53 @@ export function isSavedMealDeletedError(err: unknown): err is SavedMealDeletedEr
   )
 }
 
+const FOOD_LOG_DELETED_MARKER = 'trainingai/food-log-deleted'
+
+/** #5255. An edit named a food log this user has deleted. As with a saved meal: the delete wins,
+ *  nothing is written, and the caller answers success so the phone drops its change. */
+export class FoodLogDeletedError extends Error {
+  readonly __kind = FOOD_LOG_DELETED_MARKER
+  constructor() {
+    super('Food log was deleted')
+    this.name = 'FoodLogDeletedError'
+  }
+}
+
+/** The `warnings` entry `/api/sync/push` returns for a food-log edit it skipped. */
+export const FOOD_LOG_DELETED_WARNING = 'skipped: the food log was deleted'
+
+/** What the person is told when their change to a food was dropped for that reason. */
+export const FOOD_LOG_DELETED_NOTICE = 'A food you changed had been deleted, so the change was not saved.'
+
+export function isFoodLogDeletedError(err: unknown): err is FoodLogDeletedError {
+  return (
+    err instanceof FoodLogDeletedError ||
+    (typeof err === 'object' && err !== null && (err as { __kind?: unknown }).__kind === FOOD_LOG_DELETED_MARKER)
+  )
+}
+
+const SUPPLEMENT_DELETED_MARKER = 'trainingai/supplement-deleted'
+
+/** #5255. The same for an edit of a deleted supplement's own details. */
+export class SupplementDeletedError extends Error {
+  readonly __kind = SUPPLEMENT_DELETED_MARKER
+  constructor() {
+    super('Supplement was deleted')
+    this.name = 'SupplementDeletedError'
+  }
+}
+
+export const SUPPLEMENT_DELETED_WARNING = 'skipped: the supplement was deleted'
+
+export const SUPPLEMENT_DELETED_NOTICE = 'A supplement you changed had been deleted, so the change was not saved.'
+
+export function isSupplementDeletedError(err: unknown): err is SupplementDeletedError {
+  return (
+    err instanceof SupplementDeletedError ||
+    (typeof err === 'object' && err !== null && (err as { __kind?: unknown }).__kind === SUPPLEMENT_DELETED_MARKER)
+  )
+}
+
 /**
  * There is deliberately **no separate `NotOwnedError` with its own status**, though the backlog
  * entry named one.
