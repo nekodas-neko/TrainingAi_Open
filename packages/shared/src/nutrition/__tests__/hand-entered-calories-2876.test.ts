@@ -50,12 +50,19 @@ describe('hand-entered foods keep their values (#2876)', () => {
 })
 
 describe('scans keep their repair (#2876)', () => {
-  it.each(['ai', 'barcode', 'text'] as const)('repairs a hallucinated calorie figure from a %s source', source => {
+  it.each(['ai'] as const)('repairs a hallucinated calorie figure from a %s source', source => {
     // 900 kcal against 10P/10C/2F (98 kcal) is the model inventing a number; the macros win.
     const raw = { servingSizeG: 100, calories: 900, proteinG: 10, carbsG: 10, fatG: 2 }
     const out = sanitiseFoodItemNutrition(raw, source)
     expect(out.calories).toBe(98)
     expect(out).toEqual(sanitiseNutrition(raw))
+  })
+
+  // #5261: a database label is not a model's number. Only an energy past pure fat is replaced.
+  it.each(['barcode', 'text'] as const)('replaces only an impossible calorie figure from a %s source', source => {
+    const raw = { servingSizeG: 100, calories: 2100, proteinG: 10, carbsG: 10, fatG: 2 }
+    expect(sanitiseFoodItemNutrition(raw, source).calories).toBe(98)
+    expect(sanitiseFoodItemNutrition({ ...raw, calories: 300 }, source).calories).toBe(300)
   })
 
   it('still replaces a scan with calories and zero macros, which is the case the repair exists for', () => {

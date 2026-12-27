@@ -1,4 +1,4 @@
-import { sanitiseFoodItemNutrition } from '@trainingai/shared/nutrition/scan-totals';
+import { sanitiseFoodItemNutrition, sourceEveryServerKeeps } from '@trainingai/shared/nutrition/scan-totals';
 import { FoodItemPushSchema, foodSchema, type Food } from './models.ts';
 import { z } from 'zod';
 
@@ -40,26 +40,28 @@ export type FoodEntry = Pick<
 export function normaliseFood(input: FoodEntry, id: string) {
   const { quantityMultiplier: _quantityMultiplier, ...food } = input;
   // #2876: the server's rule, shared. A hand-entered food keeps its values; a scan gets the repair.
+  const repaired = sanitiseFoodItemNutrition(
+    {
+      name: food.name,
+      servingSizeG: food.servingSizeG,
+      calories: food.calories,
+      proteinG: food.proteinG,
+      carbsG: food.carbsG,
+      fatG: food.fatG,
+      fiberG: food.fiberG ?? undefined,
+      sugarG: food.sugarG ?? undefined,
+      sodiumMg: food.sodiumMg ?? undefined,
+      satFatG: food.satFatG ?? undefined,
+    },
+    food.source,
+  );
   return FoodItemPushSchema.parse({
     ...food,
     id,
     brand: food.brand ?? undefined,
     barcode: food.barcode ?? undefined,
-    ...sanitiseFoodItemNutrition(
-      {
-        name: food.name,
-        servingSizeG: food.servingSizeG,
-        calories: food.calories,
-        proteinG: food.proteinG,
-        carbsG: food.carbsG,
-        fatG: food.fatG,
-        fiberG: food.fiberG ?? undefined,
-        sugarG: food.sugarG ?? undefined,
-        sodiumMg: food.sodiumMg ?? undefined,
-        satFatG: food.satFatG ?? undefined,
-      },
-      food.source,
-    ),
+    ...repaired,
+    source: sourceEveryServerKeeps(repaired, food.source),
   });
 }
 

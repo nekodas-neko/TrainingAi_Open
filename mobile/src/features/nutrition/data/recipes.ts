@@ -44,7 +44,7 @@ export function ingredientItems(
         quantityMultiplier: (i.weightG * servings) / serving,
         ...(i.estimated ? { estimated: true } : {}),
         food: foodSchema.parse({
-          source: 'text',
+          source: 'ai',
           ...normaliseFood(
             {
               id,
@@ -54,7 +54,7 @@ export function ingredientItems(
               proteinG: i.proteinPer100g * density,
               carbsG: i.carbsPer100g * density,
               fatG: i.fatPer100g * density,
-              source: 'text',
+              source: 'ai',
               quantityMultiplier: 1,
             },
             id,

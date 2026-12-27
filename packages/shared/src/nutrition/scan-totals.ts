@@ -134,7 +134,8 @@ export function macroCalorieWarning(
   }
 }
 
-export function sanitiseNutrition(r: RawNutrition): RawNutrition {
+/** `statedEnergy` marks figures read from the food database, whose calories are the label's (#5261). */
+export function sanitiseNutrition(r: RawNutrition, { statedEnergy = false } = {}): RawNutrition {
   let protein  = pos(r.proteinG)
   let carbs    = pos(r.carbsG)
   let fat      = pos(r.fatG)
@@ -166,9 +167,15 @@ export function sanitiseNutrition(r: RawNutrition): RawNutrition {
   // Expected calories from macros (Atwater factors)
   const calFromMacros = protein * KCAL_PER_G.protein + carbs * KCAL_PER_G.carbs + fat * KCAL_PER_G.fat
 
-  // If calories is wildly off from macro math (>40% deviation), recalculate
+  // A model can invent either figure, so calories more than 40% off the macros give way to them.
+  // A database label cannot be judged that way: alcohol, sugar alcohols and macros nobody filled in
+  // are ordinary. Its energy gives way only when it is also past pure fat (900 kcal per 100 g;
+  // the half gram is what rounding the serving above can take off). Both, so that a figure the
+  // model repair keeps is never changed here: an older app has already saved that one.
   const deviation = calories > 0 ? Math.abs(calories - calFromMacros) / calories : 1
-  if (deviation > 0.4 || calories === 0) {
+  const distrusted = deviation > ATWATER_DEVIATION_LIMIT
+    && (!statedEnergy || calories > KCAL_PER_G.fat * (serving + 0.5))
+  if (distrusted || calories === 0) {
     // Calories are unreliable — trust the macros
     calories = Math.round(calFromMacros)
   }
@@ -177,8 +184,9 @@ export function sanitiseNutrition(r: RawNutrition): RawNutrition {
   // applied after, a second pass found fat above the capped calories and cut it (#3638).
   calories = clamp(calories, 0, 3000)
 
-  // If fat alone (×9) exceeds total calories by >20%, fat was hallucinated — recalculate
-  if (fat * KCAL_PER_G.fat > calories * 1.2 && protein * KCAL_PER_G.protein + carbs * KCAL_PER_G.carbs < calories) {
+  // If fat alone (×9) exceeds total calories by >20%, fat was hallucinated — recalculate.
+  // Not for a database label: the calories warning shows the mismatch and no model made the fat up.
+  if (!statedEnergy && fat * KCAL_PER_G.fat > calories * 1.2 && protein * KCAL_PER_G.protein + carbs * KCAL_PER_G.carbs < calories) {
     fat = Math.max(0, Math.round((calories - protein * KCAL_PER_G.protein - carbs * KCAL_PER_G.carbs) / KCAL_PER_G.fat))
     satFat = clamp(satFat, 0, fat)
   }
@@ -188,7 +196,7 @@ export function sanitiseNutrition(r: RawNutrition): RawNutrition {
     fat !== pos(r.fatG) ||
     protein !== pos(r.proteinG) ||
     carbs !== pos(r.carbsG) ||
-    deviation > 0.4
+    distrusted
   )
   const confidence = corrected
     ? (r.confidence === 'high' ? 'medium' : 'low')
@@ -248,8 +256,8 @@ export function normaliseHandEnteredNutrition(r: RawNutrition): RawNutrition {
 
 /**
  * #2876. The one choice every food-item write makes: a hand-entered food keeps its values
- * (`normaliseHandEnteredNutrition`); anything a scan, lookup or model produced gets the
- * hallucination repair (`sanitiseNutrition`). `source` is the `food_items.source` value, and an
+ * (`normaliseHandEnteredNutrition`); anything a scan, lookup or model produced gets
+ * `sanitiseNutrition`, which keeps the stated energy of a database food (`isDatabaseSource`). `source` is the `food_items.source` value, and an
  * absent one means hand-entered, matching the routes' `source ?? 'manual'` default and
  * `scanOriginToSource`. Called by the web route, the offline push branch, the device's
  * `createFoodItem` and the native app, so the two rules cannot be applied differently on the way in.
@@ -260,5 +268,28 @@ export function sanitiseFoodItemNutrition(
   // not 'manual' is treated as a scan — the repair is the safe default for an unknown origin.
   source: string | null | undefined,
 ): RawNutrition {
-  return source == null || source === 'manual' ? normaliseHandEnteredNutrition(r) : sanitiseNutrition(r)
+  if (source == null || source === 'manual') return normaliseHandEnteredNutrition(r)
+  return sanitiseNutrition(r, { statedEnergy: isDatabaseSource(source) })
+}
+
+/**
+ * A barcode scan or a name search. `'text'` is the column's word for a search hit; a photo or a
+ * description is `'ai'`, and must stay so or it loses the model repair.
+ */
+function isDatabaseSource(source: string): boolean {
+  return source === 'barcode' || source === 'text'
+}
+
+/**
+ * #5261. The `source` to upload an already repaired food under, for an app that can meet a server
+ * from before the database rule. That server would cut a beer's calories to its macros' sum, the
+ * app's read-back would never match, and the food would sit in Sync health. Such a food goes up as
+ * 'manual', which both servers keep as sent (the choice `lookupHitSource` already makes).
+ */
+export function sourceEveryServerKeeps<S extends string>(r: RawNutrition, source: S): S | 'manual' {
+  if (!isDatabaseSource(source)) return source
+  const old = sanitiseNutrition(r)
+  const kept = (['servingSizeG', 'calories', 'proteinG', 'carbsG', 'fatG'] as const)
+    .every(key => old[key] === r[key])
+  return kept ? source : 'manual'
 }
