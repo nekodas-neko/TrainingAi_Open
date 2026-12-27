@@ -117,3 +117,25 @@ describe.skipIf(!canRun)('twelve people importing at once on a pool of ten', () 
     for (const user of people) expect(scored(await storedDays(user))).toEqual({ sleep: week, readiness: week })
   }, 180_000)
 })
+
+describe.skipIf(!canRun)('one person\'s imports waiting on their own lock', () => {
+  it('leave a slot for someone else', async () => {
+    setClock(realToday(TZ), '07:00', TZ)
+    const [busy, other] = [await newPerson(users, TZ), await newPerson(users, TZ)]
+    let release!: () => void
+    let held!: () => void
+    const isHeld = new Promise<void>(resolve => { held = resolve })
+    const lock = repo.withOuraSleepWriteLock(busy, () => new Promise<void>(resolve => { release = resolve; held() }))
+    await isHeld
+    const waiting = [1, 2, 3].map(() => repo.rebuildHealthConnect(busy, TZ))
+    let timer: NodeJS.Timeout
+    const outcome = await Promise.race([
+      importBatch(repo, other, TZ, night(shiftDateStr(realToday(TZ), -1), TZ)).then(() => 'imported'),
+      new Promise(resolve => { timer = setTimeout(() => resolve('waited'), 8_000) }),
+    ])
+    clearTimeout(timer!)
+    release()
+    await Promise.all([lock, ...waiting])
+    expect(outcome).toBe('imported')
+  }, 60_000)
+})

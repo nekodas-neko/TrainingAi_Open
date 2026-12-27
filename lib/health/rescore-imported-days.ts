@@ -27,6 +27,7 @@ import { createHash } from 'node:crypto'
 import type { OwedImportDay, OweImportDay, WorkoutRepository } from '@/lib/data/repository'
 import type { SleepSession } from '@trainingai/shared/types/body'
 import { createSlotGate } from '@/lib/data/postgres/slot-gate'
+import { createKeyQueue } from '@/lib/data/postgres/user-lock'
 import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { HR_RETENTION_DAYS } from '@trainingai/shared/devices/hr-sample-limits'
 import { canonicalNightForDate, nightSessions } from '@trainingai/shared/health/sleep-night'
@@ -71,8 +72,10 @@ function ouraFed(row: { readinessSource?: string | null; readinessContributors?:
 }
 
 // An import keeps one connection (the user's lock) while its queries need more, so only a few run at
-// once and everyone else waits holding none. The pool has ten.
+// once and everyone else waits holding none. The pool has ten. One person's imports queue among
+// themselves before they ask for a slot, or those waiting on that person's lock would take them all.
 const importGate = createSlotGate(() => 3)
+const inPersonsTurn = createKeyQueue()
 
 const hash = (value: string | undefined) =>
   value === undefined ? null : createHash('sha1').update(value).digest('base64url').slice(0, 16)
@@ -260,7 +263,7 @@ export async function withImportRescore<T>(
   rebuild: (owe: OweImportDay) => Promise<T>,
 ): Promise<T> {
   const tz = timezone || DEFAULT_TZ
-  return importGate.run(() => repo.withOuraSleepWriteLock(userId, async () => {
+  return inPersonsTurn(userId, () => importGate.run(() => repo.withOuraSleepWriteLock(userId, async () => {
     const today = todayInTz(tz)
     const from = shiftDateStr(today, -HR_RETENTION_DAYS)
     // To tomorrow: an import that runs past midnight can rewrite the new day.
@@ -279,5 +282,5 @@ export async function withImportRescore<T>(
       logError('[rescore-imported-days] re-scoring after an import failed:', err)
     }
     return result
-  }))
+  })))
 }
