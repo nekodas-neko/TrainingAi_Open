@@ -1,4 +1,5 @@
 import * as healthConnect from './slices/health-connect'
+import * as nativeHealth from './slices/native-health'
 import { sumSectionTotals } from './ai-usage-totals'
 import type { BudgetWorkout, BudgetBodyMetric } from '@trainingai/shared/nutrition/day-budget'
 import { stampNightHrvMethod } from './slices/night-hrv-method'
@@ -93,7 +94,8 @@ import { overnightRecoveryHours, recoveryContributors } from './slices/readiness
 import { ouraMovementSeries, ouraRecordingIncomplete, ouraAlgorithmVersion } from '@/lib/oura/cloud/sleep-recording-map'
 import { parseManualNight, isManualSleepRemoval, ManualSleepRemovePayloadSchema } from '@trainingai/shared/health/manual-sleep'
 import { PartialNightPayloadSchema } from '@trainingai/shared/health/partial-night'
-import { withNightRescore, partialNightRescore } from '@/lib/health/rescore-nights'
+import { withNightRescore, partialNightRescore, RESCORE_WINDOW_DAYS } from '@/lib/health/rescore-nights'
+import { withImportRescore } from '@/lib/health/rescore-imported-days'
 import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
@@ -587,9 +589,11 @@ function workoutSessionIdOf(payload: unknown): string | null {
 
 export class PostgresWorkoutRepository implements WorkoutRepository {
   async applyHealthConnectBatch(userId:string,batch:import('@trainingai/shared/validation/health-connect-import').AcceptedHealthConnectBatch,timezone?:string){return healthConnect.applyHealthConnectBatch(this.db,userId,batch,timezone)}
-  async rebuildHealthConnect(userId:string,timezone:string){return healthConnect.rebuildHealthConnect(this.db,userId,timezone)}
+  async listOwedImportDays(userId: string) { return nativeHealth.listOwedImportDays(this.db, userId) }
+  async clearOwedImportDay(userId: string, day: string) { return nativeHealth.clearOwedImportDay(this.db, userId, day) }
+  async rebuildHealthConnect(userId:string,timezone:string){return withImportRescore(this,userId,timezone,owe=>healthConnect.rebuildHealthConnect(this.db,userId,timezone,owe))}
   async applyAppleHealthBatch(userId:string,batch:import('@trainingai/shared/validation/apple-health-import').AppleImportBatch,timezone?:string){return appleHealth.applyAppleHealthBatch(this.db,userId,batch,timezone)}
-  async rebuildAppleHealth(userId:string,timezone:string){return appleHealth.rebuildAppleHealth(this.db,userId,timezone)}
+  async rebuildAppleHealth(userId:string,timezone:string){return withImportRescore(this,userId,timezone,owe=>appleHealth.rebuildAppleHealth(this.db,userId,timezone,owe))}
 
   /** Last daytime-HRV refit ATTEMPT per user (see maybeRefitDaytimeHrvModel). Static because the
    *  throttle must outlive any single repository instance within the process. */
@@ -4452,6 +4456,21 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * before it.
    */
   async saveManualSleepNight(
+    userId: string,
+    night: import('@trainingai/shared/health/manual-sleep').ManualSleepNight,
+  ): Promise<{ id: string | null; shadowed: boolean }> {
+    // #5235: a night typed or edited for an earlier day re-scores it, as a revised Oura night does:
+    // no later read would. Today's is stored by the next read, so it is left to it. A day older than
+    // the re-score window is named as the owner's own change, so it is scored too.
+    const tz = (await this.getUserById(userId))?.timezone ?? DEFAULT_TZ
+    const today = todayInTz(tz)
+    const write = () => this.writeManualSleepNight(userId, night)
+    if (night.date >= today) return write()
+    const old = night.date < shiftDateStr(today, -RESCORE_WINDOW_DAYS)
+    return withNightRescore(this, userId, write, saved => (old && saved.id && !saved.shadowed ? [night.date] : []))
+  }
+
+  private async writeManualSleepNight(
     userId: string,
     night: import('@trainingai/shared/health/manual-sleep').ManualSleepNight,
   ): Promise<{ id: string | null; shadowed: boolean }> {
