@@ -44,7 +44,7 @@ test('barcode failures tell a missing product from a database outage and from th
   assert.match(barcodeError(new ApiError(404)), /^No match found/);
   assert.match(barcodeError(Object.assign(new ApiError(503), { unavailable: true })), /^Food database unavailable/);
   // A 503 without the route's flag is our server, restarting or behind a proxy page.
-  assert.match(barcodeError(new ApiError(503)), /^Network error/);
+  assert.match(barcodeError(new ApiError(503)), /^Barcode lookup failed/);
   assert.match(barcodeError(new TypeError('Network request failed')), /^Network error/);
 });
 

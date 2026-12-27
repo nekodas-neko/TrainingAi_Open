@@ -19,6 +19,6 @@ test('a 503 from the route with unavailable is the food database', async () => {
 
 test('any other 503 is not blamed on Open Food Facts', async () => {
   for (const [body, type] of [['<html>restarting</html>', 'text/html'], ['{"error":"starting"}', 'application/json']]) {
-    assert.match(await messageFor(body!, type!), /^Network error looking up barcode/);
+    assert.match(await messageFor(body!, type!), /^Barcode lookup failed/);
   }
 });

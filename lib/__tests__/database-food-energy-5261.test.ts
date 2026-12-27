@@ -118,3 +118,25 @@ describe('phones and servers of different ages end on the same figures (#5261)',
     expect(sourceEveryServerKeeps(LABELS.beer, 'ai')).toBe('ai')
   })
 })
+
+describe('a second pass never changes a database food (#5261 review)', () => {
+  it('at the line, where rounding takes the energy past pure fat', () => {
+    const once = sanitiseFoodItemNutrition(food(58.1, 526.5, 0, 0, 27), 'barcode')
+    expect(sanitiseFoodItemNutrition(once, 'barcode')).toEqual(once)
+  })
+
+  it('over a sweep of awkward figures', () => {
+    for (let serving = 4.4; serving < 2100; serving *= 1.37) {
+      for (const perGram of [8.99, 9.0, 9.04, 9.0775, 12, 21]) {
+        for (const share of [0, 0.049, 0.333, 0.6, 1]) {
+          const once = sanitiseFoodItemNutrition(
+            food(serving, serving * perGram, serving * share * 0.13, serving * share * 0.21, serving * share), 'barcode')
+          const twice = sanitiseFoodItemNutrition(once, 'barcode')
+          expect(twice, `${serving} ${perGram} ${share}`).toMatchObject({
+            calories: once.calories, proteinG: once.proteinG, carbsG: once.carbsG, fatG: once.fatG, servingSizeG: once.servingSizeG,
+          })
+        }
+      }
+    }
+  })
+})

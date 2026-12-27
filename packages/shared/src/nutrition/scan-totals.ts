@@ -1,5 +1,5 @@
 import { clamp } from '@trainingai/shared/stats'
-import { KCAL_PER_G } from './atwater'
+import { KCAL_PER_G, macroKcal } from './atwater'
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
 
 // Deterministic totals from the per-ingredient breakdown. The model no longer
@@ -79,6 +79,7 @@ export interface RawNutrition {
 }
 
 function pos(v: unknown): number { return Math.max(0, Number(v) || 0) }
+const tenth = (g: number): number => Math.round(g * 10) / 10
 
 /**
  * How far a stated calorie figure may sit from its own macros before it is not to be trusted.
@@ -172,13 +173,17 @@ export function sanitiseNutrition(r: RawNutrition, { statedEnergy = false } = {}
   // are ordinary. Its energy gives way only when it is also past pure fat (900 kcal per 100 g;
   // the half gram is what rounding the serving above can take off). Both, so that a figure the
   // model repair keeps is never changed here: an older app has already saved that one.
-  const deviation = calories > 0 ? Math.abs(calories - calFromMacros) / calories : 1
+  // A database food is judged on the figures as they will be stored, so that a second pass (the
+  // server repairs an upload again) reaches the same answer.
+  const stated = statedEnergy ? Math.min(Math.round(calories), 3000) : calories
+  const fromMacros = statedEnergy
+    ? macroKcal({ proteinG: tenth(protein), carbsG: tenth(carbs), fatG: tenth(fat) })
+    : calFromMacros
+  const deviation = stated > 0 ? Math.abs(stated - fromMacros) / stated : 1
   const distrusted = deviation > ATWATER_DEVIATION_LIMIT
-    && (!statedEnergy || calories > KCAL_PER_G.fat * (serving + 0.5))
-  if (distrusted || calories === 0) {
-    // Calories are unreliable — trust the macros
-    calories = Math.round(calFromMacros)
-  }
+    && (!statedEnergy || stated > KCAL_PER_G.fat * (serving + 0.5))
+  // Unreliable or missing calories give way to the macros.
+  calories = distrusted || stated === 0 ? Math.round(fromMacros) : stated
 
   // Calorie cap (single item unlikely to exceed 3000 kcal). Before the fat check, which reads it:
   // applied after, a second pass found fat above the capped calories and cut it (#3638).
