@@ -8,6 +8,7 @@ import { normalizeDateParamIso } from '@trainingai/shared/date-utils'
 import { analyteKey } from '@trainingai/shared/health/analyte-keys'
 import { withNoStore } from '@/lib/api/no-store'
 import { isNotFoundError } from '@trainingai/shared/errors'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 
 /**
  * BF-1 — storing a blood panel, de-identified.
@@ -114,8 +115,11 @@ export async function DELETE(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`blood-panel-delete:${userId}`, 20, 60_000)) return tooManyRequests()
   const id = new URL(req.url).searchParams.get('id')
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 })
+  const badId = invalidUuidResponse(id)
+  if (badId) return badId
   const repo = await getRepository()
   // `false` means the panel is not this user's, which answers the same as not existing — a 404
   // either way, so an id from another account cannot be probed for existence.

@@ -4,6 +4,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { runReadOnly } from '@/lib/data/postgres/client'
 import { logError } from '@/lib/observability/log-error'
+import { reportServerError } from '@/lib/observability'
+import { redactedFault } from '@/lib/observability/redacted-fault'
 import { fitPage, shapeAnswer, ToolInputError, type AssistantTool, type ToolContext } from './tool'
 import { ASSISTANT_TOOLS } from './tools'
 
@@ -49,6 +51,8 @@ async function callTool(tool: AssistantTool, ctx: ToolContext, keyId: string, ar
     if (err instanceof ToolInputError) return refuse(err.message)
     // A database error holds its query's parameters: it is logged without them and never answered.
     logError(`[assistant] ${tool.name} failed`, err)
+    // #5242: it answers 200 with `isError`, so nothing else would record it.
+    reportServerError(redactedFault('mcp tool failed', err), { userId: ctx.userId, url: '/api/mcp' })
     return refuse('That could not be read just now. Try again in a moment.')
   } finally {
     console.info(`[assistant] at=${new Date().toISOString()} tool=${tool.name} key=${keyId} rows=${rows} ms=${Date.now() - started} ok=${ok}`)

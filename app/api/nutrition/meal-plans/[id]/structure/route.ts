@@ -16,6 +16,7 @@ import { invalidBodyResponse, invalidUuidResponse, routeErrorResponse, tooManyRe
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { macrosForDayType } from '@trainingai/shared/nutrition/rest-day-macros'
 import { rateLimit } from '@/lib/rate-limit'
+import { reportServerError } from '@/lib/observability'
 
 // Meal counts and a reorder.
 const MAX_BODY_BYTES = 32 * 1024
@@ -105,6 +106,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     ])
     if (failedReads.size > 0) {
       errorLog(new Error('plan retarget refused: energy balance lost a read'), 'API /nutrition/meal-plans/[id]/structure', { reads: [...failedReads].sort() })
+      reportServerError(new Error(`plan retarget refused: lost ${[...failedReads].sort().join(', ')}`), { userId, url: '/api/nutrition/meal-plans/[id]/structure' })
       return NextResponse.json(
         { error: 'Could not work out your calorie target right now. Try again in a moment.' },
         { status: 503, headers: { 'Cache-Control': 'private, no-store' } },

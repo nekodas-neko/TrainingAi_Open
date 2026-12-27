@@ -32,6 +32,10 @@ async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  // Its own count, so reading history never uses up the saves' allowance.
+  if (!rateLimit(`${userId}:coach-threads-read`, 60, 60_000)) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  }
 
   try {
     await ensureSchema()

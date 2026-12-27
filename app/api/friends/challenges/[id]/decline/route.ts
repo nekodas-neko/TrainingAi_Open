@@ -1,4 +1,4 @@
-import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -11,6 +11,7 @@ import { isUuid } from '@trainingai/shared/validation/uuid'
 async function handlePost(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
   if (!rateLimit(`friend-challenges-decline:${session.user.id}`, 30, 60 * 1000)) {
     return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }

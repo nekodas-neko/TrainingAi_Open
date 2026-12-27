@@ -468,3 +468,25 @@ describe('model specs are exported whole', () => {
     }
   })
 })
+
+// #5225: the HRV and heart-rate normals are medians over a trailing window, and the audit says so.
+describe('buildSleepAudit wording', () => {
+  it('calls the HRV and heart-rate normals medians', () => {
+    const priors = Array.from({ length: 8 }, (_, i) => night({
+      id: `p${i}`, date: `2026-07-${String(10 + i).padStart(2, '0')}`,
+      sleepStart: new Date(`2026-07-${String(9 + i).padStart(2, '0')}T13:00:00Z`),
+      sleepEnd: new Date(`2026-07-${String(9 + i).padStart(2, '0')}T21:00:00Z`),
+      averageHrvMs: 80, avgHeartRate: 55,
+    }))
+    const audit = buildSleepAudit({ date: '2026-07-24', tz: TZ, sleepSessions: [night({ averageHrvMs: 40, avgHeartRate: 60 }), ...priors], derived: null })
+    const said = [
+      audit.inputs.hrvBaselineMs.source,
+      ...audit.contributors.filter(c => c.key === 'hrv' || c.key === 'hr').map(c => c.input.source),
+    ]
+    expect(said).toHaveLength(3)
+    for (const text of said) {
+      expect(text).toContain('median')
+      expect(text).not.toContain('mean')
+    }
+  })
+})

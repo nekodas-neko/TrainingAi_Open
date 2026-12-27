@@ -1,4 +1,4 @@
-import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
@@ -49,6 +49,7 @@ async function handleGet(_req: Request, { params }: { params: Promise<{ id: stri
   const session = await auth()
   const viewerId = session?.user?.id
   if (!viewerId) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(viewerId)
 
   const { id } = await params
   const badId = invalidUuidResponse(id)

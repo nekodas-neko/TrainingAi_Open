@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { withFaultAnswers } from '@/lib/api/fault-answers';
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers';
 import { getRepository } from '@/lib/data';
 import { z } from 'zod';
 import { MutationSchema } from '@trainingai/shared/sync/mutation-schema';
@@ -44,6 +44,7 @@ async function handlePost(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  nameFaultPerson(userId);
   // #3739: which native builds still call the server. Fire-and-forget; never affects this response.
   void recordNativeBuildSighting(req.headers, userId, session.user?.timezone);
   if (!rateLimit(`sync-push:${userId}`, 60, 60_000)) {

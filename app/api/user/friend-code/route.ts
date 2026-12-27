@@ -1,4 +1,4 @@
-import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { tooManyRequests } from '@/lib/api/route-errors'
 import { auth } from '@/auth'
@@ -13,6 +13,7 @@ import { rateLimit } from '@/lib/rate-limit'
 async function handlePost() {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
   if (!rateLimit(`friend-code-new:${session.user.id}`, 5, 24 * 60 * 60 * 1000)) return noStore(tooManyRequests())
   const friendCode = await (await getRepositoryAsync()).regenerateFriendCode(session.user.id)
   if (!friendCode) return noStoreJson({ error: 'Not found' }, { status: 404 })

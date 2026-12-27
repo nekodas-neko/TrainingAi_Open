@@ -5,6 +5,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { aggregateExerciseHrTrend } from '@trainingai/shared/workout/exercise-hr-trend'
 import { DEFAULT_TZ, dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { withNoStore } from '@/lib/api/no-store'
+import { invalidUuidResponse } from '@/lib/api/route-errors'
 
 // Per-exercise HR trend (plan 2026-07-21-per-set-hr-metrics) — reads the durable per-set snapshots
 // (set_hr_stats) for one exercise over a trailing window and rolls them up to per-session points +
@@ -25,6 +26,8 @@ async function getHandler(req: NextRequest) {
   if (!exerciseId && !exerciseName) {
     return NextResponse.json({ error: 'Missing exerciseId or exerciseName' }, { status: 400 })
   }
+  const badId = exerciseId ? invalidUuidResponse(exerciseId) : null
+  if (badId) return badId
 
   const daysParam = Number(req.nextUrl.searchParams.get('days'))
   const days = Number.isFinite(daysParam) && daysParam > 0 ? Math.min(Math.round(daysParam), MAX_DAYS) : DEFAULT_DAYS

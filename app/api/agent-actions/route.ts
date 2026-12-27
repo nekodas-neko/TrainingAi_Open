@@ -13,6 +13,7 @@ import { safeErrorText } from '@/lib/observability/scrub-params'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { FinishAgentActionInput } from '@/lib/data/postgres/slices/agent-actions'
 import { logError } from '@/lib/observability/log-error'
+import { reportServerError } from '@/lib/observability'
 import { withNoStore } from '@/lib/api/no-store'
 
 /**
@@ -105,6 +106,7 @@ export async function POST(req: Request) {
     return json({ actionId: row.id, job: body.job, ...result.body }, result.status)
   } catch (err) {
     logError(`[agent-actions] ${body.job} failed:`, err)
+    reportServerError(err, { userId: owner, url: '/api/agent-actions' })
     if (finishedNow) await repo.finishAgentAction(row.id, { outcome: 'failed', error: errorText(err) }).catch(() => {})
     return json({ error: 'The job failed; see agent_action_log for this action', actionId: row.id }, 500)
   }
