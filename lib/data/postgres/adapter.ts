@@ -591,6 +591,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async applyHealthConnectBatch(userId:string,batch:import('@trainingai/shared/validation/health-connect-import').AcceptedHealthConnectBatch,timezone?:string){return healthConnect.applyHealthConnectBatch(this.db,userId,batch,timezone)}
   async listOwedImportDays(userId: string) { return nativeHealth.listOwedImportDays(this.db, userId) }
   async clearOwedImportDay(userId: string, day: string) { return nativeHealth.clearOwedImportDay(this.db, userId, day) }
+  async setOwedImportDay(userId: string, day: string, owed: import('../repository').OwedImportDay) { return nativeHealth.setOwedImportDay(this.db, userId, day, owed) }
   async rebuildHealthConnect(userId:string,timezone:string){return withImportRescore(this,userId,timezone,owe=>healthConnect.rebuildHealthConnect(this.db,userId,timezone,owe))}
   async applyAppleHealthBatch(userId:string,batch:import('@trainingai/shared/validation/apple-health-import').AppleImportBatch,timezone?:string){return appleHealth.applyAppleHealthBatch(this.db,userId,batch,timezone)}
   async rebuildAppleHealth(userId:string,timezone:string){return withImportRescore(this,userId,timezone,owe=>appleHealth.rebuildAppleHealth(this.db,userId,timezone,owe))}

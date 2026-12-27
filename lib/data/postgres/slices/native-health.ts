@@ -111,6 +111,14 @@ export async function clearOwedImportDay(db: Db, userId: string, day: string) {
     .where(and(eq(state.userId, userId), eq(state.day, day), sql`${state.daily} ? 'owed'`));
 }
 
+export async function setOwedImportDay(db: Db, userId: string, day: string, owed: OwedImportDay) {
+  const state = s.nativeHealthProjectionDays;
+  await db
+    .update(state)
+    .set({ daily: sql`jsonb_set(${state.daily}, '{owed}', ${JSON.stringify(owed)}::jsonb)` })
+    .where(and(eq(state.userId, userId), eq(state.day, day), sql`${state.daily} ? 'owed'`));
+}
+
 /** The readings come back in no fixed order, so the same mean can differ in its last digit. */
 const nightValueChanged = (before: number | null | undefined, after: number | null | undefined) =>
   before == null || after == null ? (before ?? null) !== (after ?? null) : Math.abs(after - before) > 1e-6;

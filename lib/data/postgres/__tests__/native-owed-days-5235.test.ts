@@ -80,6 +80,25 @@ describe.skipIf(!canRun)('a day whose re-score did not happen', () => {
     expect((await stored(user, day)).sleep).not.toBe(before.sleep)
   }, 60_000)
 
+  it('is scored from the night it has again when the night went back after half a re-score', async () => {
+    const { user, day, shorter, before } = await person()
+    const upsert = repo.upsertOuraDailyDerived.bind(repo)
+    let failed = false
+    vi.spyOn(repo, 'upsertOuraDailyDerived').mockImplementation(async (...args) => {
+      if (!failed && (args[2].modelVersions as Record<string, unknown> | undefined)?.readiness) {
+        failed = true
+        throw new Error('made-up failure')
+      }
+      return upsert(...args)
+    })
+    await importBatch(repo, user, TZ, [shorter])
+    expect(failed).toBe(true)
+    expect((await stored(user, day)).sleep).not.toBe(before.sleep)
+    await importBatch(repo, user, TZ, [{ ...night(day, TZ, 4)[0], modifiedAt: at(day, '13:00', TZ) }])
+    const back = await stored(user, day)
+    expect([back.sleep, back.readiness]).toEqual([before.sleep, before.readiness])
+  }, 60_000)
+
   it('owes nothing once it has been scored', async () => {
     const { user, shorter } = await person()
     await importBatch(repo, user, TZ, [shorter])

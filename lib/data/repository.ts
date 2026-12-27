@@ -406,7 +406,8 @@ export interface PushResult {
   filed?: Array<{ id: string; rowId: string }>;
 }
 
-/** #5235: hashes of a day's inputs when it was last scored, kept while it waits to be scored again. */
+/** #5235: hashes of a day's inputs when it was last scored, kept while it waits to be scored again.
+ *  `'*'` equals no input, so that kind is scored whatever the day holds by then. */
 export interface OwedImportDay {
   night: string | null
   vitals: string | null
@@ -656,6 +657,8 @@ export interface WorkoutRepository {
   /** Every day, from any import source, still owed a re-score (#5235). One day can appear twice. */
   listOwedImportDays(userId: string): Promise<{ day: string; owed: OwedImportDay }[]>
   clearOwedImportDay(userId: string, day: string): Promise<void>
+  /** Replaces what a day already owed is owed. */
+  setOwedImportDay(userId: string, day: string, owed: OwedImportDay): Promise<void>
   rebuildHealthConnect(userId:string,timezone:string):Promise<{measurements:number;nights:number;days:number;heartRate:number;completedAt:string;hrv:{method:'RMSSD';value:number;at:string;source:string}|null}>;
   applyAppleHealthBatch(userId:string,batch:import('@trainingai/shared/validation/apple-health-import').AppleImportBatch,timezone?:string):Promise<{accepted:number;deleted:number}>;
   rebuildAppleHealth(userId:string,timezone:string):Promise<{measurements:number;nights:number;days:number;heartRate:number;completedAt:string;hrv:{method:'SDNN';value:number;at:string;source:string}|null}>;

@@ -73,6 +73,9 @@ const importGate = createSlotGate(() => 3)
 const hash = (value: string | undefined) =>
   value === undefined ? null : createHash('sha1').update(value).digest('base64url').slice(0, 16)
 
+/** Equals no hash and no missing input, so whatever a day holds by then is scored. */
+const OWED = '*'
+
 const owedHashes = (inputs: DayInputs, day: string) =>
   ({ night: hash(inputs.night.get(day)), vitals: hash(inputs.vitals.get(day)), movement: hash(inputs.movement.get(day)) })
 
@@ -86,11 +89,16 @@ async function rescoreOwedDays(
   const vitals = new Set<string>()
   const movement = new Set<string>()
   const done = new Set<string>()
+  // Kinds an earlier scoring started on and did not finish.
+  const unfinished = { night: new Set<string>(), vitals: new Set<string>(), movement: new Set<string>() }
   for (const { day, owed } of owedRows) {
     done.add(day)
     // Today belongs to the next read, and an older day is past what these reads cover.
     if (day < from || day >= today) continue
     const now = owedHashes(after, day)
+    if (owed.night === OWED) unfinished.night.add(day)
+    if (owed.vitals === OWED) unfinished.vitals.add(day)
+    if (owed.movement === OWED) unfinished.movement.add(day)
     if (owed.night !== now.night) night.add(day)
     if (owed.vitals !== now.vitals) vitals.add(day)
     if (owed.movement !== now.movement || owed.heart) movement.add(day)
@@ -116,6 +124,20 @@ async function rescoreOwedDays(
       continue
     }
     const recent = day >= fillFrom
+    const finalised = (row?.activityContributors as { finalisedAt?: unknown } | null | undefined)?.finalisedAt != null
+    // Recent days only: scoring again also applies today's goals.
+    const rescoreActivity = movement.has(day) && ((finalised && recent) || unfinished.movement.has(day))
+    // Said before anything is stored: after a part-finished score the day may return to its old
+    // inputs, and comparing with those would leave the part that was stored.
+    const inputsNow = owedHashes(after, day)
+    await repo.setOwedImportDay(userId, day, {
+      night: night.has(day) ? OWED : inputsNow.night,
+      vitals: vitals.has(day) ? OWED : inputsNow.vitals,
+      movement: rescoreActivity ? OWED : inputsNow.movement,
+      heart: false,
+    })
+    // A retry still fills what the first attempt set out to, however old the day has become.
+    const fill = recent || unfinished.night.has(day)
     // Each score on its own, so one that fails does not skip the others.
     let complete = true
     const part = async (name: string, score: () => Promise<void>) => {
@@ -129,7 +151,7 @@ async function rescoreOwedDays(
 
     await part('sleep', async () => {
       const storedSleep = row?.sleepScore != null
-      if (!(night.has(day) ? storedSleep || recent : !storedSleep && recent)) return
+      if (!(night.has(day) ? storedSleep || fill : !storedSleep && recent)) return
       const score = scoreNightForDate(sessions, day, tz)
       if (score) {
         await repo.upsertOuraDailyDerived(userId, day, {
@@ -145,7 +167,7 @@ async function rescoreOwedDays(
       const storedReadiness = row?.readinessScore != null
       const replace = storedReadiness && (night.has(day) || vitals.has(day)) &&
         (row!.readinessSource == null || row!.readinessSource === 'generic-derived')
-      if (!replace && !(!storedReadiness && recent && tonight)) return
+      if (!replace && !(!storedReadiness && (fill || unfinished.vitals.has(day)) && tonight)) return
       if (await scoreFinishedDayReadiness(repo, userId, day, tz, now)) {
         await refreshUnansweredReadinessVerdict(repo, userId, day)
       } else if (replace) {
@@ -154,9 +176,7 @@ async function rescoreOwedDays(
     })
 
     await part('activity', async () => {
-      const finalised = (row?.activityContributors as { finalisedAt?: unknown } | null | undefined)?.finalisedAt != null
-      // Recent days only: scoring again also applies today's goals.
-      if (movement.has(day) && finalised && recent) await finaliseActivityDay(repo, userId, tz, day, now)
+      if (rescoreActivity) await finaliseActivityDay(repo, userId, tz, day, now)
     })
 
     if (complete) await repo.clearOwedImportDay(userId, day)
