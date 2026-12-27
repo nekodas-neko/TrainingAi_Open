@@ -1793,3 +1793,166 @@ test('a saved-meal edit the server skipped for a deleted meal leaves the list an
   assert.equal(snapshot.operations.length, 0, 'nothing left queued or dead-lettered');
   assert.equal(store.view(date).meals.length, 0, 'the deleted meal is not back in the library');
 });
+
+// #5255: another phone or the web deleted a food this phone then changed. The server writes nothing
+// and says so; the change is settled, the food leaves the day and its total, and the person is told once.
+const FOOD_GONE_NOTICE = 'A food you changed had been deleted, so the change was not saved.';
+function deletedElsewhere(f: ReturnType<typeof fixture>) {
+  const gone = new Set<string>();
+  const post = f.connection.post;
+  let says = true;
+  let refuseBatches = false;
+  f.connection.post = async (path: string, body: unknown) => {
+    if (!path.endsWith('sync/push')) return post(path, body);
+    const mutations = (body as { mutations: typeof f.sent }).mutations;
+    if (refuseBatches && mutations.length > 1) {
+      const refusal = new ApiError(400);
+      refusal.validation = true;
+      throw refusal;
+    }
+    const skipped = mutations.filter(
+      (op) => op.domain === 'food_logs' && !op.payload.deleted && gone.has(String(op.payload.id)),
+    );
+    const answer = (await post(path, {
+      mutations: mutations.filter((op) => !skipped.includes(op)),
+    })) as { processed: number; errors: unknown[] };
+    return {
+      ...answer,
+      processed: answer.processed + skipped.length,
+      ...(says && skipped.length
+        ? { warnings: skipped.map((op) => ({ id: op.id, warning: 'skipped: the food log was deleted' })) }
+        : {}),
+    } as never;
+  };
+  return {
+    delete: (logId: string) => {
+      gone.add(logId);
+      const at = f.logs.findIndex((log) => log.id === logId);
+      if (at >= 0) f.logs.splice(at, 1);
+    },
+    // A server from before #5255 skips nothing and says nothing; the log is still not listed.
+    quiet: (value: boolean) => {
+      says = !value;
+    },
+    refuseBatches: () => {
+      refuseBatches = true;
+    },
+  };
+}
+async function onTwoPhones(count = 1) {
+  const f = fixture();
+  f.foods.push(oats);
+  const server = deletedElsewhere(f);
+  const store = await ready(f);
+  await store.logFoods(
+    [food, oats].slice(0, count).map((item) => ({ ...item, quantityMultiplier: 1 })),
+    date,
+    mealType.id,
+  );
+  await store.sync();
+  return { f, server, store, logs: store.view(date).logs };
+}
+function assertDropped(store: NutritionStore, logId: string, notices = [FOOD_GONE_NOTICE]) {
+  assert.equal(store.getSnapshot().operations.length, 0, 'nothing left queued');
+  assert.equal(store.failed().length, 0, 'nothing in Sync health');
+  assert.equal(store.view(date).logs.some((log) => log.id === logId), false, 'gone from the day');
+  assert.deepEqual(store.getSnapshot().setAside, notices);
+}
+
+test('an edit to a food deleted elsewhere is dropped, leaves the total and is told once (#5255)', async () => {
+  const { server, store, logs: [log] } = await onTwoPhones();
+  server.delete(log.id);
+  await store.editLog(log, 3);
+  await syncTimes(store, 1);
+  assertDropped(store, log.id);
+  assert.equal(store.view(date).totals?.calories, 0);
+  await store.acknowledgeSetAside();
+  await syncTimes(store, 1);
+  assert.deepEqual(store.getSnapshot().setAside, [], 'not told again');
+});
+
+test('the change beside it in the same upload is stored (#5255)', async () => {
+  const { f, server, store, logs: [first, second] } = await onTwoPhones(2);
+  server.delete(first.id);
+  f.online(false);
+  await store.editLog(first, 3);
+  await store.editLog(second, 2);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 1, f);
+  assertDropped(store, first.id);
+  assert.equal(store.view(date).logs.find((log) => log.id === second.id)?.quantityMultiplier, 2);
+});
+
+test('two queued edits of a deleted food are both dropped with one notice (#5255)', async () => {
+  const { f, server, store, logs: [log] } = await onTwoPhones();
+  server.delete(log.id);
+  f.online(false);
+  await store.editLog(log, 2);
+  await store.editLog(log, 3);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 2, f);
+  assertDropped(store, log.id);
+});
+
+test('an edit sent on its own, after a batch was refused, is dropped too (#5255)', async () => {
+  const { f, server, store, logs: [first, second] } = await onTwoPhones(2);
+  server.delete(first.id);
+  server.refuseBatches();
+  f.online(false);
+  await store.editLog(first, 3);
+  await store.editLog(second, 2);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 2, f);
+  assertDropped(store, first.id);
+});
+
+test('this phone deleting the food after its edit is told nothing (#5255)', async () => {
+  const { f, server, store, logs: [log] } = await onTwoPhones();
+  server.delete(log.id);
+  f.online(false);
+  await store.editLog(log, 3);
+  await store.removeLogs([log]);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 2, f);
+  assertDropped(store, log.id, []);
+});
+
+test('Undo after that delete adds the food again, and it takes an edit (#5255)', async () => {
+  const { server, store, logs: [log] } = await onTwoPhones();
+  server.delete(log.id);
+  await store.editLog(log, 3);
+  await syncTimes(store, 1);
+  await store.restoreLogs([{ ...log, id: id(900) }]);
+  await syncTimes(store, 1);
+  await store.editLog(store.view(date).logs[0], 2);
+  await syncTimes(store, 1);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.deepEqual(store.view(date).logs.map((row) => [row.id, row.quantityMultiplier]), [[id(900), 2]]);
+});
+
+test('an edit whose answer was lost is dropped when it is sent again (#5255)', async () => {
+  const { f, server, store, logs: [log] } = await onTwoPhones();
+  f.lost();
+  await store.editLog(log, 3);
+  await store.sync();
+  server.delete(log.id);
+  await syncTimes(store, 1, f);
+  assertDropped(store, log.id);
+});
+
+// Also where an edit the server took, but the phone had not read back before the delete, ends up.
+test('an edit already set aside in Sync health is dropped by Retry (#5255)', async () => {
+  const { f, server, store, logs: [log] } = await onTwoPhones();
+  server.delete(log.id);
+  server.quiet(true);
+  await store.editLog(log, 3);
+  await syncTimes(store, 8, f);
+  assert.equal(store.failed().length, 1, 'as before the update: stuck in Sync health');
+  server.quiet(false);
+  await store.retryRejected(store.failed()[0].id);
+  assertDropped(store, log.id);
+});

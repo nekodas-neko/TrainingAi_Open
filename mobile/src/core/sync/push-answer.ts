@@ -1,4 +1,8 @@
-import { SAVED_MEAL_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX } from '@trainingai/shared/errors';
+import {
+  FOOD_LOG_DELETED_WARNING,
+  SAVED_MEAL_DELETED_WARNING,
+  VALUE_DISCARDED_WARNING_PREFIX,
+} from '@trainingai/shared/errors';
 import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at';
 import {
   MAX_MUTATION_ATTEMPTS,
@@ -15,7 +19,7 @@ import {
  */
 export type PushVerdict =
   /** `superseded`: the server kept a newer copy of this record (its `superseded` warning named this change). */
-  | { kind: 'accepted'; superseded?: true; deletedMeal?: true }
+  | { kind: 'accepted'; superseded?: true; deletedMeal?: true; deletedLog?: true }
   | { kind: 'hold'; error: string }
   | { kind: 'refused'; error: string; attempts: number; final: boolean };
 
@@ -44,6 +48,17 @@ export function wasSkippedForDeletedMeal(id: string, answer: { warnings?: unknow
         (entry as { id?: unknown }).id === id &&
         (entry as { warning?: unknown }).warning === SAVED_MEAL_DELETED_WARNING,
     )
+  );
+}
+
+/** Whether the server skipped this food-log edit because that log is deleted (#5255). */
+function wasSkippedForDeletedLog(id: string, answer: { warnings?: unknown }): boolean {
+  return (
+    Array.isArray(answer.warnings) &&
+    answer.warnings.some((entry) => {
+      const w = entry as { id?: unknown; warning?: unknown } | null;
+      return w?.id === id && w.warning === FOOD_LOG_DELETED_WARNING;
+    })
   );
 }
 
@@ -85,6 +100,9 @@ export function readPushAnswer(
   if (wasSkippedForDeletedMeal(op.id, answer)) {
     return { kind: 'accepted', deletedMeal: true };
   }
+  if (wasSkippedForDeletedLog(op.id, answer)) {
+    return { kind: 'accepted', deletedLog: true };
+  }
   return wasSuperseded(op.id, answer) ? { kind: 'accepted', superseded: true } : { kind: 'accepted' };
 }
 
@@ -98,7 +116,7 @@ export function readPushAnswer(
  */
 export function readBatchAnswer(
   ops: { id: string; domain: string; date: string }[],
-  answer: { processed?: unknown; errors?: unknown },
+  answer: { processed?: unknown; errors?: unknown; warnings?: unknown },
 ): Map<string, PushVerdict> {
   const errors = (Array.isArray(answer.errors) ? answer.errors : []).filter(
     (entry): entry is PushErrorRecord =>
@@ -121,7 +139,11 @@ export function readBatchAnswer(
     } else {
       verdicts.set(
         op.id,
-        accounted ? { kind: 'accepted' } : { kind: 'hold', error: 'Upload not confirmed.' },
+        !accounted
+          ? { kind: 'hold', error: 'Upload not confirmed.' }
+          : wasSkippedForDeletedLog(op.id, answer)
+            ? { kind: 'accepted', deletedLog: true }
+            : { kind: 'accepted' },
       );
     }
   }

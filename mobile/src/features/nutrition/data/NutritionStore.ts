@@ -1,4 +1,5 @@
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
+import { FOOD_LOG_DELETED_NOTICE } from '@trainingai/shared/errors';
 import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
 import { readBatchAnswer, readPushAnswer } from '../../../core/sync/push-answer.ts';
 import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
@@ -1941,7 +1942,7 @@ export class NutritionStore {
         throw cause;
       }
       const result = z
-        .object({ processed: z.number(), errors: z.array(z.unknown()) })
+        .object({ processed: z.number(), errors: z.array(z.unknown()), warnings: z.unknown().optional() })
         .parse(answer);
       if (generation !== this.generation) {
         return;
@@ -1952,10 +1953,13 @@ export class NutritionStore {
       // for nothing and is sent again.
       const firstHold = unsent.findIndex((op) => verdicts.get(op.id)?.kind === 'hold');
       const accepted = new Set<string>();
+      const skipped: NutritionOperation[] = [];
       const refusals: { op: NutritionOperation; error: string }[] = [];
       unsent.forEach((op, index) => {
         const verdict = verdicts.get(op.id)!;
-        if (verdict.kind === 'accepted') {
+        if (verdict.kind === 'accepted' && verdict.deletedLog) {
+          skipped.push(op);
+        } else if (verdict.kind === 'accepted') {
           accepted.add(op.id);
         } else if (verdict.kind === 'refused' && (firstHold === -1 || index < firstHold)) {
           refusals.push({ op, error: verdict.error });
@@ -1982,6 +1986,9 @@ export class NutritionStore {
         if (!accepted.has(op.id)) {
           refusedNow.add(op.id);
         }
+      }
+      if (skipped.length) {
+        await this.dropDeletedLogs(skipped);
       }
       if (held) {
         throw held;
@@ -2041,6 +2048,37 @@ export class NutritionStore {
     if (pending) {
       throw pending;
     }
+  }
+  // #5255: the server skipped these edits because their logs are deleted. Every queued edit of
+  // those logs goes, set-aside ones included, and so does the food from its day. A queued delete
+  // stays; where this phone is deleting the food anyway, there is nothing to tell.
+  private async dropDeletedLogs(skipped: NutritionOperation[]) {
+    const ids = new Set(skipped.map((op) => String(op.payload.id)));
+    await this.write((state) => {
+      const deleting = new Set(
+        state.operations
+          .filter((op) => op.domain === 'food_logs' && op.payload.deleted)
+          .map((op) => String(op.payload.id)),
+      );
+      return {
+        operations: state.operations.filter(
+          (op) => !(op.domain === 'food_logs' && !op.payload.deleted && ids.has(String(op.payload.id))),
+        ),
+        data: {
+          ...state.data,
+          days: Object.fromEntries(
+            Object.entries(state.data.days).map(([day, logs]) => [
+              day,
+              logs.filter((log) => !ids.has(log.id)),
+            ]),
+          ),
+        },
+        ...([...ids].some((id) => !deleting.has(id))
+          ? { setAside: addNotice(state.setAside, FOOD_LOG_DELETED_NOTICE) }
+          : {}),
+      };
+    });
+    this.changed({ logsOnly: true });
   }
   // Whether the read-back of a pushed change shows it; ChangeRefused when it does not.
   private async confirmUploaded(op: NutritionOperation, generation: number) {
@@ -2109,6 +2147,10 @@ export class NutritionStore {
         throw new ChangeRefused(verdict.error);
       }
       if (generation !== this.generation) {
+        return;
+      }
+      if (verdict.kind === 'accepted' && verdict.deletedLog) {
+        await this.dropDeletedLogs([op]);
         return;
       }
       // #4312: the server skipped this write because the meal was deleted. It is settled: leave the
