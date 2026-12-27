@@ -78,6 +78,7 @@ import { scoreSleepForDate, SLEEP_SCORE_HISTORY_DAYS } from '@trainingai/shared/
 import { scoreFinishedDayReadiness, readinessFilledOnArrival } from '@/lib/health/night-readiness'
 import { logError } from '@/lib/observability/log-error'
 import { SWITCH_DAY_READ } from '@trainingai/shared/health/switch-day-read'
+import { scoredOxygenOrBreathing } from '@trainingai/shared/health/source-rank'
 
 /** How many days back a changed night is re-scored. Matches the training-stress look-back. */
 export const RESCORE_WINDOW_DAYS = 7
@@ -113,11 +114,13 @@ export interface RescoreOutcome {
 /**
  * Every value that can change a night's score, in a stable order. Row ids and write stamps are not,
  * and neither is Oura's own sleep score, which is never ours (#3000) and which Oura re-scores without
- * changing the night.
+ * changing the night. Nor is a breathing rate no score reads, with its source name (#4928).
  */
-function fingerprint(night: object): string {
+function fingerprint(night: SleepSession): string {
+  const unread = scoredOxygenOrBreathing(night.respiratoryRate, night.respiratoryRateSource) === null
   const entries = Object.entries(night)
     .filter(([k]) => !/^(id|userId|updatedAt|createdAt|syncedAt|sleepScore)$/.test(k))
+    .filter(([k]) => !(unread && /^respiratoryRate(Source)?$/.test(k)))
     .map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v] as const)
     .sort(([a], [b]) => a.localeCompare(b))
   return JSON.stringify(entries)

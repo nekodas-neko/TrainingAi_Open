@@ -101,6 +101,24 @@ describe.skipIf(!canRun).each([
   }, 60_000)
 })
 
+describe.skipIf(!canRun)('a reading no score takes, arriving for a night already stored', () => {
+  const TZ = 'Australia/Brisbane'
+  it.each([
+    ['a breathing rate', 'RespiratoryRate', 14],
+    ['an oxygen figure', 'OxygenSaturation', 96],
+  ] as const)('keeps today\'s scores when it is only %s', async (_, type, value) => {
+    const today = realToday(TZ)
+    const { user, before } = await morningOf(today, TZ)
+    setClock(today, '20:00', TZ)
+    await importBatch(repo, user, TZ, [{
+      id: 'unscored', sourcePackage: WATCH, type, value, recordingMethod: 2,
+      start: at(today, '02:00', TZ), end: at(today, '02:00', TZ), modifiedAt: at(today, '19:00', TZ),
+    }])
+    const evening = await stored(user, today)
+    expect([evening.sleep, evening.readiness]).toEqual([before.sleep, before.readiness])
+  }, 60_000)
+})
+
 describe.skipIf(!canRun)('a restart between the rebuild and today\'s clear', () => {
   const TZ = 'Australia/Brisbane'
   it('still scores the day from the new night once it is finished', async () => {
