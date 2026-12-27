@@ -259,4 +259,19 @@ describe.skipIf(!canRun)('Health Connect activity logs keyed on the record id (#
     expect(after[1].id).not.toBe(gone)
     expect(await repo.upsertHealthConnectActivityLog(USER, 'hc-1', walk())).toBe('deleted')
   })
+
+  it('a session deleted in the app stays deleted after a new activity takes its minute, and after that one goes', async () => {
+    await repo.upsertHealthConnectActivityLog(USER, 'hc-1', walk())
+    await appDelete('hc-1')
+    const next = randomUUID()
+    await repo.pushMutations(USER, [{
+      id: randomUUID(), domain: 'activity_logs', date: day,
+      payload: { id: next, activityType: 'walk', title: 'Made-up walk', startTime: '12:00', durationMin: 25 },
+    }])
+    expect((await rows()).filter(r => !r.deleted)).toMatchObject([{ title: 'Made-up walk', external_id: null }])
+    expect(await repo.upsertHealthConnectActivityLog(USER, 'hc-1', walk())).toBe('deleted')
+    await repo.deleteActivityLog(USER, next)
+    expect(await repo.upsertHealthConnectActivityLog(USER, 'hc-1', walk())).toBe('deleted')
+    expect((await rows()).filter(r => !r.deleted)).toEqual([])
+  })
 })
