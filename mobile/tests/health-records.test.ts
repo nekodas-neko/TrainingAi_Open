@@ -1255,6 +1255,8 @@ test('a skipped bedtime behind a night being entered again is sent once, not aga
   await store.rememberBedtime(date, '2026-10-09T13:00:00Z');
   await store.sync();
   f.setOnline(true);
+  bedtimes = 0;
+  f.later();
   await store.sync();
   assert.equal(bedtimes, 1);
   assert.deepEqual(
