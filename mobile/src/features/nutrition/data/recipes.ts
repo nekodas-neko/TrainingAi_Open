@@ -4,7 +4,7 @@ import type {
   SavedMeal as SharedSavedMeal,
 } from '@trainingai/shared/types/nutrition';
 import { normaliseFood } from './food-values';
-import { sumIngredientEntries } from '@trainingai/shared/nutrition/food-source';
+import { planIngredientSource, sumIngredientEntries } from '@trainingai/shared/nutrition/food-source';
 import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
 import type { Food, SavedMeal, Scan } from './models';
 import { ingredientIsLoggable } from '@trainingai/shared/nutrition/quantity-bounds';
@@ -43,12 +43,14 @@ export function ingredientItems(
       const id = uuid();
       const serving = servingFor(i.weightG * servings);
       const density = serving / 100;
+      // #5270. A saved food's own figures are not put through the model repair.
+      const origin = i.statedEnergy ? planIngredientSource(i) : source;
       return {
         foodItemId: id,
         quantityMultiplier: (i.weightG * servings) / serving,
         ...(i.estimated ? { estimated: true } : {}),
         food: foodSchema.parse({
-          source,
+          source: origin,
           ...normaliseFood(
             {
               id,
@@ -58,7 +60,7 @@ export function ingredientItems(
               proteinG: i.proteinPer100g * density,
               carbsG: i.carbsPer100g * density,
               fatG: i.fatPer100g * density,
-              source,
+              source: origin,
               quantityMultiplier: 1,
             },
             id,

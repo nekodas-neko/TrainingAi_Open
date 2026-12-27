@@ -2,6 +2,7 @@ import type { FoodLogWithItem, MealType, NutritionIngredient } from '@trainingai
 import { DEFAULT_TZ, msToHHMMInTz } from '../date-utils'
 import { logFoodEntries, type NewFoodEntry } from '@trainingai/shared/nutrition/log-food'
 import { splitLoggableIngredients } from './quantity-bounds'
+import { planIngredientSource } from './food-source'
 
 /**
  * Logging a meal the plan suggested.
@@ -36,7 +37,7 @@ export function ingredientToEntry(ing: NutritionIngredient): NewFoodEntry {
     proteinG: ing.proteinPer100g,
     carbsG: ing.carbsPer100g,
     fatG: ing.fatPer100g,
-    source: 'ai',
+    source: planIngredientSource(ing),
     quantityMultiplier: Math.round((ing.weightG / 100) * 100) / 100,
   }
 }
