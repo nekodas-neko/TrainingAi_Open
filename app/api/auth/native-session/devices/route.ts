@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { getRepositoryAsync } from '@/lib/data';
 import { presentedNativeFamily } from '@/lib/auth/mobile/session';
 import { rateLimit } from '@/lib/rate-limit';
+import { reportServerError } from '@/lib/observability';
 
 // #3280. The caller's signed-in devices: one per live refresh-token family. `id` is the family id,
 // which `devices/revoke` takes; it is not a credential. No token id and no hash is returned.
@@ -33,6 +34,7 @@ export async function GET(req: NextRequest) {
     });
   } catch {
     console.error('[native-session/devices] list failed');
+    reportServerError(new Error('[native-session/devices] list failed'), { userId, url: '/api/auth/native-session/devices' });
     return json({ error: 'Devices are temporarily unavailable' }, 503);
   }
 }

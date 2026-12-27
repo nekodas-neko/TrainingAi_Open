@@ -130,13 +130,18 @@ export type NativeRotation =
  * issued, so a dropped connection mid-refresh does not sign the device out. The raw token never
  * leaves this function except in `body`, and is never logged.
  */
-export async function rotateNativeSession(rawRefreshToken: string): Promise<NativeRotation> {
+export async function rotateNativeSession(
+  rawRefreshToken: string,
+  /** Told whose token this is once it has been found, so the route can name them in a fault. */
+  onOwner?: (userId: string) => void,
+): Promise<NativeRotation> {
   if (!process.env.AUTH_SECRET) throw new Error('Cannot issue session');
   const hash = hashRefreshToken(rawRefreshToken);
   if (!hash) return { ok: false, reason: 'invalid' };
   const repo = await getRepositoryAsync();
   const stored = await repo.findNativeRefreshTokenByHash(hash);
   if (!stored) return { ok: false, reason: 'invalid' };
+  onOwner?.(stored.userId);
   const reuse = async (): Promise<NativeRotation> => {
     const revoked = await repo.revokeNativeRefreshTokenFamily(stored.userId, stored.familyId, 'rotation_reuse');
     // A theft signal. Ids only: never the token or its hash.

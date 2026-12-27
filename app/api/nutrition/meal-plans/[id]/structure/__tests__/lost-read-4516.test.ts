@@ -2,6 +2,7 @@
 import { expect, it, vi, beforeEach } from 'vitest'
 import { gemini } from '@/lib/ai/__tests__/helpers/fake-gemini'
 
+vi.mock('@/lib/observability', () => ({ reportServerError: () => {} }))
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4516', timezone: 'Australia/Brisbane' } }) }))
 

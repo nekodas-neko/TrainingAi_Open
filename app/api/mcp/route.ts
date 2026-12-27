@@ -11,6 +11,7 @@ import { hashAssistantKey } from '@/lib/auth/assistant-key-hash'
 import { buildAssistantServer } from '@/lib/assistant/server'
 import { logError } from '@/lib/observability/log-error'
 import { reportServerError } from '@/lib/observability'
+import { redactedFault } from '@/lib/observability/redacted-fault'
 
 /**
  * #5019. A person's own AI assistant reads their history here, over MCP (Streamable HTTP,
@@ -24,17 +25,6 @@ const MAX_BODY_BYTES = 32 * 1024
 const PER_ADDRESS_PER_MINUTE = 120
 const PER_KEY_PER_MINUTE = 60
 const MEMORY_ONLY = { memoryOnly: true }
-
-/**
- * The fault for `error_events`: its class and database code alone. Its message is left behind because
- * it can quote what was sent, and neither the key nor the question asked is ever recorded (#5019).
- */
-function mcpFault(err: unknown): Error {
-  const thrown = err instanceof Error ? err : null
-  const code = (thrown as { code?: unknown } | null)?.code ?? (thrown?.cause as { code?: unknown } | undefined)?.code
-  const known = typeof code === 'string' && /^[A-Z0-9_]{1,30}$/.test(code) ? ` ${code}` : ''
-  return new Error(`mcp request failed: ${thrown?.constructor.name ?? 'non-error'}${known}`)
-}
 
 /** One answer for every key that does not work, whatever is wrong with it. */
 function refused(): NextResponse {
@@ -85,7 +75,7 @@ async function postHandler(req: NextRequest): Promise<Response> {
   } catch (err) {
     // Not a 401: a lookup that failed says nothing about the key.
     logError('[mcp] request failed', err)
-    reportServerError(mcpFault(err), { userId: userId, url: '/api/mcp' })
+    reportServerError(redactedFault('mcp request failed', err), { userId: userId, url: '/api/mcp' })
     return NextResponse.json({ error: 'Unavailable, try again' }, { status: 503 })
   }
 }
