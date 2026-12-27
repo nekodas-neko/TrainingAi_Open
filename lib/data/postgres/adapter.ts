@@ -14,7 +14,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, isFoodLogDeletedError, FOOD_LOG_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites, lockRenameAccounts } from './exercise-name-tables'
@@ -132,6 +132,7 @@ import type {
 import type { Injury } from '@trainingai/shared/types/injury'
 import type { Supplement, SupplementWithStatus, SupplementDose, SupplementVial } from '@trainingai/shared/types/supplement'
 import * as n from './slices/nutrition'
+import { isUuid } from '@trainingai/shared/validation/uuid'
 import * as coverageSlice from './slices/input-coverage'
 import * as mp from './slices/meal-plans'
 import * as social from './slices/social'
@@ -7061,20 +7062,32 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             // Same ownership check as the web route, savedMealId included — the sibling-surface
             // rule: a check the route makes and the push branch skips is how the two drift.
             if (!(await this.foodLogRefsValid(userId, String(p.mealTypeId), String(p.foodItemId), savedMealId))) {
-              errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'FK ownership check failed' })
+              // #5255: the meal type can be deleted after its logs, so a skipped edit is told apart here.
+              if (!(isUuid(p.id) && await n.isFoodLogDeleted(this.db, userId, p.id))) {
+                errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'FK ownership check failed' })
+                continue
+              }
+              warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: FOOD_LOG_DELETED_WARNING })
+              processed++
               continue
             }
-            await this.createFoodLog(userId, {
-              id:                 String(p.id),
-              date:               mut.date,
-              mealTypeId:         String(p.mealTypeId),
-              foodItemId:         String(p.foodItemId),
-              quantityMultiplier: qm,
-              loggedAt:           p.loggedAt ? new Date(String(p.loggedAt)) : undefined,
-              savedMealId,
-              mealGroupId,
-              mealGroupName,
-            })
+            try {
+              await this.createFoodLog(userId, {
+                id:                 String(p.id),
+                date:               mut.date,
+                mealTypeId:         String(p.mealTypeId),
+                foodItemId:         String(p.foodItemId),
+                quantityMultiplier: qm,
+                loggedAt:           p.loggedAt ? new Date(String(p.loggedAt)) : undefined,
+                savedMealId,
+                mealGroupId,
+                mealGroupName,
+              })
+            } catch (err) {
+              // #5255: the log was deleted since this edit was queued. As for a saved meal (#4312).
+              if (!isFoodLogDeletedError(err)) throw err
+              warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: FOOD_LOG_DELETED_WARNING })
+            }
           }
           processed++
         } else if (mut.domain === 'supplement_logs') {

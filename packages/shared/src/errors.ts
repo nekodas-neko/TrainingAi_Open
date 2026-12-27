@@ -64,6 +64,31 @@ export function isSavedMealDeletedError(err: unknown): err is SavedMealDeletedEr
   )
 }
 
+const FOOD_LOG_DELETED_MARKER = 'trainingai/food-log-deleted'
+
+/** #5255. An edit named a food log this user has deleted. As with a saved meal: the delete wins,
+ *  nothing is written, and the caller answers success so the phone drops its change. */
+export class FoodLogDeletedError extends Error {
+  readonly __kind = FOOD_LOG_DELETED_MARKER
+  constructor() {
+    super('Food log was deleted')
+    this.name = 'FoodLogDeletedError'
+  }
+}
+
+/** The `warnings` entry `/api/sync/push` returns for a food-log edit it skipped. */
+export const FOOD_LOG_DELETED_WARNING = 'skipped: the food log was deleted'
+
+/** What the person is told when their change to a food was dropped for that reason. */
+export const FOOD_LOG_DELETED_NOTICE = 'A food you changed had been deleted, so the change was not saved.'
+
+export function isFoodLogDeletedError(err: unknown): err is FoodLogDeletedError {
+  return (
+    err instanceof FoodLogDeletedError ||
+    (typeof err === 'object' && err !== null && (err as { __kind?: unknown }).__kind === FOOD_LOG_DELETED_MARKER)
+  )
+}
+
 /**
  * There is deliberately **no separate `NotOwnedError` with its own status**, though the backlog
  * entry named one.
