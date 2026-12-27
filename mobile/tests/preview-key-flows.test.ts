@@ -42,7 +42,9 @@ test('a barcode lookup sends the code under the name the route reads', async () 
 
 test('barcode failures tell a missing product from a database outage and from the network', () => {
   assert.match(barcodeError(new ApiError(404)), /^No match found/);
-  assert.match(barcodeError(new ApiError(503)), /^Food database unavailable/);
+  assert.match(barcodeError(Object.assign(new ApiError(503), { unavailable: true })), /^Food database unavailable/);
+  // A 503 without the route's flag is our server, restarting or behind a proxy page.
+  assert.match(barcodeError(new ApiError(503)), /^Network error/);
   assert.match(barcodeError(new TypeError('Network request failed')), /^Network error/);
 });
 
