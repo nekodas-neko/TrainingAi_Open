@@ -17,6 +17,7 @@ import {
   Stack,
   StatusIndicator,
 } from '../../../shared/ui';
+import { ACTIVITY_DELETED_NOTICE } from '@trainingai/shared/errors';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { useActivities, useActivityLogs } from '../../activities/data/ActivityProvider';
@@ -27,7 +28,9 @@ export function ActivityDay({ logs, date }: { logs: Activity[]; date: string }) 
   const [remove, setRemove] = useState<Activity | null>(null);
   const visible = useActivityLogs(logs, date, date);
   const activity = useActivities();
-  if (!visible.length && !remove && !selected) {
+  // #5256: the day keeps its mark while it has to say that an edited activity was deleted.
+  const told = activity.setAside.includes(ACTIVITY_DELETED_NOTICE);
+  if (!visible.length && !remove && !selected && !told) {
     return null;
   }
   return (
@@ -41,8 +44,16 @@ export function ActivityDay({ logs, date }: { logs: Activity[]; date: string }) 
           busy={queue.syncing || activity.syncing}
           error={action.error ?? queue.error ?? activity.error}
           message={
-            queue.operations.length || activity.pending ? 'Changes saved on phone.' : null
+            [
+              queue.operations.length || activity.pending ? 'Changes saved on phone.' : null,
+              ...activity.setAside,
+            ]
+              .filter(Boolean)
+              .join('\n\n') || null
           }
+          onDetailsSeen={() => {
+            void activity.store?.acknowledgeSetAside().catch(() => {});
+          }}
           onRetry={() => {
             void queue.queue?.sync();
             void activity.store?.sync();
@@ -111,6 +122,8 @@ export function ActivityDay({ logs, date }: { logs: Activity[]; date: string }) 
                 if (!queue.queue) {
                   throw new Error('Connect your account first.');
                 }
+                // Before the delete can upload: a queued edit it overtakes is then dropped quietly.
+                await activity.store?.noteDeleting(remove.id).catch(() => {});
                 await queue.queue.enqueue('activity_logs', remove.date, {
                   id: remove.id,
                   deleted: true,

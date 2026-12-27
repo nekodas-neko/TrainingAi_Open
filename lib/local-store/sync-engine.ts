@@ -7,9 +7,9 @@ import type { SyncDelta } from '@/lib/data/repository';
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role';
 import { asRpeSource } from '@trainingai/shared/workout/rpe-source';
 import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at';
-import { FOOD_LOG_DELETED_WARNING, SUPPLEMENT_DELETED_WARNING } from '@trainingai/shared/errors';
+import { ACTIVITY_DELETED_WARNING, FOOD_LOG_DELETED_WARNING, SUPPLEMENT_DELETED_WARNING } from '@trainingai/shared/errors';
 import { pendingDeletedIds } from '@trainingai/shared/sync/pending-deletes';
-import { announceDroppedFoodLogs, announceDroppedSupplements } from './deleted-elsewhere-signal';
+import { announceDroppedActivities, announceDroppedFoodLogs, announceDroppedSupplements } from './deleted-elsewhere-signal';
 import type {
   LocalBodyMetric, LocalMoodLog, LocalSleepSession,
   LocalWorkoutSession, LocalActivityLog, LocalFitnessTest, LocalPrescribedRun, LocalProgram, LocalProgressionStyle,
@@ -1178,6 +1178,7 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
   const skippedDeleted = new Set<string>();
   const droppedLogs = new Set<string>();
   const droppedSupplements = new Set<string>();
+  const droppedActivities = new Set<string>();
   let anyRequestOk = false;
 
   for (let i = 0; i < pending.length; i += PUSH_CHUNK_SIZE) {
@@ -1227,7 +1228,7 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
     confirmed.push(...chunk.filter(m => !failed.has(m.id)));
     for (const w of result.warnings ?? []) {
       if (w.id && w.warning === SUPERSEDED_WARNING && !failed.has(w.id)) superseded.add(w.id);
-      if (w.id && (w.warning === FOOD_LOG_DELETED_WARNING || w.warning === SUPPLEMENT_DELETED_WARNING) && !failed.has(w.id)) {
+      if (w.id && (w.warning === FOOD_LOG_DELETED_WARNING || w.warning === SUPPLEMENT_DELETED_WARNING || w.warning === ACTIVITY_DELETED_WARNING) && !failed.has(w.id)) {
         skippedDeleted.add(w.id);
       }
     }
@@ -1375,6 +1376,12 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
       if (m.payload.deleted) {
         const id = m.payload.id as string | undefined;
         if (id) await store.markActivityLogSynced(id);
+      } else if (skippedDeleted.has(m.id)) {
+        // #5256, as for a food log above.
+        const id = m.payload.id as string;
+        await store.softDeleteActivityLogPending(id);
+        await store.markActivityLogSynced(id);
+        droppedActivities.add(id);
       } else {
         const recs = await store.getActivityLogs(m.date);
         const rec = recs.find(r => r.id === (m.payload.id as string));
@@ -1441,7 +1448,7 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
   }
 
   // Whether any of these was deleted elsewhere, not by a delete this phone still has queued.
-  const deletedElsewhere = async (domain: 'food_logs' | 'supplements', ids: Set<string>) => {
+  const deletedElsewhere = async (domain: 'food_logs' | 'supplements' | 'activity_logs', ids: Set<string>) => {
     try {
       const deleting = pendingDeletedIds(await store.getQueuedMutationsForDomain(userId, domain), domain);
       return [...ids].some(id => !deleting.has(id));
@@ -1451,6 +1458,7 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
   };
   if (droppedLogs.size) announceDroppedFoodLogs(droppedLogs, await deletedElsewhere('food_logs', droppedLogs));
   if (droppedSupplements.size) announceDroppedSupplements(await deletedElsewhere('supplements', droppedSupplements));
+  if (droppedActivities.size) announceDroppedActivities(await deletedElsewhere('activity_logs', droppedActivities));
 
   await store.deleteMutations(confirmedIds);
 
