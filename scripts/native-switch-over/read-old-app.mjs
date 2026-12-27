@@ -12,7 +12,7 @@
 // Chromium or Chrome with every request answered by a blank page, so no app code runs and nothing
 // leaves the PC. The output holds personal data: keep it beside data.tar.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { closeSync, cpSync, fstatSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,6 +27,24 @@ export const STORAGE_KEYS = [
 /** `tar -tf`'s lines. Windows' tar.exe ends them with CRLF. */
 export function listEntries(output) {
   return output.split(/\r?\n/).filter(Boolean);
+}
+
+/**
+ * A tar ends with two blocks of zeros. `tar -tf` exits 0 on a file cut between two entries, and
+ * what is missing (the database's -wal, say) would read as an empty outbox.
+ */
+export function assertWholeArchive(tarPath) {
+  const fd = openSync(tarPath, 'r');
+  try {
+    const { size } = fstatSync(fd);
+    const end = Buffer.alloc(1024, 1);
+    if (size >= 1024) readSync(fd, end, 0, 1024, size - 1024);
+    if (size % 512 !== 0 || end.some((byte) => byte !== 0)) {
+      throw new Error(`${tarPath} is cut short: the archive does not end. Stop and tell the Orchestrator.`);
+    }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** Where the database and the localStorage are in the listing; throws when either is not there. */
@@ -67,6 +85,7 @@ async function main(tarPath, executablePath) {
   } catch {
     throw new Error(`${tar} is not a readable tar file. Stop and tell the Orchestrator.`);
   }
+  assertWholeArchive(tar);
   const found = findInCopy(listing);
 
   const work = mkdtempSync(join(tmpdir(), 'old-app-'));
@@ -94,6 +113,9 @@ async function main(tarPath, executablePath) {
     db.close();
 
     console.log('OUTBOX (mutations_outbox)');
+    if (!found.sidecars.some((e) => e.endsWith('-wal'))) {
+      console.log('  note: no trainingaiSQLite.db-wal in the copy; this is the main database file alone');
+    }
     if (outbox.length === 0) console.log('  empty');
     for (const r of outbox) console.log(`  ${r.user_id}  ${r.domain}  ${r.status}  ${r.rows}`);
     console.log(`BROWSER STORAGE (${Object.keys(storage).length} keys read)`);

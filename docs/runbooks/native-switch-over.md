@@ -138,8 +138,10 @@ Connect.
       ```
       tar -tf native-switch-over-backups\old-app\data.tar
       ```
-      The list must include `databases/trainingaiSQLite.db` and files under `app_webview/`. If it
-      doesn't, keep the file, **stop and tell the Orchestrator**.
+      The command must end without an error, and the list must include
+      `databases/trainingaiSQLite.db` and files under `app_webview/`. If not, keep the file, **stop
+      and tell the Orchestrator**. The reader below also refuses a file that was cut short, and says
+      when the copy has no `trainingaiSQLite.db-wal`.
    3. **Read the copy.**
       ```
       node scripts/native-switch-over/read-old-app.mjs native-switch-over-backups\old-app\data.tar > native-switch-over-backups\old-app\read.txt
