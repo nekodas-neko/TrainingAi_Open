@@ -115,6 +115,23 @@ describe.skipIf(!canRun)('a restart between the rebuild and today\'s clear', () 
   }, 60_000)
 })
 
+describe.skipIf(!canRun)('a day holding a Sleep Score and no readiness', () => {
+  const TZ = 'Australia/Brisbane'
+  // Today's clear is for our own composite (#2992), so this score stands until a read or the day ends.
+  it('is scored from the new night once the day is finished', async () => {
+    const today = realToday(TZ)
+    const { user, before } = await morningOf(today, TZ)
+    await getPool().query(
+      `UPDATE oura_daily_derived SET readiness_score=NULL, readiness_source=NULL, readiness_contributors=NULL
+        WHERE user_id=$1 AND day=$2`, [user, today])
+    setClock(today, '20:00', TZ)
+    await importBatch(repo, user, TZ, [shortened(today, TZ, 7, '19:00')])
+    expect((await stored(user, today)).sleep).toBe(before.sleep)
+    const after = await nextMorning(user, today, TZ)
+    expect(after.sleep).not.toBe(before.sleep)
+  }, 60_000)
+})
+
 describe.skipIf(!canRun)('an import that starts at 23:59 and ends at 00:01', () => {
   const TZ = 'Australia/Brisbane'
   it('scores the day it straddled, from what it brought', async () => {

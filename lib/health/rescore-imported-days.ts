@@ -11,7 +11,8 @@
  *
  * **Today is not scored here, only cleared** (#5247): each stored score whose own inputs this import
  * changed, for the next read to rewrite. What is cleared stays owed as `'*'`, so a day that is never
- * read again is scored by the first import after it has ended.
+ * read again is scored by the first import after it has ended. So is a night or vitals score the
+ * clear leaves standing under changed inputs.
  *
  * - **Sleep Score:** the night changed → `scoreNightForDate`, or cleared when the night is gone.
  * - **Readiness:** the night, HRV or resting heart rate changed → `scoreFinishedDayReadiness`, the
@@ -93,7 +94,7 @@ interface Rebuilt {
   heartDays: Set<string>
 }
 
-/** Clears each of today's stored scores whose inputs changed, and says so on its owed mark. */
+/** Clears each of today's stored scores whose inputs changed, and marks what is owed for the day. */
 async function clearToday(
   repo: WorkoutRepository, userId: string, tz: string, day: string, marks: OwedImportDay[],
   sessions: SleepSession[], after: DayInputs, rebuilt: Rebuilt,
@@ -124,9 +125,11 @@ async function clearToday(
     activity: ours && movementChanged && row?.activityScore != null,
   }
 
+  // A night or vitals score left standing under changed inputs is owed like a cleared one: no later
+  // comparison would find the change.
   const owed: OwedImportDay = { heart: false }
-  if (cleared('night') || clear.sleep || (clear.readiness && changed('night'))) owed.night = OWED
-  if (cleared('vitals') || (clear.readiness && changed('vitals'))) owed.vitals = OWED
+  if (cleared('night') || (changed('night') && (row?.sleepScore != null || row?.readinessScore != null))) owed.night = OWED
+  if (cleared('vitals') || (changed('vitals') && row?.readinessScore != null)) owed.vitals = OWED
   if (cleared('movement') || clear.activity) owed.movement = OWED
   // Said first: a score cleared with nothing owed would be lost.
   await repo.setOwedImportDay(userId, day, owed.night || owed.vitals || owed.movement ? owed : null)
