@@ -45,7 +45,16 @@ describe.skipIf(!canRun)('a pushed activity filed under a row already there (#50
     `INSERT INTO activity_logs (id, user_id, date, activity_type, title, start_time, deleted_at)
      VALUES ($1, $2, $3, 'walk', 'Deleted', '07:00', now())`, [THEIRS, USER, DAY])
 
-  for (const [name, seed] of [['an import it takes over', imported], ['a deleted one it revives', deleted]] as const) {
+  // #5264: a deleted row is not taken over, so the save keeps its own id and there is nothing to name.
+  it('files a save at a deleted one’s minute under its own id, the same on a retry', async () => {
+    await deleted()
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await push(activity(MINE))).toEqual({ processed: 1, errors: [] })
+    }
+    expect((await rows()).map(r => [r.id, r.deleted_at === null])).toEqual([[THEIRS, false], [MINE, true]])
+  })
+
+  for (const [name, seed] of [['an import it takes over', imported]] as const) {
     it(`names ${name}, the same on a retry, and the edit lands on it`, async () => {
       await seed()
       const first = await push(activity(MINE))
