@@ -110,7 +110,7 @@ describe.skipIf(!canRun)('scale-ble multi-reading gating', () => {
       const { applyScaleReadingToBodyMetrics } = await import('@/lib/scale-ble/apply-reading')
       return applyScaleReadingToBodyMetrics(repo, TEST_USER_ID, {
         // 2026-07-28 22:00Z = 08:00 AEST on the 29th.
-        measuredAt: new Date('2026-07-28T22:00:00Z'), tz: TZ, weightKg, composition: null,
+        measuredAt: new Date('2026-07-28T22:00:00Z'), tz: TZ, weightKg, composition: null, profile: null,
       })
     }
     const storedWeight = async () => {

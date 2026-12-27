@@ -6044,6 +6044,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         // RV-165 — the two columns that make a stale reading re-derivable. See below.
         weightKg: s.bodyMetrics.weightKg,
         bmrKcal: s.bodyMetrics.bmrKcal,
+        fatFreeMassKg: s.bodyMetrics.fatFreeMassKg,
       })
       .from(s.bodyMetrics)
       .where(and(eq(s.bodyMetrics.userId, userId), isNotNull(s.bodyMetrics.bodyFatPct), isNull(s.bodyMetrics.deletedAt)))
@@ -6056,7 +6057,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       scans: scans.map(r => ({ scannedOn: r.scannedOn, pctFat: r.pctFat as number })),
       readings: readings.map(r => ({
         date: r.date, bodyFatPct: r.bodyFatPct as number, source: r.sourceMap?.body_fat_pct ?? null,
-        weightKg: r.weightKg, bmrKcal: r.bmrKcal,
+        weightKg: r.weightKg, bmrKcal: r.bmrKcal, fatFreeMassKg: r.fatFreeMassKg,
       })),
       profile: profile ?? null,
       source,

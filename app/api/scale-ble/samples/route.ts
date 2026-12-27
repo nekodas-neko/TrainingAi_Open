@@ -122,7 +122,7 @@ export async function POST(req: Request) {
 
     // `measuredAt` is inside the accepted range (checked above), so it is safe to key the day off.
     const { trendUpdated } = await applyScaleReadingToBodyMetrics(repo, userId, {
-      measuredAt: measuredAtDate, tz, weightKg, composition,
+      measuredAt: measuredAtDate, tz, weightKg, composition, profile,
     })
 
     return NextResponse.json({
