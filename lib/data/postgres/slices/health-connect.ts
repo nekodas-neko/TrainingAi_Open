@@ -85,7 +85,9 @@ export async function applyHealthConnectBatch(
   });
   return { accepted: batch.records.length, deleted: batch.deleted.length };
 }
-export async function rebuildHealthConnect(db: Db, userId: string, timezone: string) {
+export async function rebuildHealthConnect(
+  db: Db, userId: string, timezone: string, onHeartChanged?: (at: readonly Date[]) => void,
+) {
   const result = await rebuildNativeHealth(
     db,
     userId,
@@ -104,6 +106,7 @@ export async function rebuildHealthConnect(db: Db, userId: string, timezone: str
         timezone,
       );
     },
+    onHeartChanged,
   );
   return {
     ...result,

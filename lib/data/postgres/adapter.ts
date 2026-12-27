@@ -94,6 +94,7 @@ import { ouraMovementSeries, ouraRecordingIncomplete, ouraAlgorithmVersion } fro
 import { parseManualNight, isManualSleepRemoval, ManualSleepRemovePayloadSchema } from '@trainingai/shared/health/manual-sleep'
 import { PartialNightPayloadSchema } from '@trainingai/shared/health/partial-night'
 import { withNightRescore, partialNightRescore } from '@/lib/health/rescore-nights'
+import { withImportRescore } from '@/lib/health/rescore-imported-days'
 import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
@@ -587,9 +588,9 @@ function workoutSessionIdOf(payload: unknown): string | null {
 
 export class PostgresWorkoutRepository implements WorkoutRepository {
   async applyHealthConnectBatch(userId:string,batch:import('@trainingai/shared/validation/health-connect-import').AcceptedHealthConnectBatch,timezone?:string){return healthConnect.applyHealthConnectBatch(this.db,userId,batch,timezone)}
-  async rebuildHealthConnect(userId:string,timezone:string){return healthConnect.rebuildHealthConnect(this.db,userId,timezone)}
+  async rebuildHealthConnect(userId:string,timezone:string){return withImportRescore(this,userId,timezone,onHeart=>healthConnect.rebuildHealthConnect(this.db,userId,timezone,onHeart))}
   async applyAppleHealthBatch(userId:string,batch:import('@trainingai/shared/validation/apple-health-import').AppleImportBatch,timezone?:string){return appleHealth.applyAppleHealthBatch(this.db,userId,batch,timezone)}
-  async rebuildAppleHealth(userId:string,timezone:string){return appleHealth.rebuildAppleHealth(this.db,userId,timezone)}
+  async rebuildAppleHealth(userId:string,timezone:string){return withImportRescore(this,userId,timezone,onHeart=>appleHealth.rebuildAppleHealth(this.db,userId,timezone,onHeart))}
 
   /** Last daytime-HRV refit ATTEMPT per user (see maybeRefitDaytimeHrvModel). Static because the
    *  throttle must outlive any single repository instance within the process. */

@@ -12,7 +12,7 @@ import {
   splitHealthConnectBatch,
   type AcceptedHealthConnectRecord,
 } from '@trainingai/shared/validation/health-connect-import'
-import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
+import { todayInTz } from '@trainingai/shared/date-utils'
 
 const url = process.env.DATABASE_URL
 const canRun = !!url && ['localhost', '127.0.0.1', '::1'].includes(new URL(url).hostname)
@@ -140,9 +140,10 @@ describe.skipIf(!canRun)('storing them', () => {
     expect((await nights(user))[0]).toMatchObject({ respiratory_rate: null })
   })
 
-  it('keeps a past day\'s stored scores when only these readings arrive for it', async () => {
+  it('keeps the day\'s stored scores when only these readings arrive for it', async () => {
     const user = await person()
-    const day = shiftDateStr(todayInTz(TZ), -3)
+    // Today: the one day a rebuild still clears (#5235). A finished day is scored again instead.
+    const day = todayInTz(TZ)
     const stored = async () => (await getPool().query(
       'SELECT readiness_score FROM oura_daily_derived WHERE user_id=$1', [user])).rows[0].readiness_score
     const reset = () => getPool().query(

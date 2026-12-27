@@ -2,9 +2,8 @@ import { and, asc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { projectDeviceHealth } from '@trainingai/shared/health/device-health-projection';
-import { groupSleepPeriods } from '@trainingai/shared/health/sleep-night';
 import { HEALTH_IMPORT_MAX_INTERVAL_DAYS } from '@trainingai/shared/health/import-limits';
-import { HR_RETENTION_DAYS, dropObservedHrDayFor, markZoneMinutesStale, readinessClearSet, settleNights } from './oura';
+import { dropObservedHrDayFor, markZoneMinutesStale, readinessClearSet, settleNights } from './oura';
 import { initialSourceMap, mergeSet, type SourceColumn } from '../../health-source';
 import type { getDb } from '../client';
 import * as s from '../schema';
@@ -55,8 +54,9 @@ export async function queueHealthDays(
       days.add(day);
       if (!row.unscored) scored.add(day);
     };
-    const first = formatInTimeZone(new Date(row.start), timezone, 'yyyy-MM-dd');
     const last = formatInTimeZone(new Date(row.end), timezone, 'yyyy-MM-dd');
+    // #5235: a night belongs to its wake day, so a sleep record marks that day alone.
+    const first = row.sleep ? last : formatInTimeZone(new Date(row.start), timezone, 'yyyy-MM-dd');
     for (
       let day = first, count = 0;
       day <= last && count < 32;
@@ -64,11 +64,6 @@ export async function queueHealthDays(
     )
       add(day);
     if (row.nextDay) days.add(shiftDateStr(last, 1));
-    if (row.sleep) {
-      const periods = groupSleepPeriods([{ sleepStart: new Date(row.start), sleepEnd: new Date(row.end),
-        durationHours: (Date.parse(row.end) - Date.parse(row.start)) / 3600000 }], timezone);
-      for (const night of periods.nights) add(night.date);
-    }
   }
   const state = s.nativeHealthProjectionDays;
   // `daily` carries the mark until the day is rebuilt. A day already waiting on a scored change keeps
@@ -108,6 +103,7 @@ export async function rebuildNativeHealth(
   source: NativeHealthSource,
   timezone: string,
   project: (db: Db, from: Date, to: Date) => Promise<ReturnType<typeof projectDeviceHealth>>,
+  onHeartChanged?: (at: readonly Date[]) => void,
 ) {
   // #3774: the heart-rate rows this rebuild deletes or writes, reported once it has committed so the
   // kept part of the observed profile is dropped for a change to an earlier day.
@@ -329,7 +325,9 @@ export async function rebuildNativeHealth(
       const rescore = days
         .filter((row) => !row.daily?.unscoredOnly || nightValueChanged(hrvBefore.get(row.day), hrvAfter.get(row.day)))
         .map((row) => row.day);
-      const recoverable = rescore.filter((day) => day >= shiftDateStr(todayInTz(timezone), -HR_RETENTION_DAYS));
+      // #5235: today only, which the next read rewrites. A finished day's scores are not cleared
+      // here: `withImportRescore` scores it again when one of its inputs changed.
+      const recoverable = rescore.filter((day) => day >= todayInTz(timezone));
       if (recoverable.length) {
         await tx
           .update(s.ouraDailyDerived)
@@ -350,8 +348,7 @@ export async function rebuildNativeHealth(
               sql`(${s.ouraDailyDerived.readinessContributors} IS NULL
                 OR NOT jsonb_path_exists(${s.ouraDailyDerived.readinessContributors}, '$.*.source')
                 OR (jsonb_path_exists(${s.ouraDailyDerived.readinessContributors}, '$.* ? (@.source == $src)', jsonb_build_object('src', ${source}::text))
-                  -- #3077: a day any Oura input fed is never cleared, whatever its label. The live read
-                  -- only rewrites the current night, so a cleared past day would be lost, not recomputed.
+                  -- #3077: a day any Oura input fed is never cleared, whatever its label.
                   AND NOT jsonb_path_exists(${s.ouraDailyDerived.readinessContributors}, '$.* ? (@.source == "oura_cloud" || @.source == "oura_ble")')))`,
             ),
           );
@@ -388,5 +385,6 @@ export async function rebuildNativeHealth(
     };
   });
   dropObservedHrDayFor(userId, heartChanged);
+  onHeartChanged?.(heartChanged);
   return done;
 }

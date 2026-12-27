@@ -5,7 +5,7 @@ import { applyHealthConnectBatch, rebuildHealthConnect } from '../health-connect
 import { getNativeMovementIntervals } from '../native-movement';
 import { applyAppleHealthBatch, rebuildAppleHealth } from '../apple-health';
 import type { HealthConnectRecord } from '@trainingai/shared/validation/health-connect-import';
-import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
+import { dateStrMidnightInTz, todayInTz } from '@trainingai/shared/date-utils';
 const user = randomUUID(),
   other = randomUUID();
 const record: HealthConnectRecord = {
@@ -194,9 +194,9 @@ describe.skipIf(!canRun)('Health Connect ledger and projections', () => {
     );
   });
   it('#2992: clears only readiness this import fed, so an Oura Cloud day keeps its scores', async () => {
-    // Inside the HR retention window, anchored to local midday two days ago.
+    // Today, the one day a rebuild still clears (#5235), anchored to local midday.
     const tz = 'Australia/Brisbane';
-    const day = shiftDateStr(todayInTz(tz), -2);
+    const day = todayInTz(tz);
     const noon = new Date(dateStrMidnightInTz(day, tz).getTime() + 12 * 3_600_000);
     const heart: HealthConnectRecord = {
       ...record,
@@ -256,7 +256,7 @@ describe.skipIf(!canRun)('Health Connect ledger and projections', () => {
   });
   it('#3077: a day any Oura input fed is never cleared by an import, whatever its label', async () => {
     const tz = 'Australia/Brisbane';
-    const day = shiftDateStr(todayInTz(tz), -2);
+    const day = todayInTz(tz);
     const noon = new Date(dateStrMidnightInTz(day, tz).getTime() + 12 * 3_600_000);
     const heart: HealthConnectRecord = {
       ...record,

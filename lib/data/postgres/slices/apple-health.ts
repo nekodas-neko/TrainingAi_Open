@@ -94,7 +94,9 @@ export async function applyAppleHealthBatch(
   });
   return { accepted: batch.samples.length, deleted: batch.deleted.length };
 }
-export async function rebuildAppleHealth(db: Db, userId: string, timezone: string) {
+export async function rebuildAppleHealth(
+  db: Db, userId: string, timezone: string, onHeartChanged?: (at: readonly Date[]) => void,
+) {
   const result = await rebuildNativeHealth(
     db,
     userId,
@@ -127,6 +129,7 @@ export async function rebuildAppleHealth(db: Db, userId: string, timezone: strin
       );
       return projectAppleHealth(samples, timezone);
     },
+    onHeartChanged,
   );
   return {
     ...result,

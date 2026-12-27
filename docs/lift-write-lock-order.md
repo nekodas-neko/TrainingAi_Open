@@ -91,7 +91,7 @@ cycle: they had no row the cascade could meet. Test a new writer against a fille
 | `replaceVolumeTargets` | account → program's targets | cycle |
 | `assignProgramToTrainee` | the trainee's account → relationship row → program | cycle with the trainee's deletion; none with the trainer's |
 | `saveThreadState` (existing thread), `saveThreadDelta` | account → thread → messages | cycle |
-| `applyHealthConnectBatch`, `applyAppleHealthBatch`, `rebuildHealthConnect` | projection lock → account → records | cycle |
+| `applyHealthConnectBatch`, `applyAppleHealthBatch`, `rebuildHealthConnect`, `rebuildAppleHealth` (the rebuilds under the Oura sleep-write user lock, taken first, as the Oura ingest takes it, #5235) | projection lock → account → records | cycle |
 | `createNativeRefreshToken`, rotate, regrant | token family lock → account → token rows | cycle. The family lock stays first, as in `setAccountActive` |
 | `upsertOuraCloudSleepPeriods`, `writeSetHrr1`, `replaceOuraDailySummary`, `replaceDaytimeStressBuckets` | account → ring rows | cycle |
 | `deleteExerciseLogWithRepo` | account → log, sets, records | cycle |
