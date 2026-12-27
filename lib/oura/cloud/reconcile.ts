@@ -102,41 +102,55 @@ function outcomeOf(result: OuraBackfillResult): ReconcileUserOutcome['result'] {
 }
 
 /**
+ * One user's read over the last `daysFor(today)` local days, with its gaps and failures reported
+ * (throttled). Never throws.
+ */
+export async function reconcileOuraUser(
+  deps: ReconcileDeps, userId: string, daysFor: (day: string) => number,
+): Promise<ReconcileUserOutcome> {
+  const backfill = deps.backfill ?? backfillOuraCloud
+  const now = deps.now?.() ?? new Date()
+  const user = await deps.repo.getUserById(userId).catch(() => null)
+  const tz = user?.timezone ?? DEFAULT_TZ
+  let from = ''
+  let to = ''
+  try {
+    // Inside the try: a stored time zone that is not one throws here.
+    to = toAestDay(now, tz)
+    from = shiftDateStr(to, -(daysFor(to) - 1))
+    // Loaded here, as `runOuraReconcile` loads `@/lib/data`: this module is reached from the boot timer.
+    const { workoutHrReattributor } = await import('@/lib/workout/post-completion-hr')
+    const { rescoreWithTodayReadiness } = await import('@/lib/health/today-readiness-scorer')
+    const result = await backfill({ repo: deps.repo, config: deps.config, rescore: rescoreWithTodayReadiness(deps.repo), workoutHr: workoutHrReattributor(deps.repo), stillRhr: stillRhrRefresher(deps.repo) }, userId, {
+      // #3875: the battery too, so a quiet day with no sleep, activity or workout event still
+      // records a level. Its own 401 or 403 is a per-type refusal and never stops the pass.
+      from, to, dryRun: false, heartRate: true, ringBattery: !isRingBatteryBackedOff(userId, now.getTime()), tz, tombstoneAbsent: true, stampData: false,
+    })
+    const outcome = outcomeOf(result)
+    if (result.ok) reportReconcileGaps(userId, from, to, result.report)
+    if (outcome !== 'ok') {
+      const detail = result.ok ? result.report.stoppedEarly ?? outcome : outcome
+      console.warn(`[oura] daily reconciliation ${from}..${to}: ${detail}`)
+      reportOuraCloudIssue(`reconcile:${outcome}`, detail, { userId })
+    }
+    return { userId, from, to, result: outcome }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'unknown'
+    logError('[oura] daily reconciliation failed:', message)
+    reportOuraCloudIssue('reconcile:error', message, { userId })
+    return { userId, from, to, result: 'error' }
+  }
+}
+
+/**
  * One pass over every connected user, one at a time: each user is about a dozen Oura requests and a
  * few hundred upserts, and the pool is deliberately small. One user's failure never stops the next.
  */
 export async function reconcileOuraCloud(deps: ReconcileDeps): Promise<ReconcileUserOutcome[]> {
-  const backfill = deps.backfill ?? backfillOuraCloud
   const now = deps.now?.() ?? new Date()
   const out: ReconcileUserOutcome[] = []
   for (const userId of await deps.repo.listOuraCloudConnectedUserIds()) {
-    const user = await deps.repo.getUserById(userId).catch(() => null)
-    const tz = user?.timezone ?? DEFAULT_TZ
-    const to = toAestDay(now, tz)
-    const from = shiftDateStr(to, -(reconcileDaysFor(to) - 1))
-    try {
-      // Loaded here, as `runOuraReconcile` loads `@/lib/data`: this module is reached from the boot timer.
-      const { workoutHrReattributor } = await import('@/lib/workout/post-completion-hr')
-      const { rescoreWithTodayReadiness } = await import('@/lib/health/today-readiness-scorer')
-      const result = await backfill({ repo: deps.repo, config: deps.config, rescore: rescoreWithTodayReadiness(deps.repo), workoutHr: workoutHrReattributor(deps.repo), stillRhr: stillRhrRefresher(deps.repo) }, userId, {
-        // #3875: the battery too, so a quiet day with no sleep, activity or workout event still
-        // records a level. Its own 401 or 403 is a per-type refusal and never stops the pass.
-        from, to, dryRun: false, heartRate: true, ringBattery: !isRingBatteryBackedOff(userId, now.getTime()), tz, tombstoneAbsent: true, stampData: false,
-      })
-      const outcome = outcomeOf(result)
-      out.push({ userId, from, to, result: outcome })
-      if (result.ok) reportReconcileGaps(userId, from, to, result.report)
-      if (outcome !== 'ok') {
-        const detail = result.ok ? result.report.stoppedEarly ?? outcome : outcome
-        console.warn(`[oura] daily reconciliation ${from}..${to}: ${detail}`)
-        reportOuraCloudIssue(`reconcile:${outcome}`, detail, { userId })
-      }
-    } catch (err) {
-      out.push({ userId, from, to, result: 'error' })
-      const message = err instanceof Error ? err.message : 'unknown'
-      logError('[oura] daily reconciliation failed:', message)
-      reportOuraCloudIssue('reconcile:error', message, { userId })
-    }
+    out.push(await reconcileOuraUser({ ...deps, now: () => now }, userId, reconcileDaysFor))
   }
   return out
 }

@@ -135,8 +135,11 @@ export function barcodeError(error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
     return 'No match found. This product isn’t in the database. Try a photo, description or manual entry.';
   }
-  if (error instanceof ApiError && error.status === 503) {
+  if (error instanceof ApiError && error.unavailable) {
     return 'Food database unavailable. Open Food Facts is not responding right now. Scanning a photo still works, and so does entering it manually.';
+  }
+  if (error instanceof ApiError && error.status === 503) {
+    return 'Barcode lookup failed. Try again, or enter the food by hand.';
   }
   if (error instanceof ApiError && error.status === 429) {
     return 'Too many barcode lookups. Wait a minute before retrying.';

@@ -41,10 +41,10 @@ export function sourceAfterEdit(
 /**
  * #2925. The `source` for a food picked off a name search. A hit that carries calories but no macros
  * (Open Food Facts often has the energy and nothing else) is stored with its macros defaulted to 0,
- * and `sanitiseNutrition` reads "calories with no macros behind them" as a model hallucination and
+ * and the repair on a server from before #5261 reads "calories with no macros behind them" as a model hallucination and
  * zeroes the calories. The numbers came from a database, not a model, so that hit is stored as
  * 'manual', which keeps them: the column has no value for "database, partial", and a kept figure
- * matters more than telling this row apart. A hit with its macros stays 'text' and is repaired as before.
+ * matters more than telling this row apart. A hit with its macros stays 'text', whose stated energy is kept.
  */
 export function lookupHitSource(food: {
   calories: number

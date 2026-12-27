@@ -1,6 +1,5 @@
 import { feedback } from '../../../integrations/feedback/haptics';
 import { decodeMealLabelScan } from '@trainingai/shared/nutrition/label-payload';
-import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
 import { heldIngredientsSchema, withWeight } from '../data/estimated-ingredient';
 import { IngredientName } from './IngredientName';
@@ -53,7 +52,7 @@ import {
 import { numberFromTyped } from '../../../shared/decimal-input';
 import { type QtyUnit } from '../data/quantities';
 import { QuantityStepper } from './QuantityStepper';
-import { ingredientItems, sharedMealIngredients } from '../data/recipes';
+import { draftTotals, ingredientItems, sharedMealDraft } from '../data/recipes';
 import { SavedMealList } from './SavedMealList';
 import { FoodSearchPanel } from './FoodSearchPanel';
 import {
@@ -443,15 +442,14 @@ export function FoodLogger({
       return;
     }
     if (label?.kind === 'shared-meal') {
-      const ingredients = sharedMealIngredients(label.meal);
-      const totals = sumIngredients(ingredients);
+      const { ingredients, totals, scanSource } = sharedMealDraft(label.meal);
       update({
         step: 'review',
         fields: foodFields({ ...totals, name: label.meal.name }),
         itemId: null,
         ingredients,
         source: 'text',
-        scanSource: null,
+        scanSource,
         scanBasis: null,
         shared: true,
         recipeServings: label.meal.servings,
@@ -834,7 +832,12 @@ export function FoodLogger({
                   try {
                     flushTyped();
                     const cur = latestDraft.current.value;
-                    const items = ingredientItems(cur.ingredients, d.recipeServings, randomUUID);
+                    const items = ingredientItems(
+                      cur.ingredients,
+                      d.recipeServings,
+                      randomUUID,
+                      cur.scanSource === 'manual' ? 'manual' : 'ai',
+                    );
                     await n.store!.saveMeal(
                       {
                         name: cur.fields.name,
@@ -876,7 +879,7 @@ export function FoodLogger({
                         const ingredients = cur.ingredients.map((item, i) =>
                           i === index ? withWeight(item, Number(weight)) : item,
                         );
-                        const computed = sumIngredients(ingredients);
+                        const computed = draftTotals(cur.scanSource, ingredients);
                         update({
                           ingredients,
                           fields: {
@@ -906,7 +909,12 @@ export function FoodLogger({
                   const cur = latestDraft.current.value;
                   // A portion ("it was 300 g") is rescaled here; only the rest asks the model.
                   refineEstimate(
-                    { correction: text, fields: cur.fields, ingredients: cur.ingredients },
+                    {
+                      correction: text,
+                      fields: cur.fields,
+                      ingredients: cur.ingredients,
+                      total: (resized) => draftTotals(cur.scanSource, resized),
+                    },
                     {
                       applyLocal: (local) => update({ ...local, text: '' }),
                       askModel: () => void analyse({ text: `${cur.fields.name}. ${text}` }),

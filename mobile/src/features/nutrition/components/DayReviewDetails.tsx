@@ -99,8 +99,8 @@ export function MealBackfill({
       const { kept, dropped } = splitLoggableIngredients(ingredients);
       const entries =
         ingredients.length > 1
-          ? ingredientsToEntries(kept, 1, 'text')
-          : [{ ...scan, source: 'text', quantityMultiplier: 1 }];
+          ? ingredientsToEntries(kept, 1, 'ai')
+          : [{ ...scan, source: 'ai', quantityMultiplier: 1 }];
       if (!entries.length) {
         throw new Error('Every ingredient was too small to log.');
       }
