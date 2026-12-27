@@ -329,6 +329,7 @@ test('staying behind Oura turns the automatic runs off, and still waits for the 
     open: async () => assert.fail('opened'),
     stayedBehind: async () => {},
     wait: async () => 'landed',
+    askServer: async () => false,
     setState: () => {},
   });
   assert.deepEqual(await tomorrow.run(false), { kind: 'skipped', reason: 'disabled' });

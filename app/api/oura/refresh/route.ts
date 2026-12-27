@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { withNoStore } from '@/lib/api/no-store'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { requestOuraRefresh } from '@/lib/oura/cloud/refresh'
@@ -12,7 +13,7 @@ function json(body: object, status = 200) {
   return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
 }
 
-export async function POST() {
+async function handlePost() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return json({ error: 'Unauthorized' }, 401)
@@ -25,3 +26,5 @@ export async function POST() {
     throw err
   }
 }
+
+export const POST = withNoStore(handlePost)
