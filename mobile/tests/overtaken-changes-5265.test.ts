@@ -309,6 +309,12 @@ const gone: Case[] = [
       f.store.enqueue([{ domain: 'plan_meal_answers', date, payload: held('no') }]),
     later: (f) => (f.server.answers = []),
   },
+  {
+    name: 'a food-log edit',
+    seed: (f) => (f.server.logs = [log]),
+    change: (f) => f.store.editLog(f.store.view(date).logs[0], 2),
+    later: (f) => (f.server.logs = []),
+  },
 ];
 
 for (const c of gone) {

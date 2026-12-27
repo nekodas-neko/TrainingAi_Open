@@ -349,8 +349,9 @@ function logConfirmed(state: NutritionState, op: NutritionOperation) {
   if (op.payload.deleted) {
     return !found;
   }
+  // #5265: gone, having held something before, is a later delete.
   if (!found) {
-    return false;
+    return overtaken(op.before, found);
   }
   if (
     logReadbackMatches(found, op.payload, op.sentServingG) &&
