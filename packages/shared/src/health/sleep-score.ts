@@ -460,6 +460,10 @@ export interface SleepScoreBaselines {
   habitualWakeHour: number | null
   awakeFractionBaselineMean: number | null
   awakeFractionBaselineSd: number | null
+  /** #5246: the nights each normal was worked out from (too few for a null one). No score reads them. */
+  hrvBaselineNights: number
+  hrBaselineNights: number
+  awakeFractionBaselineNights: number
 }
 
 /** Minimal shape `sleepScoreBaselines` needs from a prior session. */
@@ -553,7 +557,9 @@ export function sleepScoreBaselines(
       minNights, aggregate: 'median', window: SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS,
       device: scored ? deviceOf(given) : undefined, algorithmVersion: scored ? scored.sourceAlgorithmVersion : undefined,
     },
-  ).value
+  )
+  const hrv = autonomic(s => s.averageHrvMs, s => s.hrvSource, scored?.hrvSource, SLEEP_HRV_BASELINE_MIN_NIGHTS)
+  const hr = autonomic(s => s.avgHeartRate, s => s.avgHeartRateSource, scored?.avgHeartRateSource, SLEEP_HR_BASELINE_MIN_NIGHTS)
   const localHour = (d: Date) => {
     const [h, m] = formatInTimeZone(d, tz, 'HH:mm').split(':').map(Number)
     return h + m / 60
@@ -569,12 +575,15 @@ export function sleepScoreBaselines(
     : null
 
   return {
-    hrvBaselineMs: autonomic(s => s.averageHrvMs, s => s.hrvSource, scored?.hrvSource, SLEEP_HRV_BASELINE_MIN_NIGHTS),
-    hrBaselineBpm: autonomic(s => s.avgHeartRate, s => s.avgHeartRateSource, scored?.avgHeartRateSource, SLEEP_HR_BASELINE_MIN_NIGHTS),
+    hrvBaselineMs: hrv.value,
+    hrBaselineBpm: hr.value,
     habitualBedHour: nights.length >= SLEEP_SCHEDULE_MIN_NIGHTS ? circularMeanHour(nights.map(s => localHour(bedAt(s)))) : null,
     habitualWakeHour: nights.length >= SLEEP_SCHEDULE_MIN_NIGHTS ? circularMeanHour(nights.map(s => localHour(wakeAt(s)))) : null,
     awakeFractionBaselineMean,
     awakeFractionBaselineSd,
+    hrvBaselineNights: hrv.nights,
+    hrBaselineNights: hr.nights,
+    awakeFractionBaselineNights: awakeFractions.length,
   }
 }
 

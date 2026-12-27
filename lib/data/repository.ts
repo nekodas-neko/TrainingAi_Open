@@ -406,11 +406,13 @@ export interface PushResult {
   filed?: Array<{ id: string; rowId: string }>;
 }
 
-/** #5235: hashes of a day's inputs when it was last scored, kept while it waits to be scored again. */
+/** #5235: hashes of a day's inputs when it was last scored, kept while it waits to be scored again.
+ *  `'*'` equals no input, so that kind is scored whatever the day holds by then. A kind that is
+ *  absent is owed nothing: today keeps only the kinds whose score an import cleared. */
 export interface OwedImportDay {
-  night: string | null
-  vitals: string | null
-  movement: string | null
+  night?: string | null
+  vitals?: string | null
+  movement?: string | null
   /** An import changed the day's heart rate, which the hashes do not cover. */
   heart: boolean
 }
@@ -656,6 +658,8 @@ export interface WorkoutRepository {
   /** Every day, from any import source, still owed a re-score (#5235). One day can appear twice. */
   listOwedImportDays(userId: string): Promise<{ day: string; owed: OwedImportDay }[]>
   clearOwedImportDay(userId: string, day: string): Promise<void>
+  /** Replaces what a day already owed is owed; null owes nothing. */
+  setOwedImportDay(userId: string, day: string, owed: OwedImportDay | null): Promise<void>
   rebuildHealthConnect(userId:string,timezone:string):Promise<{measurements:number;nights:number;days:number;heartRate:number;completedAt:string;hrv:{method:'RMSSD';value:number;at:string;source:string}|null}>;
   applyAppleHealthBatch(userId:string,batch:import('@trainingai/shared/validation/apple-health-import').AppleImportBatch,timezone?:string):Promise<{accepted:number;deleted:number}>;
   rebuildAppleHealth(userId:string,timezone:string):Promise<{measurements:number;nights:number;days:number;heartRate:number;completedAt:string;hrv:{method:'SDNN';value:number;at:string;source:string}|null}>;
@@ -1972,7 +1976,7 @@ export interface WorkoutRepository {
   // recompute never nulls an existing good value. Read by range for the readiness/health routes.
   upsertOuraDailyDerived(userId: string, day: string, patch: OuraDailyDerivedPatch): Promise<void>
   /** #3079: nulls a day's stored sleep and/or readiness scores when their night changed or went. */
-  clearNightDerivedScores(userId: string, day: string, pillars: { sleep: boolean; readiness: boolean }): Promise<boolean>
+  clearNightDerivedScores(userId: string, day: string, pillars: { sleep: boolean; readiness: boolean; activity?: boolean }): Promise<boolean>
   getOuraStorageStats(): Promise<OuraStorageStats>
   vacuumOuraRawSamples(): Promise<{ beforeBytes: number; afterBytes: number; reclaimedBytes: number; ms: number }>
   /** Q-315 — `VACUUM FULL` on an allowlisted table. The name is interpolated into the statement

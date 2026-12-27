@@ -591,9 +591,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async applyHealthConnectBatch(userId:string,batch:import('@trainingai/shared/validation/health-connect-import').AcceptedHealthConnectBatch,timezone?:string){return healthConnect.applyHealthConnectBatch(this.db,userId,batch,timezone)}
   async listOwedImportDays(userId: string) { return nativeHealth.listOwedImportDays(this.db, userId) }
   async clearOwedImportDay(userId: string, day: string) { return nativeHealth.clearOwedImportDay(this.db, userId, day) }
-  async rebuildHealthConnect(userId:string,timezone:string){return withImportRescore(this,userId,timezone,owe=>healthConnect.rebuildHealthConnect(this.db,userId,timezone,owe))}
+  async setOwedImportDay(userId: string, day: string, owed: import('../repository').OwedImportDay | null) { return nativeHealth.setOwedImportDay(this.db, userId, day, owed) }
+  async rebuildHealthConnect(userId:string,timezone:string){return withImportRescore(this,userId,timezone,'health_connect_native',owe=>healthConnect.rebuildHealthConnect(this.db,userId,timezone,owe))}
   async applyAppleHealthBatch(userId:string,batch:import('@trainingai/shared/validation/apple-health-import').AppleImportBatch,timezone?:string){return appleHealth.applyAppleHealthBatch(this.db,userId,batch,timezone)}
-  async rebuildAppleHealth(userId:string,timezone:string){return withImportRescore(this,userId,timezone,owe=>appleHealth.rebuildAppleHealth(this.db,userId,timezone,owe))}
+  async rebuildAppleHealth(userId:string,timezone:string){return withImportRescore(this,userId,timezone,'apple_health',owe=>appleHealth.rebuildAppleHealth(this.db,userId,timezone,owe))}
 
   /** Last daytime-HRV refit ATTEMPT per user (see maybeRefitDaytimeHrvModel). Static because the
    *  throttle must outlive any single repository instance within the process. */
@@ -9748,7 +9749,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async getOvernightRecoveryHours(userId: string, dates: string[], tz: string) { return overnightRecoveryHours(this.db, userId, dates, tz) }
   async getRecoveryContributors(userId: string, from: string, to: string) { return recoveryContributors(this.db, userId, from, to) }
   async upsertOuraDailyDerived(userId: string, day: string, patch: import('../repository').OuraDailyDerivedPatch) { return oura.upsertOuraDailyDerived(this.db, userId, day, patch) }
-  async clearNightDerivedScores(userId: string, day: string, pillars: { sleep: boolean; readiness: boolean }) { return oura.clearNightDerivedScores(this.db, userId, day, pillars) }
+  async clearNightDerivedScores(userId: string, day: string, pillars: { sleep: boolean; readiness: boolean; activity?: boolean }) { return oura.clearNightDerivedScores(this.db, userId, day, pillars) }
   async getOuraStorageStats() { return oura.getOuraStorageStats(this.db) }
   async vacuumOuraRawSamples() { return oura.vacuumOuraRawSamples() }
   async vacuumTableFull(table: import('./slices/oura').VacuumFullTable) { return oura.vacuumTableFull(table) }

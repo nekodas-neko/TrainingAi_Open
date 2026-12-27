@@ -80,6 +80,25 @@ describe.skipIf(!canRun)('a day whose re-score did not happen', () => {
     expect((await stored(user, day)).sleep).not.toBe(before.sleep)
   }, 60_000)
 
+  it('is scored from the night it has again when the night went back after half a re-score', async () => {
+    const { user, day, shorter, before } = await person()
+    const upsert = repo.upsertOuraDailyDerived.bind(repo)
+    let failed = false
+    vi.spyOn(repo, 'upsertOuraDailyDerived').mockImplementation(async (...args) => {
+      if (!failed && (args[2].modelVersions as Record<string, unknown> | undefined)?.readiness) {
+        failed = true
+        throw new Error('made-up failure')
+      }
+      return upsert(...args)
+    })
+    await importBatch(repo, user, TZ, [shorter])
+    expect(failed).toBe(true)
+    expect((await stored(user, day)).sleep).not.toBe(before.sleep)
+    await importBatch(repo, user, TZ, [{ ...night(day, TZ, 4)[0], modifiedAt: at(day, '13:00', TZ) }])
+    const back = await stored(user, day)
+    expect([back.sleep, back.readiness]).toEqual([before.sleep, before.readiness])
+  }, 60_000)
+
   it('owes nothing once it has been scored', async () => {
     const { user, shorter } = await person()
     await importBatch(repo, user, TZ, [shorter])
@@ -97,4 +116,26 @@ describe.skipIf(!canRun)('twelve people importing at once on a pool of ten', () 
     await Promise.all(people.map(user => importBatch(repo, user, TZ, week.flatMap((day, i) => night(day, TZ, i)))))
     for (const user of people) expect(scored(await storedDays(user))).toEqual({ sleep: week, readiness: week })
   }, 180_000)
+})
+
+describe.skipIf(!canRun)('one person\'s imports waiting on their own lock', () => {
+  it('leave a slot for someone else', async () => {
+    setClock(realToday(TZ), '07:00', TZ)
+    const [busy, other] = [await newPerson(users, TZ), await newPerson(users, TZ)]
+    let release!: () => void
+    let held!: () => void
+    const isHeld = new Promise<void>(resolve => { held = resolve })
+    const lock = repo.withOuraSleepWriteLock(busy, () => new Promise<void>(resolve => { release = resolve; held() }))
+    await isHeld
+    const waiting = [1, 2, 3].map(() => repo.rebuildHealthConnect(busy, TZ))
+    let timer: NodeJS.Timeout
+    const outcome = await Promise.race([
+      importBatch(repo, other, TZ, night(shiftDateStr(realToday(TZ), -1), TZ)).then(() => 'imported'),
+      new Promise(resolve => { timer = setTimeout(() => resolve('waited'), 8_000) }),
+    ])
+    clearTimeout(timer!)
+    release()
+    await Promise.all([lock, ...waiting])
+    expect(outcome).toBe('imported')
+  }, 60_000)
 })

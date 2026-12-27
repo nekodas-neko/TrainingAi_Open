@@ -78,7 +78,6 @@ export async function applyHealthConnectBatch(
         start: row.start,
         end: row.end,
         sleep: row.type === 'SleepSession',
-        unscored: row.type === 'OxygenSaturation' || row.type === 'RespiratoryRate',
         nextDay: row.type === 'RespiratoryRate' || row.type === 'HeartRateVariabilityRmssd',
       })),
       timezone,
