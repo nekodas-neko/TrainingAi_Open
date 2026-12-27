@@ -18,6 +18,7 @@ import {
   StatusIndicator,
 } from '../../../shared/ui';
 import { ACTIVITY_DELETED_NOTICE } from '@trainingai/shared/errors';
+import { deleteActivity } from '../../activities/data/activity-delete';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { useActivities, useActivityLogs } from '../../activities/data/ActivityProvider';
@@ -52,7 +53,10 @@ export function ActivityDay({ logs, date }: { logs: Activity[]; date: string }) 
               .join('\n\n') || null
           }
           onDetailsSeen={() => {
-            void activity.store?.acknowledgeSetAside().catch(() => {});
+            // An error is shown in place of the notices, which then have not been seen.
+            if (!(action.error ?? queue.error ?? activity.error)) {
+              void activity.store?.acknowledgeSetAside().catch(() => {});
+            }
           }}
           onRetry={() => {
             void queue.queue?.sync();
@@ -122,12 +126,7 @@ export function ActivityDay({ logs, date }: { logs: Activity[]; date: string }) 
                 if (!queue.queue) {
                   throw new Error('Connect your account first.');
                 }
-                // Before the delete can upload: a queued edit it overtakes is then dropped quietly.
-                await activity.store?.noteDeleting(remove.id).catch(() => {});
-                await queue.queue.enqueue('activity_logs', remove.date, {
-                  id: remove.id,
-                  deleted: true,
-                });
+                await deleteActivity(activity.store, queue.queue, remove.date, remove.id);
                 setRemove(null);
               })
             }

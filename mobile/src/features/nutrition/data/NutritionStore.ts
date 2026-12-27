@@ -1520,6 +1520,8 @@ export class NutritionStore {
         domain: 'food_logs' as const,
         date: log.date,
         sentServingG: log.foodItem.servingSizeG,
+        // An undo brings the food back under a new id, which holds nothing earlier.
+        before: null,
         payload: {
           id: log.id,
           mealTypeId: log.mealTypeId,

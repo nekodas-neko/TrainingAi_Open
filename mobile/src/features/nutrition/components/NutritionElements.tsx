@@ -248,7 +248,10 @@ export function NutritionStatus({ date }: { date?: string }) {
           .join('\n\n') || null
       }
       onDetailsSeen={() => {
-        void n.store?.acknowledgeSetAside().catch(() => {});
+        // An error is shown in place of the notices, which then have not been seen.
+        if (!error) {
+          void n.store?.acknowledgeSetAside().catch(() => {});
+        }
       }}
       onRetry={
         error

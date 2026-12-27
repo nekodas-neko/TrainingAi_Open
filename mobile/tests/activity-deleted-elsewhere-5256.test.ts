@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ActivityStore } from '../src/features/activities/data/ActivityStore.ts';
+import { deleteActivity, discardHistoryChange } from '../src/features/activities/data/activity-delete.ts';
 import { defaultWalk } from '../src/features/activities/data/guidance.ts';
 import type { AccountConnection } from '../src/features/account/session.ts';
 
@@ -20,6 +21,7 @@ function fixture(server: { says: boolean } = { says: true }) {
   const sent: any[] = [];
   const lose = { answer: 0 };
   let beforeAnswer: (() => void) | null = null;
+  const filedAs = new Map<string, string>();
   const connection: AccountConnection = {
     origin: 'https://made-up.test',
     userId: 'one',
@@ -32,12 +34,14 @@ function fixture(server: { says: boolean } = { says: true }) {
       const [change] = (body as any).mutations;
       sent.push(change.payload);
       const gone = deleted.has(change.payload.id);
-      if (!gone) rows.set(change.payload.id, change.payload);
+      const rowId = filedAs.get(change.payload.id);
+      if (!gone) rows.set(rowId ?? change.payload.id, { ...change.payload, id: rowId ?? change.payload.id });
       if (lose.answer-- > 0) throw new Error('Offline');
       beforeAnswer?.();
       return {
         processed: 1,
         errors: [],
+        ...(rowId ? { filed: [{ id: change.id, rowId }] } : {}),
         ...(gone && server.says ? { warnings: [{ id: change.id, warning: 'skipped: the activity was deleted' }] } : {}),
       };
     },
@@ -54,6 +58,7 @@ function fixture(server: { says: boolean } = { says: true }) {
   return {
     create, rows, deleted, sent, lose,
     later: () => { clock += 24 * 60 * 60 * 1000; },
+    filesAs: (from: string, to: string) => void filedAs.set(from, to),
     onAnswer: (run: () => void) => { beforeAnswer = run; },
     invalidated: () => invalidated,
     stored: () => JSON.parse(values.get('activities.v1')!),
@@ -188,4 +193,43 @@ test('a finished walk deleted elsewhere is not queued again when more heart rate
   await settle(store);
   assert.equal(f.sent.length, sent);
   assert.deepEqual(store.getSnapshot().rows, []);
+});
+
+// #5268 review. The server gives a deleted row's id to a new activity at the same date and time.
+test('a row filed under the id of a deleted one is told about when it is deleted in turn', async () => {
+  const f = fixture();
+  const store = await deletedElsewhere(f);
+  await store.saveRecord(record(id, 'Edited'));
+  await settle(store);
+  await store.noteDeleting(id);
+  await store.acknowledgeSetAside();
+  // A new activity of this phone's, which the server files under the old id.
+  f.deleted.delete(id);
+  f.filesAs(other, id);
+  await store.saveRecord(record(other, 'Evening walk'));
+  await settle(store);
+  assert.deepEqual(f.stored().gone, []);
+  assert.deepEqual(f.stored().removedHere, []);
+});
+test('a delete that could not be saved is not remembered', async () => {
+  const f = fixture();
+  const store = await opened(f);
+  await assert.rejects(
+    deleteActivity(store, { enqueue: async () => { throw new Error('disk full'); } }, '2030-01-07', id),
+  );
+  assert.deepEqual(f.stored().removedHere, []);
+});
+test('a discarded delete is not remembered', async () => {
+  const f = fixture();
+  const store = await opened(f);
+  const history = {
+    getSnapshot: () => ({
+      operations: [{ id: 'change', domain: 'activity_logs', payload: { id, deleted: true } }],
+    }),
+    discardRejected: async () => {},
+  };
+  await deleteActivity(store, { enqueue: async () => {} }, '2030-01-07', id);
+  assert.deepEqual(f.stored().removedHere, [id]);
+  await discardHistoryChange(history as any, store, 'change');
+  assert.deepEqual(f.stored().removedHere, []);
 });

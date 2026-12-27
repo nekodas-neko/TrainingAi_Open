@@ -191,6 +191,9 @@ function replaceRow<T extends { rejected?: Rejection; sent?: ActivityPayload }>(
 function filedUnder(data: Data, from: string, to: string): Data {
   return {
     ...data,
+    // The server gives a deleted row's id to a new activity at the same date and time, so what was
+    // remembered about that id is about an activity that no longer goes by it.
+    ...forgetId(data, to),
     rows: data.rows
       .filter((row) => row.payload.id !== to)
       .map((row) =>
@@ -203,6 +206,10 @@ function filedUnder(data: Data, from: string, to: string): Data {
       run.payload.activityLogId === from ? { ...run, payload: { ...run.payload, activityLogId: to } } : run,
     ),
   };
+}
+function forgetId(data: Pick<Data, 'gone' | 'removedHere'>, id: string) {
+  const other = (entry: string) => entry !== id;
+  return { gone: data.gone.filter(other), removedHere: data.removedHere.filter(other) };
 }
 /** A kept recording, and when it is one that was left open too long to resume (#4745). */
 export type KeptRecording = KeptRecord & {
@@ -1561,6 +1568,13 @@ export class ActivityStore {
   /** This phone is deleting the activity, so a skipped edit of it is not news. */
   noteDeleting(id: string) {
     return this.write((data) => ({ ...data, removedHere: remember(data.removedHere, id) }));
+  }
+  /** That delete was never saved, or was discarded: the activity stays. */
+  forgetDeleting(id: string) {
+    return this.write((data) => ({
+      ...data,
+      removedHere: data.removedHere.filter((entry) => entry !== id),
+    }));
   }
   // Counts one server refusal against a queued item (an unchanged copy, in case it was edited
   // meanwhile): backoff until the fifth, then it is dead-lettered and the flush passes it over.

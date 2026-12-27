@@ -2173,3 +2173,13 @@ test('an accepted edit whose read-back failed is not settled (#5260)', async () 
   await syncTimes(store, 1, f);
   assertNewerShown(store, 4);
 });
+test('an undone delete changed elsewhere before the read-back is settled (#5260)', async () => {
+  const { store } = await changedBeforeReadBack(
+    async (store, log) => {
+      await store.removeLogs([log]);
+      await store.restoreLogs([{ ...log, id: id(900) }]);
+    },
+    (row) => (row.quantityMultiplier = 4),
+  );
+  assertNewerShown(store, 4);
+});
