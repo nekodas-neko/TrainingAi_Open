@@ -14,7 +14,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, isFoodLogDeletedError, FOOD_LOG_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, isFoodLogDeletedError, FOOD_LOG_DELETED_WARNING, SupplementDeletedError, isSupplementDeletedError, SUPPLEMENT_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites, lockRenameAccounts } from './exercise-name-tables'
@@ -7134,20 +7134,25 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
               errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'Invalid supplements payload: missing name' })
               continue
             }
-            await this.createSupplement(userId, {
-              id:              String(p.id),
-              name,
-              dose:            p.dose ? String(p.dose) : null,
-              defaultAmount:   typeof p.defaultAmount === 'number' ? p.defaultAmount : null,
-              unit:            typeof p.unit === 'string' ? p.unit : null,
-              reminderEnabled: Boolean(p.reminderEnabled),
-              startedOn:       typeof p.startedOn === 'string' ? p.startedOn : null,
-              stoppedOn:       typeof p.stoppedOn === 'string' ? p.stoppedOn : null,
-              dosePrompt:      Boolean(p.dosePrompt),
-              reminderTime:    p.reminderTime ? String(p.reminderTime) : null,
-              sortOrder:       typeof p.sortOrder === 'number' ? p.sortOrder : 0,
-              active:          p.active !== false,
-            })
+            try {
+              await this.createSupplement(userId, {
+                id:              String(p.id),
+                name,
+                dose:            p.dose ? String(p.dose) : null,
+                defaultAmount:   typeof p.defaultAmount === 'number' ? p.defaultAmount : null,
+                unit:            typeof p.unit === 'string' ? p.unit : null,
+                reminderEnabled: Boolean(p.reminderEnabled),
+                startedOn:       typeof p.startedOn === 'string' ? p.startedOn : null,
+                stoppedOn:       typeof p.stoppedOn === 'string' ? p.stoppedOn : null,
+                dosePrompt:      Boolean(p.dosePrompt),
+                reminderTime:    p.reminderTime ? String(p.reminderTime) : null,
+                sortOrder:       typeof p.sortOrder === 'number' ? p.sortOrder : 0,
+                active:          p.active !== false,
+              })
+            } catch (err) {
+              if (!isSupplementDeletedError(err)) throw err
+              warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: SUPPLEMENT_DELETED_WARNING })
+            }
           }
           processed++
         } else if (mut.domain === 'saved_meals') {
@@ -9094,9 +9099,15 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .onConflictDoUpdate({
         target: s.supplements.id,
         set: { ...rest, updatedAt: new Date() },
-        setWhere: eq(s.supplements.userId, userId),
+        // #5255: a deleted supplement takes no write, so the answer below can say so.
+        setWhere: and(eq(s.supplements.userId, userId), isNull(s.supplements.deletedAt)),
       })
       .returning()
+    if (!r && id) {
+      const [own] = await this.db.select({ deletedAt: s.supplements.deletedAt }).from(s.supplements)
+        .where(and(eq(s.supplements.id, id), eq(s.supplements.userId, userId))).limit(1)
+      if (own?.deletedAt) throw new SupplementDeletedError()
+    }
     return this.rowToSupplement(r)
   }
 

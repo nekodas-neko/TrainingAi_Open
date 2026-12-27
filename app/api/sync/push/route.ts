@@ -12,7 +12,7 @@ import { withUserWriteBarrier, CUT_OFF } from '@/lib/data/postgres/user-write-ba
 import { SUPERSEDED_WARNING, UNSTAMPED_WARNING } from '@trainingai/shared/sync/edited-at';
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service';
 import { logError } from '@/lib/observability/log-error'
-import { FOOD_LOG_DELETED_WARNING, LOST_READ_TEXT, SAVED_MEAL_DELETED_WARNING, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors';
+import { FOOD_LOG_DELETED_WARNING, LOST_READ_TEXT, SAVED_MEAL_DELETED_WARNING, STORED_WITHOUT_READ_WARNING, SUPPLEMENT_DELETED_WARNING } from '@trainingai/shared/errors';
 import { reportWithheldOnce, reportStoredWithoutReadOnce } from '@/lib/health/withheld-write-report';
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils';
 
@@ -161,9 +161,9 @@ async function handlePost(req: NextRequest) {
     for (const w of allWarnings.filter(x => x.warning === STORED_WITHOUT_READ_WARNING)) {
       reportStoredWithoutReadOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), w.domain === 'workout_log' ? 'set log (workout_log)' : 'workout finish (complete_workout)', [w.domain === 'workout_log' ? 'session phase' : 'session periodization'])
     }
-    // #4312, #5255: a write for a saved meal or a food the person deleted is skipped on purpose and settles on the phone;
+    // #4312, #5255: a write for a saved meal, food or supplement the person deleted is skipped on purpose and settles on the phone;
     // it is neither a lost value nor a fault, so it files no row (the phone may send it more than once).
-    const discarded = allWarnings.filter(w => w.warning !== SUPERSEDED_WARNING && w.warning !== UNSTAMPED_WARNING && w.warning !== STORED_WITHOUT_READ_WARNING && w.warning !== SAVED_MEAL_DELETED_WARNING && w.warning !== FOOD_LOG_DELETED_WARNING);
+    const discarded = allWarnings.filter(w => w.warning !== SUPERSEDED_WARNING && w.warning !== UNSTAMPED_WARNING && w.warning !== STORED_WITHOUT_READ_WARNING && w.warning !== SAVED_MEAL_DELETED_WARNING && w.warning !== FOOD_LOG_DELETED_WARNING && w.warning !== SUPPLEMENT_DELETED_WARNING);
     if (discarded.length) {
       reportServerError(
         new Error(`sync/push: ${discarded.length} mutation(s) had a value discarded — first: ${discarded[0].warning}`),

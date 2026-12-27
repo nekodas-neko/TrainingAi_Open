@@ -1956,3 +1956,30 @@ test('an edit already set aside in Sync health is dropped by Retry (#5255)', asy
   await store.retryRejected(store.failed()[0].id);
   assertDropped(store, log.id);
 });
+
+// The same for a supplement's own details (#5255).
+test('an edit to a supplement deleted elsewhere is dropped and leaves the list (#5255)', async () => {
+  const f = fixture();
+  const supplement = supplementSchema.parse({
+    id: id(160), name: 'Test tablet', sortOrder: 0, active: true, reminderEnabled: false,
+    reminderTime: null, loggedToday: false,
+  });
+  f.supplements.push(supplement);
+  const post = f.connection.post;
+  f.connection.post = async (path: string, body: unknown) => {
+    const [op] = (body as { mutations: typeof f.sent }).mutations ?? [];
+    if (op?.domain !== 'supplements') return post(path, body);
+    return { processed: 1, errors: [], warnings: [{ id: op.id, warning: 'skipped: the supplement was deleted' }] } as never;
+  };
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  assert.equal(store.view(date).supplements.length, 1);
+  f.supplements.length = 0;
+  await store.enqueue([{ domain: 'supplements', date, payload: { id: supplement.id, name: 'Renamed tablet' } }]);
+  await syncTimes(store, 1);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(store.view(date).supplements.length, 0);
+  assert.deepEqual(store.getSnapshot().setAside, [
+    'A supplement you changed had been deleted, so the change was not saved.',
+  ]);
+});

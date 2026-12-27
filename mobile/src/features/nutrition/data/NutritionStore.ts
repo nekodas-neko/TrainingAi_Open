@@ -1,5 +1,5 @@
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
-import { FOOD_LOG_DELETED_NOTICE } from '@trainingai/shared/errors';
+import { FOOD_LOG_DELETED_NOTICE, SUPPLEMENT_DELETED_NOTICE } from '@trainingai/shared/errors';
 import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
 import { readBatchAnswer, readPushAnswer } from '../../../core/sync/push-answer.ts';
 import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
@@ -1957,7 +1957,7 @@ export class NutritionStore {
       const refusals: { op: NutritionOperation; error: string }[] = [];
       unsent.forEach((op, index) => {
         const verdict = verdicts.get(op.id)!;
-        if (verdict.kind === 'accepted' && verdict.deletedLog) {
+        if (verdict.kind === 'accepted' && verdict.deletedRow) {
           skipped.push(op);
         } else if (verdict.kind === 'accepted') {
           accepted.add(op.id);
@@ -1988,7 +1988,7 @@ export class NutritionStore {
         }
       }
       if (skipped.length) {
-        await this.dropDeletedLogs(skipped);
+        await this.dropDeleted(skipped);
       }
       if (held) {
         throw held;
@@ -2049,36 +2049,46 @@ export class NutritionStore {
       throw pending;
     }
   }
-  // #5255: the server skipped these edits because their logs are deleted. Every queued edit of
-  // those logs goes, set-aside ones included, and so does the food from its day. A queued delete
-  // stays; where this phone is deleting the food anyway, there is nothing to tell.
-  private async dropDeletedLogs(skipped: NutritionOperation[]) {
+  // #5255: the server skipped these edits because their rows are deleted (all of one domain: food
+  // logs, or one supplement). Every queued edit of those rows goes, set-aside ones included, and so
+  // does the row from the phone's copy. A queued delete stays; where this phone is deleting the row
+  // anyway, there is nothing to tell.
+  private async dropDeleted(skipped: NutritionOperation[]) {
+    const domain = skipped[0].domain;
+    const supplement = domain === 'supplements';
     const ids = new Set(skipped.map((op) => String(op.payload.id)));
     await this.write((state) => {
       const deleting = new Set(
         state.operations
-          .filter((op) => op.domain === 'food_logs' && op.payload.deleted)
+          .filter((op) => op.domain === domain && op.payload.deleted)
           .map((op) => String(op.payload.id)),
       );
       return {
         operations: state.operations.filter(
-          (op) => !(op.domain === 'food_logs' && !op.payload.deleted && ids.has(String(op.payload.id))),
+          (op) => !(op.domain === domain && !op.payload.deleted && ids.has(String(op.payload.id))),
         ),
-        data: {
-          ...state.data,
-          days: Object.fromEntries(
-            Object.entries(state.data.days).map(([day, logs]) => [
-              day,
-              logs.filter((log) => !ids.has(log.id)),
-            ]),
-          ),
-        },
+        data: supplement
+          ? { ...state.data, supplements: state.data.supplements.filter((row) => !ids.has(row.id)) }
+          : {
+              ...state.data,
+              days: Object.fromEntries(
+                Object.entries(state.data.days).map(([day, logs]) => [
+                  day,
+                  logs.filter((log) => !ids.has(log.id)),
+                ]),
+              ),
+            },
         ...([...ids].some((id) => !deleting.has(id))
-          ? { setAside: addNotice(state.setAside, FOOD_LOG_DELETED_NOTICE) }
+          ? {
+              setAside: addNotice(
+                state.setAside,
+                supplement ? SUPPLEMENT_DELETED_NOTICE : FOOD_LOG_DELETED_NOTICE,
+              ),
+            }
           : {}),
       };
     });
-    this.changed({ logsOnly: true });
+    this.changed({ logsOnly: !supplement });
   }
   // Whether the read-back of a pushed change shows it; ChangeRefused when it does not.
   private async confirmUploaded(op: NutritionOperation, generation: number) {
@@ -2149,8 +2159,8 @@ export class NutritionStore {
       if (generation !== this.generation) {
         return;
       }
-      if (verdict.kind === 'accepted' && verdict.deletedLog) {
-        await this.dropDeletedLogs([op]);
+      if (verdict.kind === 'accepted' && verdict.deletedRow) {
+        await this.dropDeleted([op]);
         return;
       }
       // #4312: the server skipped this write because the meal was deleted. It is settled: leave the

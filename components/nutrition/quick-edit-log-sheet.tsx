@@ -9,7 +9,7 @@ import type { FoodLogWithItem } from '@trainingai/shared/types/nutrition'
 import { getLocalStore } from '@/lib/local-store'
 import { pushThenRevalidate } from '@/lib/local-store/push-then-revalidate'
 import { invalidateNutritionWrite } from '@/lib/cache-groups'
-import { announceDroppedFoodLogs } from '@/lib/local-store/dropped-food-log-signal'
+import { announceDroppedFoodLogs } from '@/lib/local-store/deleted-elsewhere-signal'
 import { QuantityEditor } from './quantity-editor'
 import { qtyFromInput, steppedQty, type QtyUnit } from './saved-meal-qty'
 

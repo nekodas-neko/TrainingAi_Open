@@ -190,6 +190,24 @@ describe.skipIf(!canRun)('food log edit after delete (#5255)', () => {
     expect(await count()).toBe(before)
   })
 
+  it('skips an edit to a deleted supplement the same way, and not a create', async () => {
+    const id = logId()
+    const supplement = (mut: string, name: string) => ({ id: mut, domain: 'supplements' as const, date: DAY, payload: { id, name } })
+    const made = await repo.pushMutations(ids.a, [supplement('s1', 'Test tablet')] as never)
+    expect(made.warnings ?? []).toEqual([])
+    await repo.deleteSupplement(id, ids.a)
+    const read = async () => (await pool.query(`SELECT name, active, updated_at, deleted_at FROM supplements WHERE id = $1`, [id])).rows[0]
+    const before = await read()
+
+    const res = await repo.pushMutations(ids.a, [supplement('s2', 'Renamed tablet')] as never)
+
+    expect(res.errors).toEqual([])
+    expect(res.processed).toBe(1)
+    expect(res.warnings).toEqual([{ id: 's2', domain: 'supplements', date: DAY, warning: 'skipped: the supplement was deleted' }])
+    expect(await read()).toEqual(before)
+    await pool.query(`DELETE FROM supplements WHERE id = $1`, [id])
+  })
+
   it('the web edit route answers a deleted log as deleted and writes nothing', async () => {
     const id = await made()
     await repo.deleteFoodLog(id, ids.a)
