@@ -3399,22 +3399,30 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         return this.rowToActivityLog(updated[0])
       }
       const [r] = data.startTime
-        ? await this.db.insert(s.activityLogs).values(values).onConflictDoUpdate({
+        ? await this.db.transaction(async x => {
+          await lockAccountRow(x as never, userId) // #5124: two of the person’s rows may be written
+          // #5264. A new activity never takes a deleted one's row and id: a queued save of the old
+          // one, sent afterwards, names that id and would overwrite the new one, route included. The
+          // tombstone gives up its minute instead, as an edit (#4311) and a web create (#5012) do.
+          // DV-19 asked that the new activity not be born deleted and that it reach every device:
+          // it is its own live row, and the tombstone's bumped `updated_at` takes the old one away.
+          await x.update(s.activityLogs)
+            .set({ startTime: null, updatedAt: new Date() })
+            .where(and(
+              eq(s.activityLogs.userId, userId),
+              eq(s.activityLogs.date, data.date),
+              eq(s.activityLogs.startTime, data.startTime!),
+              isNotNull(s.activityLogs.deletedAt),
+            ))
+          return x.insert(s.activityLogs).values(values).onConflictDoUpdate({
             target: [s.activityLogs.userId, s.activityLogs.date, s.activityLogs.startTime],
             targetWhere: isNotNull(s.activityLogs.startTime),
             // #5012. A new id never overwrites a live activity logged in the app. It still takes over
-            // a deleted row (DV-19) and a Health Connect import (#3044), and an edit of the same id
-            // goes through.
-            setWhere: sql`${s.activityLogs.deletedAt} IS NOT NULL OR ${s.activityLogs.externalSource} IS NOT NULL OR ${s.activityLogs.id} = excluded.id`,
-            // DV-19. The natural-identity index covers tombstones, so a new activity saved at the
-            // minute of a deleted one lands on the deleted row, and without this it stays deleted
-            // and never reaches any device. Only a DIFFERENT id revives it: a stale edit to the
-            // deleted activity itself is the same id, and delete keeps winning over that.
+            // a live Health Connect import (#3044), and an edit of the same id goes through. A row
+            // deleted since the statement above takes nothing: the push is retried.
+            setWhere: sql`(${s.activityLogs.externalSource} IS NOT NULL AND ${s.activityLogs.deletedAt} IS NULL) OR ${s.activityLogs.id} = excluded.id`,
             set: {
               ...set,
-              deletedAt: sql`CASE WHEN ${s.activityLogs.id} = excluded.id THEN ${s.activityLogs.deletedAt} ELSE NULL END`,
-              // #3309. The reason goes with the tombstone: a revived row has none.
-              deletedReason: sql`CASE WHEN ${s.activityLogs.id} = excluded.id THEN ${s.activityLogs.deletedReason} ELSE NULL END`,
               // #3044. An in-app save landing on a Health Connect row's minute makes it the in-app
               // log: without this it kept Health Connect's id, so the next sync rewrote it with
               // Health Connect's times and the sweep deleted it once that session went. An edit to
@@ -3423,6 +3431,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
               externalId: sql`CASE WHEN ${s.activityLogs.id} = excluded.id THEN ${s.activityLogs.externalId} ELSE NULL END`,
             },
           }).returning()
+        })
         : await this.db.insert(s.activityLogs).values(values).onConflictDoUpdate({
             target: s.activityLogs.id,
             set,
@@ -3476,7 +3485,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
   private async activityLogAt(userId: string, date: string, startTime: string): Promise<ActivityLog | null> {
     const [row] = await this.db.select().from(s.activityLogs)
-      .where(and(eq(s.activityLogs.userId, userId), eq(s.activityLogs.date, date), eq(s.activityLogs.startTime, startTime)))
+      // Live only: a deleted row is never the answer to a save (#5264).
+      .where(and(eq(s.activityLogs.userId, userId), eq(s.activityLogs.date, date), eq(s.activityLogs.startTime, startTime), isNull(s.activityLogs.deletedAt)))
       .limit(1)
     return row ? this.rowToActivityLog(row) : null
   }
