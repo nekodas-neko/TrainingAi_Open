@@ -1,4 +1,5 @@
 import { ACTIVITY_DELETED_NOTICE } from '@trainingai/shared/errors';
+import { fieldsBefore, overtaken } from '../../../core/sync/later-change.ts';
 import { wasSkippedForDeletedRow } from '../../../core/sync/push-answer.ts';
 import { sameActivityField, sameActivityValue } from '@trainingai/shared/validation/activity-log';
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run';
@@ -104,6 +105,9 @@ const localRow = z.object({
   // #5060: what was posted and not yet answered. The server may hold it, so before a later edit is
   // sent the server is asked for it: that is how the phone learns the id it was filed under.
   sent: activityPayload.optional(),
+  // #5265. The activity as it was before this edit, for the fields the edit carries, so a day that
+  // shows neither is known to hold a later change. Absent on a new activity.
+  before: z.record(z.string(), z.unknown()).optional(),
 });
 const localRun = z.object({
   date: z.string(),
@@ -191,8 +195,8 @@ function replaceRow<T extends { rejected?: Rejection; sent?: ActivityPayload }>(
 function filedUnder(data: Data, from: string, to: string): Data {
   return {
     ...data,
-    // The server gives a deleted row's id to a new activity at the same date and time, so what was
-    // remembered about that id is about an activity that no longer goes by it.
+    // A server from before #5264 gives a deleted row's id to a new activity at the same date and
+    // time, so what was remembered about that id is about an activity that no longer goes by it.
     ...forgetId(data, to),
     rows: data.rows
       .filter((row) => row.payload.id !== to)
@@ -427,6 +431,13 @@ export function sessionPayload(
       : {}),
     ...(session.notes.trim() ? { notes: session.notes.trim() } : {}),
   });
+}
+// Times come back with seconds ("07:15:00") where they may have been held without.
+function sameHeldValue(field: string, now: unknown, was: unknown) {
+  if ((field === 'startTime' || field === 'endTime') && typeof now === 'string') {
+    return now.slice(0, 5) === String(was).slice(0, 5);
+  }
+  return was === null ? now === null : sameActivityValue(field, now, was);
 }
 export function confirmedActivity(payload: ActivityPayload, rows: Record<string, unknown>[]) {
   return (
@@ -1183,11 +1194,13 @@ export class ActivityStore {
     this.invalidate();
     void this.sync();
   }
-  async saveRecord(payload: unknown) {
+  /** `held` is the activity an edit was made to, as the screen showed it. */
+  async saveRecord(payload: unknown, held?: object) {
     const record = activityPayload.parse(payload);
+    const before = held && fieldsBefore(held, Object.keys(record).filter((key) => key !== 'id'));
     await this.write((data) => {
       const kept = replaceRow(data.rows, record.id, data.setAside, 'activity');
-      return { ...data, rows: [...kept.rows, { payload: record, pending: true, sent: kept.sent }], setAside: kept.setAside };
+      return { ...data, rows: [...kept.rows, { payload: record, pending: true, sent: kept.sent, before }], setAside: kept.setAside };
     });
     this.invalidate();
     void this.sync();
@@ -1493,6 +1506,28 @@ export class ActivityStore {
         const confirmed = activityRow
           ? confirmedActivity(activityRow.payload, read.activityLogs ?? [])
           : read.fitnessTests?.find((log) => log.id === row.payload.id);
+        // #5265: the server took this edit, and the activity was changed again before this read.
+        // Sending it again would put this older edit over that change.
+        if (
+          !confirmed &&
+          activityRow &&
+          overtaken(
+            activityRow.before,
+            read.activityLogs?.find((log) => log.id === row.payload.id),
+            sameHeldValue,
+          )
+        ) {
+          await this.write((data) => ({
+            ...data,
+            rows: data.rows.filter(
+              (item) =>
+                item.payload.id !== row.payload.id ||
+                JSON.stringify(item.payload) !== JSON.stringify(row.payload),
+            ),
+          }));
+          this.confirmedInRun = true;
+          continue;
+        }
         if (
           !confirmed ||
           (!activityRow &&

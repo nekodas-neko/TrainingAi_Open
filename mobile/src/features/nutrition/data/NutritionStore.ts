@@ -42,6 +42,7 @@ import {
   applyDayCheckin,
   dayCheckinHasAnswers,
 } from '@trainingai/shared/validation/day-checkin';
+import { fieldsBefore, overtaken } from '../../../core/sync/later-change.ts';
 import { EVENING_SCALES } from '@trainingai/shared/types/day-checkin';
 import { SupplementLogSchema } from '@trainingai/shared/validation/supplement';
 import { z } from 'zod';
@@ -122,10 +123,10 @@ const operationSchema = MutationSchema.extend({
   // the payload: the server converts an edit against a merged-away food onto its keeper, and the
   // read-back then confirms it by grams instead of by quantity.
   sentServingG: z.number().positive().optional(),
-  // #5260. What the log held before this change, so a read-back showing neither that nor this
-  // change is known to be a later one. Null for a log this phone created; absent on a delete or a
-  // change saved by an earlier build, where the two cannot be told apart.
-  before: z.object({ quantityMultiplier: z.number(), mealTypeId: z.string() }).nullable().optional(),
+  // #5260/#5265. The fields this change writes as the row held them, so a read-back showing neither
+  // that nor this change is known to be a later one (`overtaken`). Null where there was no row;
+  // absent on a change the phone cannot judge, or one saved by an earlier build.
+  before: z.record(z.string(), z.unknown()).nullable().optional(),
   // #4429. A food log this phone created that no push has carried yet. Cleared (and saved) before
   // its first push is sent, so a delete queued after that always follows it; absent on a change
   // saved by an earlier build, which may already have been sent. While it is set the server has
@@ -357,22 +358,118 @@ function logConfirmed(state: NutritionState, op: NutritionOperation) {
   ) {
     return true;
   }
-  // #5260: the server took this change, and another phone or the web then changed the same log. A
-  // log this phone created has nothing earlier to show, so any other value is a later one.
+  // #5260: the server took this change, and another phone or the web then changed the same log.
+  return overtaken(op.before, found);
+}
+type ReadRows = {
+  foods: Food[];
+  meals: SavedMeal[];
+  supplements: Supplement[];
+  checkin: unknown;
+  answers: { planMealId: string }[];
+};
+function rowsOf(state: NutritionState, date: string): ReadRows {
+  return {
+    foods: state.data.foods,
+    meals: state.data.meals,
+    supplements: state.data.supplements,
+    checkin: state.data.checkins[date],
+    answers: state.data.answers[date] ?? [],
+  };
+}
+const itemKeys = (items: { foodItemId: string; quantityMultiplier: number }[]) =>
+  items.map((i) => `${i.foodItemId}:${i.quantityMultiplier}`).sort();
+const FOOD_KEYS = ['name', 'calories', 'proteinG', 'carbsG', 'fatG', 'servingSizeG'];
+// #5265. The row a change is about, in the shape its `before` is kept and compared in.
+function rowFor(rows: ReadRows, op: NutritionOperation): object | null {
+  const p = op.payload;
+  switch (op.domain) {
+    case 'food_items':
+      return rows.foods.find((x) => x.id === p.id) ?? null;
+    case 'saved_meals': {
+      const meal = rows.meals.find((x) => x.id === p.id);
+      return meal
+        ? { name: meal.name, servings: meal.servings, items: itemKeys(meal.items) }
+        : null;
+    }
+    case 'supplements':
+      return rows.supplements.find((x) => x.id === p.id) ?? null;
+    case 'supplement_logs': {
+      const s = rows.supplements.find((x) => x.id === p.supplementId);
+      // A row not ticked holds no dose, whatever else it carries.
+      const dose = s?.loggedToday ? s.loggedDose : null;
+      return s
+        ? {
+            loggedToday: !!s.loggedToday,
+            loggedDose: dose
+              ? {
+                  amount: dose.amount ?? null,
+                  unit: dose.unit ?? null,
+                  doseText: dose.doseText ?? null,
+                }
+              : null,
+          }
+        : null;
+    }
+    case 'day_checkins':
+      return rows.checkin && typeof rows.checkin === 'object' ? rows.checkin : null;
+    case 'plan_meal_answers':
+      return rows.answers.find((x) => x.planMealId === p.planMealId) ?? null;
+    default:
+      return null;
+  }
+}
+// The `before` of a change about to be queued, from the rows as the phone holds them. Deleting a
+// food, a meal or a supplement takes none: a row still listed after that is a stale read.
+function beforeOf(state: NutritionState, op: NutritionOperation) {
+  const p = op.payload;
+  const date = op.date;
+  const shown = {
+    ...state,
+    operations: state.operations.filter((x) => !deadLettered(x)),
+  };
+  const view = nutritionView(shown, date);
+  const row = rowFor(view, op);
+  // Without a read of the day, "no row" only means the phone has not looked.
+  const none = (read: string) => (state.loaded.includes(`${read}:${date}`) ? null : undefined);
+  switch (op.domain) {
+    case 'food_items':
+      return row ? fieldsBefore(row, FOOD_KEYS) : null;
+    case 'saved_meals':
+      return p.deleted ? undefined : row && { ...row };
+    case 'supplements':
+      return p.deleted
+        ? undefined
+        : row && fieldsBefore(row, Object.keys(p).filter((key) => key !== 'id'));
+    case 'supplement_logs':
+      // The view shows today's doses only; another day is confirmed by a read of its own.
+      return state.data.supplementDate === date && row ? { ...row } : undefined;
+    case 'day_checkins':
+      return row ? fieldsBefore(row, Object.keys(storedCheckin({ ...p }))) : none('checkin');
+    case 'plan_meal_answers':
+      return row
+        ? fieldsBefore(
+            row,
+            Object.keys(p.deleted ? row : p).filter((key) => key !== 'deleted'),
+          )
+        : none('answers');
+    default:
+      return undefined;
+  }
+}
+// Whether the read-back shows this change, or a later one made over it.
+function confirmedOperation(state: NutritionState, op: NutritionOperation) {
   return (
-    op.before !== undefined &&
-    (op.before === null ||
-      found.quantityMultiplier !== op.before.quantityMultiplier ||
-      found.mealTypeId !== op.before.mealTypeId)
+    showsOperation(state, op) || overtaken(op.before, rowFor(rowsOf(state, op.date), op))
   );
 }
-function confirmedOperation(state: NutritionState, op: NutritionOperation) {
+function showsOperation(state: NutritionState, op: NutritionOperation) {
   const p = op.payload;
   if (op.domain === 'food_items') {
     const food = state.data.foods.find((x) => x.id === p.id);
     return (
       food != null &&
-      ['name', 'calories', 'proteinG', 'carbsG', 'fatG', 'servingSizeG'].every(
+      FOOD_KEYS.every(
         (key) => p[key] == null || food[key] === p[key],
       )
     );
@@ -388,10 +485,7 @@ function confirmedOperation(state: NutritionState, op: NutritionOperation) {
       meal.name === expected.name &&
       meal.servings === expected.servings &&
       meal.items.length === expected.items.length &&
-      JSON.stringify(
-        expected.items.map((i) => `${i.foodItemId}:${i.quantityMultiplier}`).sort(),
-      ) ===
-        JSON.stringify(meal.items.map((i) => `${i.foodItemId}:${i.quantityMultiplier}`).sort())
+      JSON.stringify(itemKeys(expected.items)) === JSON.stringify(itemKeys(meal.items))
     );
   }
   if (op.domain === 'supplements') {
@@ -951,9 +1045,13 @@ export class NutritionStore {
       throw new Error('Check your account before saving nutrition.');
     }
     changes.forEach(assertSameAnswerDate);
-    const operations = changes.map((change) =>
-      operationSchema.parse({ ...change, id: this.uuid() }),
-    );
+    const operations = changes.map((change) => {
+      const op = operationSchema.parse({ ...change, id: this.uuid() });
+      // A food log's `before` comes from the caller, which holds the log itself.
+      return op.domain === 'food_logs'
+        ? op
+        : operationSchema.parse({ ...op, before: beforeOf(this.current, op) });
+    });
     const recorded = operations.filter(
       (op) => op.domain === 'food_logs' && !op.payload.deleted,
     );
