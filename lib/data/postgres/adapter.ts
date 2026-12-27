@@ -9765,8 +9765,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async upsertShadowReadiness(userId: string, record: import('@trainingai/shared/types').ShadowReadinessRecord) { return shadowReadinessSlice.upsertShadowReadiness(this.db, userId, record) }
   async getShadowReadiness(userId: string, from: string, to: string, modelVersion?: number) { return shadowReadinessSlice.getShadowReadiness(this.db, userId, from, to, modelVersion) }
   async getHrForWindow(userId: string, from: Date, to: Date) { return oura.getHrForWindow(this.db, userId, from, to) }
-  async getObservedHrProfile(userId: string, from: Date, to: Date, tz?: string) {
-    return tz ? oura.getObservedHrProfileForDay(this.db, userId, from, to, tz) : oura.getObservedHrProfile(this.db, userId, from, to)
+  async getObservedHrProfile(userId: string, from: Date, to: Date, tz?: string, expectedMax?: number) {
+    if (tz) return oura.getObservedHrProfileForDay(this.db, userId, from, to, tz, expectedMax)
+    return oura.getObservedHrProfile(this.db, userId, from, to, expectedMax == null ? undefined : { expectedMax, tz: DEFAULT_TZ })
   }
   async getZoneMinutesRange(userId: string, fromDay: string, toDay: string, tz: string, profile: { maxHr: number; restingHr: number }) { return oura.getZoneMinutesRange(this.db, userId, fromDay, toDay, tz, profile) }
   async insertRrIntervals(userId: string, rows: { at: Date; rrMs: number }[]) { return oura.insertRrIntervals(this.db, userId, rows) }

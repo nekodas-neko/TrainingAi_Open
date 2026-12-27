@@ -3,7 +3,8 @@
 // `getObservedHrProfile` merged about 90 days of heart rate on every call: 876 calls at 676 ms in
 // production, more database time than everything else together. Only today's readings can change
 // the answer within a day, so the window is split at the user's local midnight: the part before it
-// is worked out once and kept here as a count per bpm, and each call reads only the rest.
+// is worked out once and kept here as a count per bpm, and each call reads only the rest. Readings
+// above the age estimate are also counted per local day, for the two-day rule (#5236).
 //
 // **Why the split is exact, not close.** The profile is a count, a sum, and two k-th order
 // statistics over whole-number bpm values, all of which a count per bpm reproduces
@@ -20,9 +21,11 @@
 // need the entries in a shared store, or the invalidation sent to every instance.
 import { dateStrMidnightInTz, toAestDay } from '@trainingai/shared/date-utils'
 import { AGGREGATOR_COVER_MS } from '@trainingai/shared/health/hr-window-merge'
+import type { HrCount } from '@trainingai/shared/health/observed-hr'
 
-/** bpm → how many merged readings had that value. Never mutated once stored. */
-export type BpmCounts = ReadonlyMap<number, number>
+/** How many merged readings had each bpm value, those above the expected maximum per local day
+ *  (#5236). Never mutated once stored. */
+export type BpmCounts = readonly HrCount[]
 
 /** The strap rule's bucket, as `preferStrapBuckets` and the SQL both spell it. */
 export const STRAP_BUCKET_MS = 10_000
@@ -80,8 +83,10 @@ export function splitObservedWindow(from: Date, to: Date, tz: string): ObservedH
  *  Concurrent callers share one fill. A failed fill is not kept. */
 export function closedObservedCounts(
   userId: string, from: Date, split: ObservedHrSplit, fill: () => Promise<BpmCounts>, now = Date.now(),
+  /** What else the counts depend on: how their days were told apart. */
+  variant = '',
 ): Promise<BpmCounts> {
-  const key = `${userId}|${from.getTime()}|${split.closedEnd.getTime()}|${split.localDate}`
+  const key = `${userId}|${from.getTime()}|${split.closedEnd.getTime()}|${split.localDate}|${variant}`
   const hit = state.entries.get(key)
   if (hit && now - hit.filledAt <= MAX_AGE_MS) return hit.counts
   state.entries.delete(key)

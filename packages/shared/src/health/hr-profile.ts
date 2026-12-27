@@ -87,7 +87,8 @@ export function maxHrIsUnread(profile: HrProfile | null | undefined): boolean {
  * Every observed value comes from the corroboration rules in `observed-hr.ts`, so a stray spike
  * can never move the max: readings outside 30-220 bpm are dropped as sensor errors, and the max
  * is the k-th highest reading rather than the highest, so several corroborating readings are
- * needed to move it. Before this, two producers took a bare `Math.max` over raw readings and one
+ * needed to move it. A reading above the age estimate also needs a second day (#5236,
+ * `observedHrFromCounts`), because a false run of a few minutes corroborates itself. Before this, two producers took a bare `Math.max` over raw readings and one
  * of them persisted the result, making a single artefact a permanent ceiling.
  *
  * **Those rules now run in SQL, not here** (RV-181). `repo.getObservedHrProfile` returns one row
@@ -132,8 +133,10 @@ export async function resolveHrProfile(repo: WorkoutRepository, userId: string, 
   }
   let fitnessTestsUnread = false
   let sleepUnread = false
-  const [user, bodyMetrics, sleepSessions, observed, tests] = await Promise.all([
-    repo.getUserById(userId).catch(failed('user')),
+  const userRead = repo.getUserById(userId).catch(failed('user'))
+  // #5236: the observed read needs the age estimate, so it waits for the user.
+  const estimateRead = userRead.then((u) => hrMaxFromAge(ageFromDob(u?.dateOfBirth, new Date())))
+  const [bodyMetrics, sleepSessions, observed, tests, estimatedMax] = await Promise.all([
     repo.listBodyMetrics(userId, restingWindow.from, restingWindow.to).catch(failed('restingHr')),
     // #3612: the same window's sleep, for each reading's algorithm version. A failed read only loses the
     // version keying: the mean is then per source, exactly as before this read existed.
@@ -142,7 +145,7 @@ export async function resolveHrProfile(repo: WorkoutRepository, userId: string, 
       sleepUnread = true
       return []
     }),
-    repo.getObservedHrProfile(userId, observedFrom, observedTo, tz).catch((err: unknown) => {
+    estimateRead.then((expectedMax) => repo.getObservedHrProfile(userId, observedFrom, observedTo, tz, expectedMax)).catch((err: unknown) => {
       failed('observed')(err)
       return EMPTY_OBSERVED_HR
     }),
@@ -152,6 +155,7 @@ export async function resolveHrProfile(repo: WorkoutRepository, userId: string, 
       fitnessTestsUnread = true
       return []
     }),
+    estimateRead,
   ])
 
   // The same mean the running plan's zones are built from (#3216), so the two can't disagree.
@@ -159,7 +163,6 @@ export async function resolveHrProfile(repo: WorkoutRepository, userId: string, 
   const measuredRestingHr = meanRestingHr(bodyMetrics ?? [], nightAlgorithmVersion(sleepSessions))
   const restingHr = measuredRestingHr ?? DEFAULT_RESTING_HR
 
-  const estimatedMax = hrMaxFromAge(ageFromDob(user?.dateOfBirth, new Date()))
   // #2182: the zone ceiling is the owner's Cooper/age blend when a Cooper test exists (181 today); a
   // reliable observed max above it still wins, as it wins over the age estimate. `targetAnchorMax`,
   // the walk's and the fitness tests' anchor, is untouched: the walk band (TN-25) reads it, and

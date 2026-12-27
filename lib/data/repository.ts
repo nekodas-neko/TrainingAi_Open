@@ -1900,7 +1900,7 @@ export interface WorkoutRepository {
    *  (RV-181). With `tz`, the same answer with the part of the window before the user's local
    *  midnight worked out once a day rather than on every call (#3774); pass it whenever the window
    *  ends at "now" or is fixed for the day. */
-  getObservedHrProfile(userId: string, from: Date, to: Date, tz?: string): Promise<ObservedHrProfile>
+  getObservedHrProfile(userId: string, from: Date, to: Date, tz?: string, expectedMax?: number): Promise<ObservedHrProfile>
   /** Per-day time-in-HR-zone (seconds per zone) over a local-date range, reconcile-on-read cached
    *  in daily_zone_minutes. `today` is always recomputed (partial day). Server-derived, not synced. */
   getZoneMinutesRange(

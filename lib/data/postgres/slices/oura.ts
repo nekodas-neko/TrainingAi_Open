@@ -26,7 +26,7 @@ import { getOuraCloudSwitchDay } from './oura-cloud-tokens'
 import { createUserReadMemo, userReadMemosEnabled } from '../user-read-memo'
 import { dropSessionHrr } from '../session-hrr-memo'
 import { resolveDsToMs, LAG_PERCENTILE, type ClockAnchor, type ClockOffsets } from '@/lib/oura-ble/clock'
-import { CORROBORATION, MIN_RELIABLE_SAMPLES, PLAUSIBLE_MIN_BPM, PLAUSIBLE_MAX_BPM, observedHrFromCounts, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
+import { observedHrFromCounts, type HrCount, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
 import { redecodeJobKind, canFollowRunningRedecode } from '@/lib/oura-ble/redecode-job-kind'
 
 // Per-field provenance columns (migration 120) for the two multi-source Oura tables.
@@ -2100,33 +2100,6 @@ export async function getHrForWindow(db: Db, userId: string, from: Date, to: Dat
 }
 
 /**
- * The same profile `computeObservedHr` produces, computed in SQL — one row instead of the whole
- * window.
- *
- * RV-181. `getHrForWindow` was 565 s of 1,117 s of all database time over 25.2 days (12,591 calls,
- * 44.84 ms mean, 16,843 rows a call, 212 M rows total), and the great majority of that is the
- * seven callers of `resolveHrProfile`, each dragging back 90 days — 133,041 rows after the merge,
- * measured 2026-09-25 — to read six numbers off it.
- *
- * **Every rule `computeObservedHr` applies is reproduced here, and the equivalence is tested rather
- * than asserted** (`observed-hr-sql-equivalence.test.ts` runs both paths over the same rows):
- * `mergeHrSources` first — an aggregator row (Health Connect) is dropped when a device row lies
- * within `AGGREGATOR_COVER_MS` of it, and a ring row is dropped when a chest-strap row shares its
- * 10-second bucket; both coverage sets are built from rows *inside the window*, which is why each
- * subquery carries the same bounds as the outer one; then the plausible band; then `min`/`max` as k-th
- * order statistics **with multiplicity**, which `ORDER BY … OFFSET k-1 LIMIT 1` gives exactly and
- * `percentile_disc` does not. The mean comes back unrounded and TypeScript rounds it, so the
- * rounding rule stays in one language.
- *
- * **What this is NOT is the 8× win RV-181's evidence line implies**, and the difference is worth
- * stating because the number in that line is the reason to do the work. Sweep 51's "54 ms" was a
- * plain aggregate over the raw window — no strap merge. Measured against production on 2026-09-25:
- * that plain form is 67 ms, the merge-preserving form here is 225–260 ms warm, and the row fetch it
- * replaces is ~360 ms. So the saving is about a third of the database time, not seven eighths. The
- * rest of the win is that 133,041 rows stop crossing the wire and stop being materialised in Node
- * on every resolve.
- */
-/**
  * Each epoch's robust clock offset, computed in the database — one row per epoch instead of the
  * whole anchor log.
  *
@@ -2239,25 +2212,32 @@ export function mergedHrRowIsRead(
         ) @> h.timestamp)`
 }
 
-/** How many merged readings a slice of a window has at each bpm. `rows` is the slice `h` ranges
- *  over (`before` exclusive, `through` inclusive); `window` bounds the rows that decide them. */
+/** What tells the days above the expected maximum apart (#5236): see `observedHrFromCounts`. */
+export interface ObservedHrDayRule { expectedMax: number; tz: string }
+
+/** How many merged readings a slice of a window has at each bpm, those above `rule.expectedMax` per
+ *  local day. `rows` is the slice `h` ranges over (`before` exclusive, `through` inclusive); `window`
+ *  bounds the rows that decide them. */
 async function getMergedHrCounts(
   db: Db, userId: string, window: { from: Date; to: Date },
   rows: { from: Date; before: Date } | { from: Date; through: Date },
-): Promise<Map<number, number>> {
+  rule?: ObservedHrDayRule,
+): Promise<HrCount[]> {
   const upper = 'before' in rows ? sql`h.timestamp < ${rows.before}` : sql`h.timestamp <= ${rows.through}`
-  const res = await db.execute<{ bpm: number; n: number }>(sql`
-    SELECT h.bpm, count(*)::int AS n
+  const day = rule
+    ? sql`CASE WHEN h.bpm > ${rule.expectedMax}::float8 THEN to_char(h.timestamp AT TIME ZONE ${rule.tz}, 'YYYY-MM-DD') END`
+    : sql`NULL::text`
+  const res = await db.execute<{ bpm: number; day: string | null; n: number }>(sql`
+    SELECT h.bpm, ${day} AS day, count(*)::int AS n
     FROM oura_heartrate h
     WHERE h.user_id = ${userId}
       AND h.timestamp >= ${rows.from} AND ${upper}
       AND ${mergedHrRowIsRead(userId, window.from, window.to,
         { from: rows.from, to: 'before' in rows ? rows.before : rows.through })}
-    GROUP BY h.bpm
+    GROUP BY 1, 2
   `)
-  const counts = new Map<number, number>()
-  for (const r of (res as unknown as { rows: { bpm: number; n: number }[] }).rows) counts.set(Number(r.bpm), Number(r.n))
-  return counts
+  return (res as unknown as { rows: { bpm: number; day: string | null; n: number }[] }).rows
+    .map(r => [Number(r.bpm), Number(r.n), r.day])
 }
 
 /**
@@ -2270,71 +2250,33 @@ async function getMergedHrCounts(
  * while the cache is off (under test), runs the direct query.
  */
 export async function getObservedHrProfileForDay(
-  db: Db, userId: string, from: Date, to: Date, tz: string,
+  db: Db, userId: string, from: Date, to: Date, tz: string, expectedMax?: number,
 ): Promise<ObservedHrProfile> {
+  const rule = expectedMax == null ? undefined : { expectedMax, tz }
   const split = observedHrDayCacheEnabled() ? splitObservedWindow(from, to, tz) : null
-  if (!split) return getObservedHrProfile(db, userId, from, to)
+  if (!split) return getObservedHrProfile(db, userId, from, to, rule)
   // The kept part reads the window as ending at midnight. No row before `closedEnd` is decided by a
   // later one, so that is the same set the full window gives, and it does not move with `to`.
   const closed = await closedObservedCounts(userId, from, split, () => {
     observedHrQueryCounts.closedFill++
-    return getMergedHrCounts(db, userId, { from, to: split.midnight }, { from, before: split.closedEnd })
-  })
+    return getMergedHrCounts(db, userId, { from, to: split.midnight }, { from, before: split.closedEnd }, rule)
+  }, undefined, rule ? `${rule.expectedMax}|${rule.tz}` : '')
   observedHrQueryCounts.todayOnly++
-  const today = await getMergedHrCounts(db, userId, { from, to }, { from: split.closedEnd, through: to })
-  const counts = new Map(closed)
-  for (const [bpm, n] of today) counts.set(bpm, (counts.get(bpm) ?? 0) + n)
-  return observedHrFromCounts(counts)
+  const today = await getMergedHrCounts(db, userId, { from, to }, { from: split.closedEnd, through: to }, rule)
+  return observedHrFromCounts([...closed, ...today], rule)
 }
 
+/**
+ * The same profile `computeObservedHr` produces over `getHrForWindow`'s rows, from one count per bpm
+ * instead of the whole window (RV-181: the row fetch was 51% of all database time).
+ * `observed-hr-sql-equivalence.test.ts` runs both paths over the same rows. With `rule`, a reading
+ * above the expected maximum needs two local days (#5236), applied by `observedHrFromCounts`.
+ */
 export async function getObservedHrProfile(
-  db: Db, userId: string, from: Date, to: Date,
+  db: Db, userId: string, from: Date, to: Date, rule?: ObservedHrDayRule,
 ): Promise<ObservedHrProfile> {
-  const k = CORROBORATION
   observedHrQueryCounts.direct++
-  const rows = await db.execute<{
-    merged_count: number; sample_count: number
-    avg_bpm: string | null; highest: number | null; kth_max: number | null; kth_min: number | null
-  }>(sql`
-    WITH merged AS MATERIALIZED (
-      SELECT h.bpm
-      FROM oura_heartrate h
-      WHERE h.user_id = ${userId}
-        AND h.timestamp >= ${from} AND h.timestamp <= ${to}
-        AND ${mergedHrRowIsRead(userId, from, to)}
-    )
-    SELECT
-      (SELECT count(*) FROM merged)::int AS merged_count,
-      (SELECT count(*) FROM merged WHERE bpm >= ${PLAUSIBLE_MIN_BPM} AND bpm <= ${PLAUSIBLE_MAX_BPM})::int AS sample_count,
-      (SELECT avg(bpm) FROM merged WHERE bpm >= ${PLAUSIBLE_MIN_BPM} AND bpm <= ${PLAUSIBLE_MAX_BPM}) AS avg_bpm,
-      (SELECT max(bpm) FROM merged WHERE bpm >= ${PLAUSIBLE_MIN_BPM} AND bpm <= ${PLAUSIBLE_MAX_BPM}) AS highest,
-      (SELECT bpm FROM merged WHERE bpm >= ${PLAUSIBLE_MIN_BPM} AND bpm <= ${PLAUSIBLE_MAX_BPM}
-         ORDER BY bpm DESC OFFSET ${k - 1} LIMIT 1) AS kth_max,
-      (SELECT bpm FROM merged WHERE bpm >= ${PLAUSIBLE_MIN_BPM} AND bpm <= ${PLAUSIBLE_MAX_BPM}
-         ORDER BY bpm ASC  OFFSET ${k - 1} LIMIT 1) AS kth_min
-  `)
-  const r = (rows as unknown as { rows: Record<string, unknown>[] }).rows[0]
-  const mergedCount = Number(r?.merged_count ?? 0)
-  const sampleCount = Number(r?.sample_count ?? 0)
-  const outOfBandRejected = mergedCount - sampleCount
-
-  if (sampleCount === 0) {
-    return {
-      min: null, max: null, avg: null, sampleCount: 0, isReliable: false,
-      outOfBandRejected: mergedCount, highestPlausible: null,
-    }
-  }
-  const avg = Math.round(Number(r.avg_bpm))
-  const isReliable = sampleCount >= MIN_RELIABLE_SAMPLES
-  // Fewer readings than the corroboration depth: there is no k-th highest, so the profile reports
-  // the mean only — the same refusal `computeObservedHr` makes rather than falling back to a bare max.
-  if (sampleCount < k) {
-    return { min: null, max: null, avg, sampleCount, isReliable, outOfBandRejected, highestPlausible: null }
-  }
-  return {
-    min: Number(r.kth_min), max: Number(r.kth_max), avg, sampleCount, isReliable,
-    outOfBandRejected, highestPlausible: Number(r.highest),
-  }
+  return observedHrFromCounts(await getMergedHrCounts(db, userId, { from, to }, { from, through: to }, rule), rule)
 }
 
 // ── Time-in-HR-zone rollup cache (daily_zone_minutes, migration 129) ──────────────────────

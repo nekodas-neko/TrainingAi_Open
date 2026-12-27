@@ -22,7 +22,7 @@ vi.mock('@/lib/data', () => {
 })
 vi.mock('@trainingai/shared/health/hr-profile', async (orig) => ({
   ...(await orig<typeof import('@trainingai/shared/health/hr-profile')>()),
-  resolveHrProfile: async () => ({ zones: [], source: null }),
+  resolveHrProfile: async () => ({ zones: [], source: null, observed: {} }),
   hasHrSource: () => false,
 }))
 
