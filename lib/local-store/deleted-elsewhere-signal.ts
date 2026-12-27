@@ -1,6 +1,6 @@
 // #5255: the server skipped an edit because the row had been deleted elsewhere. The upload runs
 // behind the screen that made the edit, so this is how the person and that screen hear of it.
-import { ACTIVITY_DELETED_NOTICE, FOOD_LOG_DELETED_NOTICE, SUPPLEMENT_DELETED_NOTICE } from '@trainingai/shared/errors';
+import { ACTIVITY_DELETED_NOTICE, FOOD_LOG_DELETED_NOTICE, SLEEP_NIGHT_REMOVED_NOTICE, SUPPLEMENT_DELETED_NOTICE } from '@trainingai/shared/errors';
 
 type Listener = (ids: ReadonlySet<string>) => void;
 const listeners = new Set<Listener>();
@@ -30,4 +30,9 @@ export function announceDroppedSupplements(tell: boolean): void {
 export function announceDroppedActivities(tell: boolean): void {
   void import('@/lib/cache-groups').then(c => c.invalidateActivityWrites()).catch(() => {});
   if (tell) say(ACTIVITY_DELETED_NOTICE, 'activity-deleted');
+}
+
+export function announceRemovedNight(tell: boolean): void {
+  void import('@/lib/cache-groups').then(c => c.invalidateManualSleepWrite()).catch(() => {});
+  if (tell) say(SLEEP_NIGHT_REMOVED_NOTICE, 'sleep-night-removed');
 }

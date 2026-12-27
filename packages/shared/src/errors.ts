@@ -133,6 +133,11 @@ export function isActivityDeletedError(err: unknown): err is ActivityDeletedErro
   )
 }
 
+/** #5258. The `warnings` entry for a bedtime whose night has been removed. */
+export const SLEEP_NIGHT_REMOVED_WARNING = 'skipped: the night was removed'
+
+export const SLEEP_NIGHT_REMOVED_NOTICE = 'A bedtime you entered was for a night that had been removed, so it was not saved.'
+
 /**
  * There is deliberately **no separate `NotOwnedError` with its own status**, though the backlog
  * entry named one.

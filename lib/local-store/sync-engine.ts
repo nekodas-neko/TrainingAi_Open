@@ -7,9 +7,9 @@ import type { SyncDelta } from '@/lib/data/repository';
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role';
 import { asRpeSource } from '@trainingai/shared/workout/rpe-source';
 import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at';
-import { ACTIVITY_DELETED_WARNING, FOOD_LOG_DELETED_WARNING, SUPPLEMENT_DELETED_WARNING } from '@trainingai/shared/errors';
+import { ACTIVITY_DELETED_WARNING, SLEEP_NIGHT_REMOVED_WARNING, FOOD_LOG_DELETED_WARNING, SUPPLEMENT_DELETED_WARNING } from '@trainingai/shared/errors';
 import { pendingDeletedIds } from '@trainingai/shared/sync/pending-deletes';
-import { announceDroppedActivities, announceDroppedFoodLogs, announceDroppedSupplements } from './deleted-elsewhere-signal';
+import { announceDroppedActivities, announceRemovedNight, announceDroppedFoodLogs, announceDroppedSupplements } from './deleted-elsewhere-signal';
 import type {
   LocalBodyMetric, LocalMoodLog, LocalSleepSession,
   LocalWorkoutSession, LocalActivityLog, LocalFitnessTest, LocalPrescribedRun, LocalProgram, LocalProgressionStyle,
@@ -1179,6 +1179,8 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
   const droppedLogs = new Set<string>();
   const droppedSupplements = new Set<string>();
   const droppedActivities = new Set<string>();
+  let removedNights = 0;
+  let tellRemovedNight = false;
   let anyRequestOk = false;
 
   for (let i = 0; i < pending.length; i += PUSH_CHUNK_SIZE) {
@@ -1228,7 +1230,8 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
     confirmed.push(...chunk.filter(m => !failed.has(m.id)));
     for (const w of result.warnings ?? []) {
       if (w.id && w.warning === SUPERSEDED_WARNING && !failed.has(w.id)) superseded.add(w.id);
-      if (w.id && (w.warning === FOOD_LOG_DELETED_WARNING || w.warning === SUPPLEMENT_DELETED_WARNING || w.warning === ACTIVITY_DELETED_WARNING) && !failed.has(w.id)) {
+      if (w.id && (w.warning === FOOD_LOG_DELETED_WARNING || w.warning === SUPPLEMENT_DELETED_WARNING || w.warning === ACTIVITY_DELETED_WARNING
+        || w.warning === SLEEP_NIGHT_REMOVED_WARNING) && !failed.has(w.id)) {
         skippedDeleted.add(w.id);
       }
     }
@@ -1430,7 +1433,18 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
     } else if (m.domain === 'manual_bedtime') {
       // #2547. The card wrote the bedtime to the night's local row as 'pending'; without this the
       // row stayed pending and every later pull skipped it.
-      await store.markManualBedtimeSynced(m.date, batchIds);
+      if (!skippedDeleted.has(m.id)) {
+        await store.markManualBedtimeSynced(m.date, batchIds);
+      } else {
+        // #5258. A night this phone has queued to enter again on that date is left alone.
+        const nights = (await store.getQueuedMutationsForDomain(userId, 'manual_sleep')).filter(n => n.date === m.date);
+        const entering = nights.some(n => !n.payload.deleted);
+        if (!entering) await store.dropRemovedNightLocally(m.date);
+        // Clearing a bedtime loses nothing, and neither does one for a night this phone removed.
+        const tell = m.payload.at != null && !nights.some(n => n.payload.deleted);
+        removedNights++;
+        tellRemovedNight ||= tell;
+      }
     } else if (m.domain === 'oura_daily_summary') {
       await store.markOuraDailySummarySynced(m.date);
     } else if (m.domain === 'oura_daily_derived') {
@@ -1459,6 +1473,7 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
   if (droppedLogs.size) announceDroppedFoodLogs(droppedLogs, await deletedElsewhere('food_logs', droppedLogs));
   if (droppedSupplements.size) announceDroppedSupplements(await deletedElsewhere('supplements', droppedSupplements));
   if (droppedActivities.size) announceDroppedActivities(await deletedElsewhere('activity_logs', droppedActivities));
+  if (removedNights) announceRemovedNight(tellRemovedNight);
 
   await store.deleteMutations(confirmedIds);
 

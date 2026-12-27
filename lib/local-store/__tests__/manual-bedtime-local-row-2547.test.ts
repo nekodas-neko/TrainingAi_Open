@@ -154,3 +154,15 @@ describe('the two call sites that make it matter', () => {
     expect(src).toMatch(/markManualBedtimeSynced\(m\.date, batchIds\)/)
   })
 })
+
+describe('a night the server says is removed (#5258)', () => {
+  it('leaves the card, and the row can be pulled over again', async () => {
+    await store().setManualSleepStartLocally(NIGHT, BEDTIME)
+
+    await store().dropRemovedNightLocally(NIGHT)
+
+    const after = all(`SELECT manual_sleep_start AS m, sync_status AS s, deleted_at AS gone FROM sleep_sessions WHERE date=?`, NIGHT)[0]
+    expect(after.gone).not.toBeNull()
+    expect(after).toMatchObject({ m: null, s: 'synced' })
+  })
+})

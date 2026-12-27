@@ -14,7 +14,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, isFoodLogDeletedError, FOOD_LOG_DELETED_WARNING, SupplementDeletedError, isSupplementDeletedError, SUPPLEMENT_DELETED_WARNING, ActivityDeletedError, isActivityDeletedError, ACTIVITY_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, isFoodLogDeletedError, FOOD_LOG_DELETED_WARNING, SupplementDeletedError, isSupplementDeletedError, SUPPLEMENT_DELETED_WARNING, ActivityDeletedError, isActivityDeletedError, ACTIVITY_DELETED_WARNING, SLEEP_NIGHT_REMOVED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites, lockRenameAccounts } from './exercise-name-tables'
@@ -4554,6 +4554,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return { id, shadowed: !visible.some(r => r.id === id) }
   }
 
+  /** Whether this day holds sleep rows of this user's and every one of them is removed. */
+  private async sleepNightRemoved(userId: string, date: string): Promise<boolean> {
+    const rows = await this.db.select({ deletedAt: s.sleepSessions.deletedAt }).from(s.sleepSessions)
+      .where(and(eq(s.sleepSessions.userId, userId), eq(s.sleepSessions.date, date)))
+    return rows.length > 0 && rows.every(r => r.deletedAt != null)
+  }
+
   /**
    * Q-519 — record (or clear, with `null`) the bedtime the user remembers for a night the ring did
    * not observe.
@@ -7668,7 +7675,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           }
           const saved = await this.setManualSleepStart(userId, mut.date.replace(/\//g, '-'), at)
           if (!saved) {
-            throw new Error(`manual_bedtime: no sleep session for ${mut.date}`)
+            // #5258: a day whose every night was removed will not take this bedtime on any retry.
+            if (!(await this.sleepNightRemoved(userId, mut.date.replace(/\//g, '-')))) {
+              throw new Error(`manual_bedtime: no sleep session for ${mut.date}`)
+            }
+            warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: SLEEP_NIGHT_REMOVED_WARNING })
           }
           processed++
         } else if (mut.domain === 'partial_night') {
