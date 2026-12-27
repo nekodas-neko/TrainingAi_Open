@@ -5,7 +5,8 @@ import { moderateIntensityBpm, zoneMaxFromTests } from '../../packages/shared/sr
 export interface MaxHrExport {
   expectedMax: number
   restingHr: number
-  cooperPeak?: number | null
+  /** 0 when no test sets the ceiling. */
+  cooperPeak: number | null
   /** [local day, bpm, readings, seconds] */
   rows: [string, number, number, number][]
 }
@@ -19,8 +20,12 @@ export interface TwoDayReport {
 
 export function countTwoDayRule(data: MaxHrExport): TwoDayReport {
   const { expectedMax, restingHr, rows } = data
-  if (!Number.isFinite(expectedMax) || !Number.isFinite(restingHr) || !Array.isArray(rows)) {
-    throw new Error('the export needs expectedMax, restingHr and rows')
+  if (![expectedMax, restingHr, data.cooperPeak].every((v) => Number.isFinite(v))) {
+    throw new Error('set expected_max, resting_hr and cooper_peak (0 if none) in the SQL params first')
+  }
+  // An unset time zone selects nothing, which would read as "nothing moves".
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('the export holds no readings: check tz in the SQL params')
   }
   const counts = rows.map(([day, bpm, n]) => [bpm, n, day] as const)
   const tests = data.cooperPeak

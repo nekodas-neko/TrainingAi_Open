@@ -5,13 +5,14 @@
 --   psql "$DATABASE_URL" -At -f scripts/tuning/max-hr-two-days-5236.sql > export.json
 --   the same text through /api/admin/db-query                            (production, the Orchestrator)
 --
--- Set the four values in `params` first, from /api/hr-profile: `estimatedMax`, `restingHr`, and the
--- Cooper peak if a test sets the ceiling (else NULL). The views are row-scoped to the owner.
+-- Set all four values in `params` first: the time zone, then from /api/hr-profile `estimatedMax`,
+-- `restingHr` and the Cooper peak if a test sets the ceiling (0 if none does). Left NULL, the script
+-- refuses the export. The views are row-scoped to the owner.
 -- Heart rate is merged as `mergeHrSources` does. A reading's seconds are the gap to the next one, at
--- most 120; the longer gap allowed inside a workout and the sparse-source filter are not applied, so
+-- most 120. The longer gap allowed inside a workout and the sparse-source filter are not applied, so
 -- the minutes are close, not exact.
 WITH params AS (
-  SELECT 'Australia/Brisbane'::text AS tz, 190 AS expected_max, 60 AS resting_hr, NULL::int AS cooper_peak
+  SELECT NULL::text AS tz, NULL::int AS expected_max, NULL::int AS resting_hr, NULL::int AS cooper_peak
 ),
 bounds AS (
   SELECT ((now() AT TIME ZONE tz)::date - 90)::timestamp AT TIME ZONE tz AS from_at FROM params
@@ -25,14 +26,12 @@ strap AS (
   SELECT DISTINCT date_bin('10 seconds', at, timestamptz '1970-01-01 00:00:00+00') AS bucket
   FROM rows_in WHERE source = 'chest_strap'
 ),
-device AS (
-  SELECT at FROM rows_in WHERE source NOT IN ('health_connect', 'apple_health')
-),
 merged AS (
   SELECT r.at, r.bpm FROM rows_in r
   WHERE (r.source NOT IN ('health_connect', 'apple_health') OR NOT EXISTS (
-          SELECT 1 FROM device d
-          WHERE d.at >= r.at - interval '5 minutes' AND d.at <= r.at + interval '5 minutes'))
+          SELECT 1 FROM claude_ro.oura_heartrate d
+          WHERE d.source IS DISTINCT FROM 'health_connect' AND d.source IS DISTINCT FROM 'apple_health'
+            AND d.timestamp >= r.at - interval '5 minutes' AND d.timestamp <= r.at + interval '5 minutes'))
     AND (r.source = 'chest_strap' OR NOT EXISTS (
           SELECT 1 FROM strap s
           WHERE s.bucket = date_bin('10 seconds', r.at, timestamptz '1970-01-01 00:00:00+00')))
