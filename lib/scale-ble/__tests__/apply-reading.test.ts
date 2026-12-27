@@ -107,7 +107,7 @@ describe('applyScaleReadingToBodyMetrics', () => {
     await applyScaleReadingToBodyMetrics(repo, 'u1', {
       measuredAt: new Date('2026-07-28T08:00:00Z'), tz: TZ, weightKg: 82.4,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      composition: { bodyFatPct: 17.1, bmrKcal: 1795 } as any,
+      composition: { bodyFatPct: 17.1, bmrKcal: 1795 } as any, profile: null,
     })
     const written = upsertBodyMetrics.mock.calls[0][1][0]
     expect(written.weightKg).toBe(82.4)
@@ -119,7 +119,7 @@ describe('applyScaleReadingToBodyMetrics', () => {
     await applyScaleReadingToBodyMetrics(repo, 'u1', {
       measuredAt: new Date('2026-07-28T08:00:00Z'), tz: TZ, weightKg: 82.4,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      composition: { bodyFatPct: 18.2, bmrKcal: 1810 } as any,
+      composition: { bodyFatPct: 18.2, bmrKcal: 1810 } as any, profile: null,
     })
     const written = upsertBodyMetrics.mock.calls[0][1][0]
     expect(written.bodyFatPct).toBe(18.2)
