@@ -1,7 +1,7 @@
 // #3374 — the Sleep Score's HRV part and its normal read our overnight HRV, and the source's average
 // where a night has none. The plan's sleep-score trend does not move with it. Made-up numbers.
 import { describe, expect, it } from 'vitest'
-import { computeSleepScore, sleepScoreBaselines } from '../sleep-score'
+import { computeSleepScore, sleepScoreBaselines, SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS as WINDOW } from '../sleep-score'
 import { nightSessions } from '../sleep-night'
 import { sleepScoreTrendReading } from '../sleep-trend'
 import { buildSleepAudit } from '../score-audit/sleep'
@@ -45,6 +45,41 @@ describe('the Sleep Score reads our overnight HRV (#3374)', () => {
     const tonight = night(11)
     expect(sleepScoreBaselines(priors, TZ, tonight).hrvBaselineMs).toBe(70)
     expect(hrvPart(tonight)).toBe(hrvPart(tonight, priors.map(p => ({ ...p, overnightHrvMs: null }))))
+  })
+
+  it('shows the number of nights that went into the normal, source-average ones counted among them', () => {
+    // 36 prior nights, so the trailing window drops the oldest. Every third has only the source's average,
+    // one has no HRV at all, and one is another device's.
+    const history = Array.from({ length: 36 }, (_, i): SleepSession => {
+      const date = new Date(Date.UTC(2026, 6, 1 + i)).toISOString().slice(0, 10)
+      const mid = Date.parse(`${date}T00:00:00+10:00`)
+      return {
+        ...night(1), id: `h${i}`, date, sleepStart: new Date(mid - 1.5 * HOUR), sleepEnd: new Date(mid + 6.5 * HOUR),
+        hrvSource: i === 30 ? 'garmin' : 'oura_cloud', averageHrvMs: i === 31 ? undefined : 60 + i,
+        overnightHrvMs: i === 31 || i % 3 === 0 ? null : 30 + i,
+      }
+    })
+    const tonight = { ...night(20, { overnightHrvMs: 50 }), hrvSource: 'oura_cloud' }
+    const used = history.filter(s => s.hrvSource === 'oura_cloud' && s.averageHrvMs != null).slice(-WINDOW)
+    const averaged = used.filter(s => s.overnightHrvMs == null).length
+    expect(used).toHaveLength(WINDOW)
+    expect(averaged).toBeGreaterThan(2)
+    const values = used.map(s => s.overnightHrvMs ?? s.averageHrvMs!).sort((a, b) => a - b)
+
+    const b = sleepScoreBaselines(history, TZ, tonight)
+    expect(b.hrvBaselineNights).toBe(used.length)
+    expect(b.hrvBaselineAverageNights).toBe(averaged)
+    expect(b.hrvBaselineMs).toBe((values[values.length / 2 - 1] + values[values.length / 2]) / 2)
+
+    const audit = buildSleepAudit({ date: tonight.date, tz: TZ, sleepSessions: [...history, tonight], derived: null })
+    const said = JSON.stringify(audit)
+    expect(said).toContain(`from ${used.length} prior nights. ${averaged} of the prior nights are on the source's average`)
+    expect(said).toContain(`${used.length} prior nights qualify`)
+    expect(said).not.toContain('prior-night mean')
+
+    // A night without our figure is judged on source averages, so every night in its normal is one.
+    const bare = sleepScoreBaselines(history, TZ, { ...tonight, overnightHrvMs: null })
+    expect(bare.hrvBaselineAverageNights).toBe(bare.hrvBaselineNights)
   })
 
   it('a split night keeps the main period figure rather than averaging it away', () => {

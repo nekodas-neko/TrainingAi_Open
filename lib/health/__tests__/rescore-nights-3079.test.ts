@@ -302,6 +302,17 @@ describe('writeOuraCloudData brackets a sleep write with the re-score', () => {
 
 // #3374: only the Sleep Score reads our overnight HRV, so a change to it alone owes nothing else.
 describe('our overnight HRV arriving or changing on a night (#3374)', () => {
+  it('writes nothing when the figure is the one already there', async () => {
+    const today = todayInTz(TZ)
+    const { repo, calls, setSessions } = makeRepo(today)
+    setSessions(s => s.map(n => ({ ...n, overnightHrvMs: 40 })))
+    await withNightRescore(repo, 'u1', async () => {
+      setSessions(s => s.map(n => ({ ...n, overnightHrvMs: 40 })))
+    })
+    expect(calls.upserts).toEqual([])
+    expect(calls.cleared).toEqual([])
+  })
+
   it('re-scores sleep only: readiness and the battery anchor are not touched', async () => {
     const today = todayInTz(TZ)
     const { repo, calls, derived, battery, setSessions } = makeRepo(today)
