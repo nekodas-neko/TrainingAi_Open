@@ -50,8 +50,9 @@ restore_and_check() {
   local dump="$1" scratch="$2" expected_migrations="${3:-}"
   local dump_tables
   require_empty_db "$scratch" "The scratch database" || return 1
-  # A table appears twice in the list, as `TABLE` (its definition) and `TABLE DATA` (its rows).
-  dump_tables="$("$PG_RESTORE" --list "$dump" | awk '$4 == "TABLE" && $5 != "DATA"' | wc -l)"
+  # A table appears twice in the list, as `TABLE` (its definition) and `TABLE DATA` (its rows), and a
+  # partition a third time, as `TABLE ATTACH`.
+  dump_tables="$("$PG_RESTORE" --list "$dump" | awk '$4 == "TABLE" && $5 != "DATA" && $5 != "ATTACH"' | wc -l)"
   if ! "$PG_RESTORE" --no-owner --no-privileges --exit-on-error --dbname="$scratch" "$dump" \
       2> "$WORK/restore.log"; then
     echo "::error::The dump did not restore into an empty database, so it is not a usable backup."
@@ -62,7 +63,7 @@ restore_and_check() {
   CHECK_MIGRATIONS="$("$PSQL" "$scratch" -XAtc 'select count(*) from schema_migrations')"
   CHECK_ROWS="$("$PSQL" "$scratch" -XAtc "
     select coalesce(sum((xpath('/row/n/text()',
-             query_to_xml(format('select count(*) as n from %I.%I', schemaname, tablename), false, true, '')
+             query_to_xml(format('select count(*) as n from only %I.%I', schemaname, tablename), false, true, '')
            ))[1]::text::bigint), 0)
     from pg_tables where schemaname not in ('pg_catalog', 'information_schema')")"
 
@@ -77,4 +78,70 @@ restore_and_check() {
     for p in "${problems[@]}"; do echo "::error::Restore check failed: $p."; done
     return 1
   fi
+}
+
+# Empties the database it runs in, back to what `createdb` gives, so that nothing newer than the
+# backup is left behind. `pg_restore --clean` can't do this: it drops only what the backup lists,
+# and Postgres refuses once a newer table or view depends on one of those (#5233).
+# Not touched, because a dump of one database does not carry them either: roles, database settings
+# (`claude_ro`'s owner id) and database grants. Database-wide default privileges are different: the
+# dump does carry the backup's, but newer ones are not reset here. db-restore.sh names them.
+EMPTY_DATABASE_SQL="$(cat <<'SQL'
+-- As the dump sets them a few lines further down: waiting for the app is fine, giving up is not.
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+DO $empty$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT extname AS n FROM pg_catalog.pg_extension WHERE extname <> 'plpgsql' LOOP
+    EXECUTE pg_catalog.format('DROP EXTENSION IF EXISTS %I CASCADE', r.n);
+  END LOOP;
+  FOR r IN SELECT evtname AS n FROM pg_catalog.pg_event_trigger LOOP
+    EXECUTE pg_catalog.format('DROP EVENT TRIGGER %I', r.n);
+  END LOOP;
+  FOR r IN SELECT pubname AS n FROM pg_catalog.pg_publication LOOP
+    EXECUTE pg_catalog.format('DROP PUBLICATION %I', r.n);
+  END LOOP;
+  FOR r IN SELECT fdwname AS n FROM pg_catalog.pg_foreign_data_wrapper LOOP
+    EXECUTE pg_catalog.format('DROP FOREIGN DATA WRAPPER %I CASCADE', r.n);
+  END LOOP;
+  PERFORM pg_catalog.lo_unlink(oid) FROM pg_catalog.pg_largeobject_metadata;
+  FOR r IN SELECT nspname AS n FROM pg_catalog.pg_namespace
+           WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' LOOP
+    EXECUTE pg_catalog.format('DROP SCHEMA IF EXISTS %I CASCADE', r.n);
+  END LOOP;
+END
+$empty$;
+CREATE SCHEMA public AUTHORIZATION pg_database_owner;
+COMMENT ON SCHEMA public IS 'standard public schema';
+GRANT USAGE ON SCHEMA public TO PUBLIC;
+SQL
+)"
+
+# Write one SQL file that replaces a database with the dump: BEGIN, empty it, load the dump with its
+# owners and grants, COMMIT. Nothing is touched here. It fails unless the whole dump was written.
+write_replacement_sql() {
+  local dump="$1" out="$2"
+  # --single-transaction makes pg_restore write the one BEGIN and COMMIT itself (and none of its own
+  # around large objects, which would commit the emptying early).
+  if ! "$PG_RESTORE" --single-transaction --file="$WORK/dump.sql" "$dump" 2> "$WORK/render.log"; then
+    echo "::error::The backup could not be written out as SQL. Production has not been touched."
+    tail -20 "$WORK/render.log"
+    return 1
+  fi
+  # pg_restore's closing lines. A file that stops early lacks them.
+  if ! tail -n 12 "$WORK/dump.sql" | grep -qx -- '-- PostgreSQL database dump complete' ||
+     ! tail -n 12 "$WORK/dump.sql" | grep -qx 'COMMIT;'; then
+    echo "::error::The restore SQL is cut short. Production has not been touched."
+    return 1
+  fi
+  # The emptying goes straight after the first BEGIN, which comes before any of the dump's content.
+  EMPTY_DATABASE_SQL="$EMPTY_DATABASE_SQL" awk '
+    { print }
+    !done && $0 == "BEGIN;" { print ENVIRON["EMPTY_DATABASE_SQL"]; done = 1 }
+    END { if (!done) exit 1 }
+  ' "$WORK/dump.sql" > "$out" || {
+    echo "::error::The restore SQL opens no transaction. Production has not been touched."
+    return 1
+  }
 }

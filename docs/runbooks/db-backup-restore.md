@@ -47,19 +47,71 @@ without one.
 - **`target: production`** replaces the live database with the backup. Everything written since
   that backup is lost, including ring data the ring won't send again. So it is **confirm-first,
   every time, on the owner's say-so**, and needs `confirm` set to exactly `restore production`. It
-  first checks the backup restores, then backs up production as it is now
-  (`trainingai-pre-restore-…`, kept on the run). Then it restores in one transaction: on any error,
-  or if the job is cancelled, production is left as it was. It waits for the app's in-flight
-  queries, and the app's requests wait while it runs.
-- **After a production restore,** restart the app: Release with `rollback_to` set to the current
-  tag. Migrations newer than the backup re-run on that start.
+  first checks the backup restores, writes the whole restore out as SQL, and backs up production as
+  it is now (`trainingai-pre-restore-…`, kept on the run). Then it restores in one transaction: on
+  any error, or if the job is cancelled, production is left as it was. It waits for the app's
+  in-flight queries, and the app's requests wait while it runs. **Anything the app writes after the
+  pre-restore backup and before the restore takes its locks is lost, and is in neither backup.**
+  "Unchanged" is only said when a statement failed. If the connection is lost, or the job is
+  cancelled or times out while replacing, the outcome is unknown. The log prints the object id of
+  `schema_migrations` before it starts; run `select 'schema_migrations'::regclass::oid` on
+  production. A **different** number means the restore landed, the **same** number means it did
+  not. (The migrations listed can't tell: both sides match when none has run since the backup.)
+- **Which version to run against the restored data.** Every start applies whatever migrations the
+  running release has and the database doesn't record. So:
+  - **The release, or its migration, is why you are restoring:** first **Release** with
+    `rollback_to` set to the tag **before** it, and wait for that to finish. Then restore. Then run
+    the same `rollback_to` again to restart it. The bad code never runs against the restored data.
+    Restarting the current tag instead would apply the bad migration again. Don't release `main`
+    again until it is fixed. Check [the owner manual](../owner-manual.md) for limits on how far
+    back the server may go.
+  - **Something else caused it** (a mistaken bulk change, say): restore, then `rollback_to` the
+    current tag. Migrations newer than the backup re-run on that start.
+
+  `rollback_to` redeploys that tag's commit, takes no backup and makes no tag (`release.yml`). When
+  the tag is already live, its "production serves this commit" check passes at once, so confirm in
+  Railway that a new deployment started.
 - **To undo a production restore,** run it again with `backup` set to that run's
   `trainingai-pre-restore-…` name.
 - `backup` blank means the newest backup (pre-restore copies excluded). Otherwise give the exact
   file name.
 
 By hand, without GitHub: download the artifact, run
-`gpg --decrypt -o backup.dump trainingai-….dump.gpg` with the passphrase, then `pg_restore` as below.
+`gpg --decrypt -o backup.dump trainingai-….dump.gpg` with the passphrase, then `pg_restore` **18**
+into a new Postgres **18** database (below). `pg_dump` 18 makes these backups, and older tools and
+servers can't read them.
+
+### What a production restore does to the database (#5233)
+
+It **empties** the database and loads the backup into it, in one transaction: every schema,
+extension, publication and large object goes, then `public` is made again as a new database has it.
+So it works however far production has moved on since the backup (a newer table or view depending on
+an old one used to stop it), and nothing newer is left behind. `schema_migrations` is the backup's,
+so the next start applies the newer migrations again.
+
+The SQL is written to a file and checked for its closing lines before production is touched, and the
+file opens and commits its own transaction, so a file that stops early commits nothing.
+
+It does not change what a dump of one database doesn't carry: roles, database settings (the
+`claude_ro` owner id) and database grants. A dump does carry database-wide default privileges, so
+the backup's are loaded, but ones added since are not reset: the restore prints a warning naming any
+that are set. No migration sets any. The restore fails, and changes nothing, if the backup names a
+role the server no longer has.
+
+`scripts/__tests__/db-restore.test.ts` runs the whole path against a local server, including a
+failure half way, SQL cut short and a job killed mid-restore. It is skipped, saying so, without a
+local `DATABASE_URL`, gpg, or client tools of the server's major version; in CI, with a database, a
+missing tool fails it instead. CI runs it on Postgres 18, as production does; local development is
+on 16.
+
+### Restore drill: every three months
+
+Run `db-restore.yml` with `target: check` and `backup` blank. It opens the newest locked backup with
+the real passphrase and restores it, which is the only proof that the backups and the secret still
+work. It changes nothing. It does **not** run the step that replaces a live database; the restore
+test in CI does. Record it here:
+
+- **Last drill:** 13 Oct 2026, run 38483337809.
 
 ## Railway's built-in backups
 
@@ -94,17 +146,15 @@ backups above.
 ⚠️ Destructive — this overwrites existing data. Confirm you actually want to
 replace the current database contents before running.
 
-```bash
-pg_restore --clean --if-exists --dbname="$DATABASE_URL" trainingai-backup-<date>.dump
-```
-
-`--clean --if-exists` drops existing objects before recreating them from the
-dump, so the target ends up matching the dump exactly.
+Use `db-restore.yml` (above), or the script it runs, `scripts/db-restore.sh`, whose header lists
+what it needs: the locked backup, the passphrase and two empty scratch databases. Don't use
+`pg_restore --clean` over a live database: it drops only what the backup lists, so it stops as soon
+as something newer depends on one of those, and leaves newer tables behind.
 
 ## Restore to a new instance (disaster recovery walkthrough)
 
 1. Provision a new Postgres instance (Railway dashboard → New → Database →
-   PostgreSQL, or any Postgres 16+ host).
+   PostgreSQL, or any Postgres **18** host), and use `pg_restore` 18.
 2. Get its connection string (`NEW_DATABASE_URL`).
 3. Restore the dump into it:
    ```bash

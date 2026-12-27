@@ -28,6 +28,7 @@ layer**) through §16. Read it before building any shared helper.
 
 ## Reference docs
 
+- [`docs/assistant-and-gym-camera-plan.md`](../../assistant-and-gym-camera-plan.md) — **2026-12-27, parked: how the owner's own assistant and a gym camera should work with the app.** The rule (the app decides, the assistant explains), what to build in what order, what was refused, and the first evening's camera test.
 - [`docs/architecture/scoring-layers-and-data-inputs.md`](../../architecture/scoring-layers-and-data-inputs.md) — **2026-10-11: the overview for the native move.** Device data is server-first and typed data is device-first; native services authenticate with the WebView cookie today; the API is unversioned; shared code is mostly portable. Section 12 lists what a native app has to keep.
 - [`docs/data-residency.md`](../../data-residency.md) — **2026-10-07: where every table lives.** All 107 Postgres, 42 JS SQLite and 3 native tables, each with its class (device-first, server-first mirror, server-only, and so on), writer and reader, tombstone, export and account-deletion status. CI fails a new table that has no entry (#2489). Read it before adding a table or a delete path.
 - [`docs/admin-actions.md`](../../admin-actions.md) — **2026-10-06: every admin, maintenance and debug button**: what it calls, its scope, whether it is safe to repeat, its auth and danger, and which ones an agent may run (#2381). Found the one-tap ring-key delete (#2382) and six misbehaving actions (#2383).
