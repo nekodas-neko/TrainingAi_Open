@@ -18,6 +18,7 @@ const mine = { ...held, startTime: '07:15', title: 'My title' };
 function fixture() {
   let row: Record<string, unknown> = { ...held };
   let reads = true;
+  let removed = false;
   let overtake: (() => void) | null = null;
   // False: the push is answered and the read still shows what was there before (a stale read).
   let writes = true;
@@ -28,7 +29,7 @@ function fixture() {
     timezone: 'Australia/Brisbane',
     get: async () => {
       if (!reads) throw new Error('offline');
-      return { date: held.date, activityLogs: [{ ...row }] };
+      return { date: held.date, activityLogs: removed ? [] : [{ ...row }] };
     },
     post: async (_, body) => {
       const [change] = (body as { mutations: { payload: Record<string, unknown> }[] }).mutations;
@@ -58,6 +59,7 @@ function fixture() {
     title: () => row.title,
     overtake: (change: () => void) => (overtake = change),
     changedElsewhere: () => (row = { ...row, title: 'Their title' }),
+    deletedElsewhere: () => (removed = true),
     stale: () => (writes = false),
     reads: (on: boolean) => (reads = on),
     edit: async () => {
@@ -96,4 +98,12 @@ test('an edit whose read-back failed is not settled (#5265)', async () => {
   await f.edit();
   await f.settle();
   assert.equal(f.store.getSnapshot().rows[0].pending, true);
+});
+test('an edit of an activity deleted before its read-back is settled (#5265)', async () => {
+  const f = fixture();
+  f.overtake(f.deletedElsewhere);
+  await f.edit();
+  await f.settle();
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.store.getSnapshot().rows.length, 0);
 });

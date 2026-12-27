@@ -6,6 +6,7 @@ import {
   mealSchema,
   mealTypeSchema,
   supplementSchema,
+  scaledLog,
 } from '../src/features/nutrition/data/models.ts';
 
 // #5265. The server takes a change and the web or another phone changes the same row before this
@@ -67,6 +68,7 @@ async function fixture() {
     supplements: [tablet()],
     checkin: null as Record<string, unknown> | null,
     answers: [] as Record<string, unknown>[],
+    logs: [] as unknown[],
   };
   const disk = new Map<string, string>();
   let seq = 1;
@@ -98,7 +100,9 @@ async function fixture() {
                     ? server.checkin
                     : path.endsWith('plan-meal-answers')
                       ? { answers: server.answers }
-                      : path.endsWith('meal-statuses')
+                      : path.endsWith('food-logs')
+                        ? server.logs
+                        : path.endsWith('meal-statuses')
                         ? { date, statuses: [] }
                         : path.endsWith('targets')
                           ? {}
@@ -284,3 +288,45 @@ for (const c of cases) {
     assert.equal(f.store.getSnapshot().operations.length, 0);
   });
 }
+
+// Deleted on the web or another phone between the push and the read-back: the later change.
+const held = (meal: string) => ({ planMealId: planMeal, logDate: date, answer: meal });
+const log = scaledLog(food, {
+  id: id(170),
+  date,
+  mealTypeId: mealType.id,
+  foodItemId: food.id,
+  quantityMultiplier: 1,
+  loggedAt: date + 'T02:00:00Z',
+} as Parameters<typeof scaledLog>[1]);
+const gone: Case[] = [
+  { ...cases[1], later: (f) => (f.server.meals = []) },
+  { ...cases[2], later: (f) => (f.server.supplements = []) },
+  {
+    name: 'a plan decline',
+    seed: (f) => (f.server.answers = [held('estimated')]),
+    change: (f) =>
+      f.store.enqueue([{ domain: 'plan_meal_answers', date, payload: held('no') }]),
+    later: (f) => (f.server.answers = []),
+  },
+];
+
+for (const c of gone) {
+  test(`${c.name} deleted before its read-back is settled (#5265)`, async () => {
+    const f = await start(c);
+    await f.store.refresh('logs', date, true);
+    f.overtake(() => c.later(f));
+    await c.change(f);
+    await f.settle();
+    assert.deepEqual(errors(f), [], 'nothing in Sync health');
+    assert.equal(f.store.getSnapshot().operations.length, 0, 'nothing left queued');
+  });
+}
+
+test('a new row deleted before its read-back stays listed (#5265)', async () => {
+  const f = await fixture();
+  f.overtake(() => (f.server.answers = []));
+  await f.store.enqueue([{ domain: 'plan_meal_answers', date, payload: held('no') }]);
+  await f.settle();
+  assert.equal(f.store.getSnapshot().operations.length, 1);
+});
