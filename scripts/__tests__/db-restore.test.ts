@@ -242,6 +242,8 @@ describe.skipIf(reason !== null)('scripts/db-restore.sh over a newer database (#
     const result = restore()
     expect(result.stdout + result.stderr).toContain('Production now holds')
     expect(result.status).toBe(0)
+    // 2 migrations, 3000 users, 3000 workouts, 2 readings: a partition's rows count once.
+    expect(result.stdout).toContain('tables, 6004 rows')
     expect(picture(db.live)).toBe(reference)
     expect(sql(url(db.live), 'select count(*) from schema_migrations')).toBe('2')
     expect(sql(url(db.live), `select has_table_privilege('${READER}', 'claude_ro.users', 'select')`)).toBe('t')
