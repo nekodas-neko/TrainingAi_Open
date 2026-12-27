@@ -34,6 +34,7 @@ const BY_PROPERTY: Record<string, 'url' | 'route'> = {
 const BY_ARGUMENT: Record<string, { at: number; label: (s: string) => string }> = {
   withFaultAnswers: { at: 0, label: s => s },
   revokeOuraGrantAfterCommit: { at: 2, label: s => s },
+  readOuraGrantBestEffort: { at: 2, label: s => s },
   reportOuraCloudIssue: { at: 0, label: s => `oura:${s.split(':')[0]}` },
   recordPruneFailure: { at: 1, label: s => `prune:${s}` },
   reportWithheldOnce: { at: 2, label: s => `${s}:lost-read` },
@@ -63,14 +64,40 @@ const BUILT: Record<string, string[]> = {
   'lib/coach/domains/lift-preference.ts c.url': [],
   'lib/data/postgres/adapter.ts event.url': [],
   'lib/observability.ts context?.url': [],
+  // Parameters handed on: the callers are read above.
+  'lib/account/revoke-oura-grant.ts url': [],
+  'lib/api/fault-answers.ts url': [],
+  'lib/ai/retry.ts context': [],
+  'lib/lost-read-report.ts context': [],
+  'lib/oura-ble/report-step-errors.ts context': [],
 }
 
-function collect() {
+/** The calls whose report object is this argument, so one handed over as a variable is noticed. */
+const OBJECT_AT: Record<string, number> = { reportServerError: 1, reportAiFailure: 1 }
+
+/** The `const` a name refers to where it is used, or `param` when the caller supplies it. */
+function declarationOf(name: ts.Identifier): ts.VariableDeclaration | 'param' | null {
+  for (let at: ts.Node = name; at.parent; at = at.parent) {
+    const scope = at.parent
+    if (ts.isFunctionLike(scope) && scope.parameters.some(p => p.name.getText() === name.text)) return 'param'
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue
+    for (const statement of scope.statements) {
+      if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue
+      const found = statement.declarationList.declarations.find(d => d.name.getText() === name.text)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+const readSources = () => ['app', 'lib', 'components', 'packages/shared/src'].flatMap(sources)
+  .map(file => [file, readFileSync(join(ROOT, file), 'utf8')] as const)
+
+function collect(files: ReadonlyArray<readonly [string, string]> = readSources()) {
   const labels = new Map<string, string>()
   const unknown: string[] = []
   const used = new Set<string>()
-  for (const file of ['app', 'lib', 'components', 'packages/shared/src'].flatMap(sources)) {
-    const text = readFileSync(join(ROOT, file), 'utf8')
+  for (const [file, text] of files) {
     const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
     // walking-plan has its own `reportWithheldOnce(userId, week, reads)`.
     const ownWithheld = /function reportWithheldOnce\(userId: string, week/.test(text)
@@ -89,9 +116,35 @@ function collect() {
       unknown.push(key)
     }
 
+    /** A label named rather than written: read from its `const`, else it must be listed in BUILT. */
+    const named = (node: ts.Identifier, label: (s: string) => string) => {
+      const found = declarationOf(node)
+      add(found && found !== 'param' && found.initializer ? found.initializer : node, label)
+    }
+
     const properties = (node: ts.Node, name: string) => {
-      if (ts.isPropertyAssignment(node) && node.name.getText() === name) { add(node.initializer, s => name === 'route' ? `${s}:lost-read` : s); return }
+      const label = (s: string) => name === 'route' ? `${s}:lost-read` : s
+      if (ts.isPropertyAssignment(node) && node.name.getText() === name) {
+        if (ts.isIdentifier(node.initializer) && node.initializer.text !== 'undefined') named(node.initializer, label)
+        else add(node.initializer, label)
+        return
+      }
+      if (ts.isShorthandPropertyAssignment(node) && node.name.text === name) { named(node.name, label); return }
       ts.forEachChild(node, child => properties(child, name))
+    }
+
+    /** The whole report object handed over by name: follow it to its `const`, or say it cannot be read. */
+    const whole = (node: ts.Expression, name: string) => {
+      if (ts.isObjectLiteralExpression(node)) {
+        for (const p of node.properties) if (ts.isSpreadAssignment(p)) whole(p.expression, name)
+        return
+      }
+      if (!ts.isIdentifier(node) || node.text === 'undefined') return
+      const found = declarationOf(node)
+      if (found && found !== 'param' && found.initializer && ts.isObjectLiteralExpression(found.initializer)) {
+        properties(found.initializer, name)
+        whole(found.initializer, name)
+      } else add(node, s => s)
     }
 
     const visit = (node: ts.Node) => {
@@ -100,12 +153,15 @@ function collect() {
         // `.values(` is only a report when it writes `error_events`.
         const wanted = callee === 'values' && !node.expression.getText().includes('errorEvents') ? undefined : BY_PROPERTY[callee]
         if (wanted) for (const arg of node.arguments) properties(arg, wanted)
+        const object = node.arguments[OBJECT_AT[callee]]
+        if (object) whole(object, 'url')
         const direct = BY_ARGUMENT[callee]
         const arg = direct && node.arguments[direct.at]
         // The definitions and pass-throughs take a variable; their callers are what is read.
         if (arg && !(callee === 'reportWithheldOnce' && ownWithheld)) {
-          const passThrough = ts.isIdentifier(arg) && ['url', 'table', 'what'].includes(arg.text)
-          if (!passThrough) add(arg, direct.label)
+          // A parameter handed on is not skipped on trust: it needs its line in BUILT.
+          if (ts.isIdentifier(arg)) named(arg, direct.label)
+          else add(arg, direct.label)
         }
       }
       // `callWithRetry(..., { reportContext: { url } })`
@@ -128,6 +184,29 @@ describe('report urls in the code (#5232)', () => {
       'set log (workout_log):stored-without-read', 'oura:webhook', '/api/friends/[id]', 'sync-provider#initSQLite']) {
       expect([...found.labels.keys()], label).toContain(label)
     }
+  })
+
+  const scan = (code: string) => collect([['made-up.ts', code]])
+
+  it.each([
+    ['a shorthand', `const url = '/api/made-up'\nreportServerError(e, { url })`],
+    ['a variable', `const LABEL = '/api/made-up'\nreportServerError(e, { url: LABEL })`],
+    ['a variable as the label itself', `const url = '/api/made-up'\nexport const GET = withFaultAnswers(url, handler)`],
+    ['a whole report object', `const context = { url: '/api/made-up' }\nreportServerError(e, context)`],
+    ['a spread report object', `const context = { url: '/api/made-up' }\nreportServerError(e, { ...context, userId })`],
+  ])('reads %s', (_shape, code) => {
+    expect([...scan(code).labels.keys()]).toEqual(['/api/made-up'])
+    expect(scan(code).unknown).toEqual([])
+  })
+
+  it.each([
+    ['a parameter as the label itself', `function f(url: string) { withFaultAnswers(url, handler) }`],
+    ['a shorthand parameter', `function f(url: string) { reportServerError(e, { url }) }`],
+    ['a shorthand it cannot follow', `const url = pick()\nreportServerError(e, { url })`],
+    ['a reassigned variable', `let url = '/api/made-up'\nreportServerError(e, { url })`],
+    ['a report object it cannot follow', `function f(context: C) { reportServerError(e, context) }`],
+  ])('says it cannot read %s', (_shape, code) => {
+    expect(scan(code).unknown).toHaveLength(1)
   })
 
   describe.skipIf(!canRun)('through the view', () => {
