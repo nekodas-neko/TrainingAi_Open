@@ -237,4 +237,26 @@ describe.skipIf(!canRun)('Health Connect activity logs keyed on the record id (#
     await repo.saveActivityLog(USER, { ...walk(), id, title: 'Renamed' }, { overwrite: true })
     expect(await rows()).toMatchObject([{ title: 'Renamed', external_id: 'hc-1', external_source: 'health_connect' }])
   })
+
+  const appDelete = async (externalId: string) => {
+    const { rows: [r] } = await pool.query(
+      `SELECT id FROM activity_logs WHERE user_id = $1 AND external_id = $2`, [USER, externalId])
+    await repo.deleteActivityLog(USER, r.id)
+    return r.id as string
+  }
+
+  it('a new record at the minute of a session deleted in the app gets its own row', async () => {
+    await repo.upsertHealthConnectActivityLog(USER, 'hc-1', walk())
+    const gone = await appDelete('hc-1')
+    expect(await repo.upsertHealthConnectActivityLog(USER, 'hc-2', walk({ durationMin: 41 }))).toBe('inserted')
+    const after = (await pool.query(
+      `SELECT id, external_id, start_time::text, deleted_at IS NOT NULL AS deleted
+         FROM activity_logs WHERE user_id = $1 ORDER BY external_id`, [USER])).rows
+    expect(after).toMatchObject([
+      { id: gone, external_id: 'hc-1', start_time: null, deleted: true },
+      { external_id: 'hc-2', start_time: '12:00:00', deleted: false },
+    ])
+    expect(after[1].id).not.toBe(gone)
+    expect(await repo.upsertHealthConnectActivityLog(USER, 'hc-1', walk())).toBe('deleted')
+  })
 })

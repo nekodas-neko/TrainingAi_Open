@@ -3756,7 +3756,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // 'health_connect_sweep') comes back when its id reappears, since the sweep is Health Connect
   // no longer returning it and the id returning means it is there again. A tombstone with no reason
   // (every one from before the column) reads as an app delete and stays deleted. A different record
-  // at the minute of a tombstoned Health Connect row takes the row over (see below).
+  // at the minute of a swept Health Connect row takes the row over (see below).
   async upsertHealthConnectActivityLog(
     userId: string, externalId: string, log: HealthConnectActivityLogInput, tz?: string,
   ): Promise<HealthConnectActivityLogOutcome> {
@@ -3790,18 +3790,34 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (r) { await this.dropZoneMinutesForActivityDates(userId, [log.date], tz); return 'inserted' }
       // The `(user, date, start_time)` index covers tombstones. When Health Connect replaces a record
       // with a new one at the same minute, the sweep tombstones the old row, and the new record could
-      // otherwise never be stored. It takes over that row instead. Only a tombstoned Health Connect
+      // otherwise never be stored. It takes over that row instead. Only a swept Health Connect
       // row: a live row keeps its minute, and an in-app log the owner deleted stays deleted. The
       // row's notes stay, since they are the owner's.
+      //
+      // #5264: a session the owner deleted here is not taken over, or a queued edit of it would
+      // land on the new one and its record id would be lost. It gives up its minute, keeping its id
+      // and record id, and the new record gets a row of its own.
+      const atMinute = and(
+        eq(s.activityLogs.userId, userId),
+        eq(s.activityLogs.date, log.date),
+        eq(s.activityLogs.startTime, log.startTime),
+        eq(s.activityLogs.externalSource, HEALTH_CONNECT_SOURCE),
+        isNotNull(s.activityLogs.deletedAt),
+      )
+      const freed = await this.db.update(s.activityLogs)
+        .set({ startTime: null, updatedAt: new Date() })
+        .where(and(atMinute, sql`${s.activityLogs.deletedReason} IS DISTINCT FROM 'health_connect_sweep'`))
+        .returning({ id: s.activityLogs.id })
+      if (freed.length) {
+        const [own] = await this.db.insert(s.activityLogs).values({ userId, ...fields })
+          .onConflictDoNothing()
+          .returning({ id: s.activityLogs.id })
+        if (own) await this.dropZoneMinutesForActivityDates(userId, [log.date], tz)
+        return own ? 'inserted' : 'taken'
+      }
       const taken = await this.db.update(s.activityLogs)
         .set({ ...fields, deletedAt: null, deletedReason: null, updatedAt: new Date() })
-        .where(and(
-          eq(s.activityLogs.userId, userId),
-          eq(s.activityLogs.date, log.date),
-          eq(s.activityLogs.startTime, log.startTime),
-          eq(s.activityLogs.externalSource, HEALTH_CONNECT_SOURCE),
-          isNotNull(s.activityLogs.deletedAt),
-        ))
+        .where(and(atMinute, eq(s.activityLogs.deletedReason, 'health_connect_sweep')))
         .returning({ id: s.activityLogs.id })
       if (taken.length) await this.dropZoneMinutesForActivityDates(userId, [log.date], tz)
       return taken.length ? 'inserted' : 'taken'
