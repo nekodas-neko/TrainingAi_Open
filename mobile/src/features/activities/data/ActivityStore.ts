@@ -136,6 +136,9 @@ const savedSchema = z.object({
   // those the server has said are deleted (a finished walk is not queued again for one).
   removedHere: z.array(z.string()).catch([]).default([]),
   gone: z.array(z.string()).catch([]).default([]),
+  // #5268. A walk saved again (more heart rate) while its delete is waiting: kept here and queued
+  // if that delete is discarded, since Done may have closed the walk by then.
+  held: z.array(activityPayload).catch([]).default([]),
 });
 // Enough to outlast any queued edit.
 const MAX_REMEMBERED_IDS = 50;
@@ -275,7 +278,7 @@ export function keptFirst(kept: RoutePoint[], live: RoutePoint[]): RoutePoint[] 
 }
 type Data = Pick<
   z.infer<typeof savedSchema>,
-  'session' | 'rows' | 'tests' | 'runs' | 'unreadable' | 'setAside' | 'removedHere' | 'gone'
+  'session' | 'rows' | 'tests' | 'runs' | 'unreadable' | 'setAside' | 'removedHere' | 'gone' | 'held'
 >;
 export type ActivityState = Data & {
   /** Saved recordings this version could not read, copied aside whole (#4725). Not saved in the record. */
@@ -294,6 +297,7 @@ export const emptyActivity: ActivityState = {
   setAside: [],
   removedHere: [],
   gone: [],
+  held: [],
   kept: [],
   route: [],
   ready: false,
@@ -541,6 +545,7 @@ export class ActivityStore {
           setAside: data?.setAside ?? [],
           removedHere: data?.removedHere ?? [],
           gone: data?.gone ?? [],
+          held: data?.held ?? [],
           route,
           error: null,
         });
@@ -950,6 +955,7 @@ export class ActivityStore {
         setAside: value.setAside,
         removedHere: value.removedHere,
         gone: value.gone,
+        held: value.held,
         error: null,
       });
     });
@@ -1156,7 +1162,7 @@ export class ActivityStore {
       const guidance = session.guidance;
       const readings = hrSamples(hr).length;
       // #5256: the walk was deleted elsewhere. More heart rate must not queue it again.
-      if (data.gone.includes(session.id) || data.removedHere.includes(session.id)) {
+      if (data.gone.includes(session.id)) {
         return data;
       }
       if (guidance.saved && readings <= (guidance.hrReadings ?? 0)) {
@@ -1179,12 +1185,23 @@ export class ActivityStore {
           payload = sessionPayload(session, timezone, this.current.route);
         }
       }
+      const saved = {
+        ...session,
+        guidance: { ...guidance, saved: true, hrReadings: Math.max(readings, guidance.hrReadings ?? 0) },
+      };
+      // This phone is deleting the walk: nothing is queued behind that delete.
+      if (data.removedHere.includes(session.id)) {
+        return {
+          ...data,
+          session: saved,
+          held: [...data.held.filter((item) => item.id !== payload.id), payload].slice(
+            -MAX_REMEMBERED_IDS,
+          ),
+        };
+      }
       return {
         ...data,
-        session: {
-          ...session,
-          guidance: { ...guidance, saved: true, hrReadings: Math.max(readings, guidance.hrReadings ?? 0) },
-        },
+        session: saved,
         ...(() => {
           const kept = replaceRow(data.rows, payload.id, data.setAside, 'activity');
           return { rows: [...kept.rows, { payload, pending: true, sent: kept.sent }], setAside: kept.setAside };
@@ -1594,6 +1611,7 @@ export class ActivityStore {
     return this.write((data) => ({
       ...data,
       rows: data.rows.filter((row) => row.payload.id !== id),
+      held: data.held.filter((item) => item.id !== id),
       gone: remember(data.gone, id),
       setAside: data.removedHere.includes(id)
         ? data.setAside
@@ -1605,11 +1623,30 @@ export class ActivityStore {
     return this.write((data) => ({ ...data, removedHere: remember(data.removedHere, id) }));
   }
   /** That delete was never saved, or was discarded: the activity stays. */
-  forgetDeleting(id: string) {
-    return this.write((data) => ({
-      ...data,
-      removedHere: data.removedHere.filter((entry) => entry !== id),
-    }));
+  async forgetDeleting(id: string) {
+    let queued = false;
+    await this.write((data) => {
+      const held = data.held.find((item) => item.id === id);
+      const next = {
+        ...data,
+        removedHere: data.removedHere.filter((entry) => entry !== id),
+        held: data.held.filter((item) => item.id !== id),
+      };
+      if (!held) {
+        return next;
+      }
+      queued = true;
+      const kept = replaceRow(data.rows, id, data.setAside, 'activity');
+      return {
+        ...next,
+        rows: [...kept.rows, { payload: held, pending: true, sent: kept.sent }],
+        setAside: kept.setAside,
+      };
+    });
+    if (queued) {
+      this.invalidate();
+      void this.sync();
+    }
   }
   // Counts one server refusal against a queued item (an unchanged copy, in case it was edited
   // meanwhile): backoff until the fifth, then it is dead-lettered and the flush passes it over.
