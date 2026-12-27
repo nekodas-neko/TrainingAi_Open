@@ -39,7 +39,10 @@ Never work around it.
 - ☐ The old web screens are still deployed, and stay deployed while a rollback is possible (see
   *Rollback*).
 - ☐ The owner has said yes on the switch-over issue.
-- ☐ Preview is still installed, so step 1 can empty its queues and its settings can be read.
+- ☐ Preview is still installed, so step 1 can empty its queues and its settings and Trials notes can
+  be read.
+- ☐ **The old app has not been opened.** Step 2 has to read a copy of it first: opening it can drop
+  an unfinished workout, and a sign-in can clear the rest.
 
 ## Rehearsal
 
@@ -87,8 +90,84 @@ Connect.
      - the morning Oura fetch, on or off.
      Also note the appearance choices, the Home layout and which widgets are on the home screen,
      and any exercise set to lb instead of kg.
+   - **Note Preview's Trials too** (**More → Trials**). They also live only on the phone, per
+     account, and the real app starts without them. Screenshots are the quickest way:
+     - in the hub: which Trials are on, each one's **Keep** / **Drop** and its note;
+     - then what was typed or chosen inside them (a Trial that is off shows it again once on):
+       | Trial | What to note |
+       |---|---|
+       | What affects my mornings | the day and session notes and tags, the tag list, a running 14-day test |
+       | Main lifts | the lift targets, and the men / women choice for levels |
+       | Weekly targets and streaks | the three targets, and the weekly reminder's day and time |
+       | Plates and warm-up | the warm-up ladder |
+       | Weight and shape | the body chapters (start dates and names) |
+       | Other cardio | each shoe's name and start date |
+       | Pre-session checklist | the list |
+       | Sleep debt | the sleep need and its pauses |
+       | Bed and wake times | tomorrow's wake time |
+       | Meals and timing | the protein threshold |
+       | Run pace planner | the last distance |
+       | Rep check | the figures you saved with **Keep the numbers** (they go after 14 days anyway) |
+       | Training others | your notes on each person and their review dates. The record of what you sent can't be typed back in: copy what you want to keep |
    - Keep Preview installed until the native app has run for a week (step 11 quiets it).
-2. **Old app: nothing unsent, of any of the five kinds.** Open the current app on Wi-Fi. Anything
+2. **Old app: look first, then leave nothing unsent.**
+
+   **2a. Read a copy before opening it.** **Do not open the old app yet.** Opening it is not
+   read-only, even if nobody signs in: a workout started more than four hours ago is dropped as the
+   app loads (`lib/stores/workout-store.ts`). And its web sign-in has expired, so the next sign-in can
+   wipe its store: with no owner record on the phone (it shipped on 27 Oct, after the old app was
+   last used) and nothing in the outbox for your account, the app clears everything and starts over
+   (`resolveUnclaimedStore`, `lib/local-store/device-owner.ts`). Synced data comes back. An
+   unfinished workout, activity or walk, detected walks awaiting review, unsent settings and the
+   sensor upload queues do not. So plug the phone in (step 4) and, from the repo root:
+
+   1. **Copy the app's data folder.** From `cmd` (Windows PowerShell's `>` damages binary files):
+      ```
+      mkdir native-switch-over-backups\old-app
+      if exist native-switch-over-backups\old-app\data.tar (echo STOP: data.tar is already there) else (adb exec-out run-as com.trainingai.app tar -cf - . > native-switch-over-backups\old-app\data.tar)
+      ```
+      From Git Bash, run `set -o noclobber` first, then the `adb` command with forward slashes.
+      **Never copy over an existing `data.tar`.** `run-as` works because the installed build is a
+      debug build. **The switch-over wrapper does not do this and is not to be widened for it:** it
+      lets only two read-only commands reach the phone's shell, so this is one more command, run by
+      hand, that reads and changes nothing on the phone. The file holds your sign-in cookie and health
+      data: it stays on the owner's PC (the folder is git-ignored), is never attached anywhere, and
+      goes when the rollback window closes.
+   2. **Check the copy.** A refused `run-as` can write its error text into `data.tar` and show
+      nothing on screen.
+      ```
+      tar -tf native-switch-over-backups\old-app\data.tar
+      ```
+      The command must end without an error, and the list must include
+      `databases/trainingaiSQLite.db` and files under `app_webview/`. If not, keep the file, **stop
+      and tell the Orchestrator**. The reader below also refuses a file that was cut short, and says
+      when the copy has no `trainingaiSQLite.db-wal`.
+   3. **Read the copy.**
+      ```
+      node scripts/native-switch-over/read-old-app.mjs native-switch-over-backups\old-app\data.tar > native-switch-over-backups\old-app\read.txt
+      ```
+      It prints the outbox and the browser storage the app keeps, from a temporary copy, with no app
+      code running and nothing sent anywhere. It needs **Node 22.13 or newer** (`node -v`) and the repo's packages installed, and uses
+      Playwright's Chromium or the installed Chrome. It was tried on a profile made by a desktop
+      Chromium, **not on a copy from the phone**. If it fails, or says it read no storage, **the
+      Orchestrator reads it with the owner on the day. Stop there**: don't open the app to look in
+      its Console instead.
+
+   **Then decide, before opening the app.** Your account id is `user.id` at
+   `https://trainingai-production.up.railway.app/api/auth/session`, opened in a browser **on the PC**
+   where you are signed in. In `read.txt`, **unsent** means: an outbox row; a workout with a
+   `workoutStartMs` and no `workoutEndMs`, or an activity or guided walk in progress; a detected walk
+   in `auto-detection-store`; or anything in `ta_prefs_unsynced` or one of the queues.
+   - **An unfinished workout, activity or walk:** stop and tell the Orchestrator. Opening the app can
+     drop it, whatever the rest says.
+   - A sign-in **keeps** the store when `ta_store_owner` is your id, or when there is **no**
+     `ta_store_owner` and the outbox has a row with your id. Go on to 2b.
+   - Otherwise (no owner record and no outbox row of yours, or a `ta_store_owner` holding a
+     **different** id, which clears the store whatever the outbox holds) a sign-in wipes it. With
+     nothing unsent, that only clears what the server already has: go on to 2b. With anything unsent,
+     **stop and tell the Orchestrator.** Whether it may be discarded is the owner's call.
+
+   **2b. Nothing unsent, of any of the five kinds.** Sign in to the current app on Wi-Fi. Anything
    left is lost to the native app, and only a rollback gets it back.
    1. **Outbox and dead letters.** Go to **More** and wait until the **Sync health** card is gone.
       Retry or discard the dead letters first. That card counts these two only.
@@ -109,7 +188,8 @@ Connect.
       once and clears the phone's store, which a rollback needs.
 3. **Fresh database backup.** Actions → **Database backup** (`db-backup.yml`) → Run workflow. Wait
    for green: it restores the dump into an empty Postgres to prove it.
-4. **Plug the phone in** by USB with debugging on. Exactly one phone should be attached.
+4. **Plug the phone in** by USB with debugging on (already done for 2a). Exactly one phone should be
+   attached.
 5. **Rehearse (dry run).** From the repo root:
    ```
    node scripts/native-switch-over/install.mjs --apk <native-release.apk>
