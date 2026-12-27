@@ -1006,8 +1006,10 @@ export class HealthStore {
     this.confirmed = { workouts: (this.confirmed?.workouts ?? false) || workouts };
   }
   // #5258: every night of that date has been removed, so its queued bedtimes go, set-aside ones
-  // included, with the copy of the night. One queued behind a night this phone is entering again
-  // stays. Nothing is said for a cleared bedtime or a night this phone removed itself.
+  // included, with the copy of the night. A later one queued behind a night this phone is entering
+  // again stays; the skipped one never does, or it would be sent again at once without end. The night
+  // entered again carries its own start time, so nothing is owed to the skipped bedtime. Nothing is
+  // said for a cleared bedtime or a night this phone removed itself.
   private dropRemovedBedtime(change: HealthOperation) {
     this.revision++;
     return this.write((state) => {
@@ -1023,9 +1025,10 @@ export class HealthStore {
         operations: state.operations.filter(
           (op, index) =>
             !(
-              op.domain === 'manual_bedtime' &&
-              op.date === change.date &&
-              (again === -1 || index < again)
+              op.id === change.id ||
+              (op.domain === 'manual_bedtime' &&
+                op.date === change.date &&
+                (again === -1 || index < again))
             ),
         ),
         sleep: state.sleep?.filter((row) => row.date !== change.date) ?? null,

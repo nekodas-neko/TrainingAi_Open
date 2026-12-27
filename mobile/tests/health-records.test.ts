@@ -1231,3 +1231,35 @@ test('an answer that lands after an account switch keeps the bedtime queued (#52
   await reopened.initialize();
   assert.equal(reopened.getSnapshot().operations.length, 1);
 });
+
+// #5268 review. A typed night is held back after a refusal, a bedtime is queued behind it, and the
+// server holds only removed rows for the date: the skipped bedtime has to leave the queue.
+test('a skipped bedtime behind a night being entered again is sent once, not again and again (#5258)', async () => {
+  const { f, store, remove } = await bedtimeForRemovedNight();
+  const post = f.connection.post;
+  let bedtimes = 0;
+  (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
+    const [mutation] = (body as { mutations: { id: string; domain: string }[] }).mutations;
+    if (mutation.domain === 'manual_sleep') {
+      return rejection(mutation, false);
+    }
+    // Stops the loop, so a resend fails the test instead of hanging it.
+    if (mutation.domain === 'manual_bedtime' && ++bedtimes > 5) {
+      throw new Error('offline');
+    }
+    return post(path, body);
+  };
+  remove();
+  f.setOnline(false);
+  await store.saveNight('2026-10-09T13:30:00Z', '2026-10-09T21:00:00Z', 'Australia/Brisbane');
+  await store.rememberBedtime(date, '2026-10-09T13:00:00Z');
+  await store.sync();
+  f.setOnline(true);
+  await store.sync();
+  assert.equal(bedtimes, 1);
+  assert.deepEqual(
+    store.getSnapshot().operations.map((op) => op.domain),
+    ['manual_sleep'],
+  );
+  assert.deepEqual(store.getSnapshot().setAside, [NIGHT_GONE_NOTICE]);
+});
