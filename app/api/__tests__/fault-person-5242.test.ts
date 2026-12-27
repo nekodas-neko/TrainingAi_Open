@@ -59,7 +59,9 @@ beforeEach(() => {
 
 // Read from the source, so a new caller of the wrapper is held to this without being listed.
 const routeFiles = (dir: string): string[] => readdirSync(join(process.cwd(), dir), { withFileTypes: true }).flatMap(e =>
-  e.isDirectory() ? routeFiles(`${dir}/${e.name}`) : e.name === 'route.ts' ? [`${dir}/${e.name}`] : [])
+  e.isDirectory()
+    ? e.name === '__check_fixture__' ? [] : routeFiles(`${dir}/${e.name}`)
+    : e.name === 'route.ts' ? [`${dir}/${e.name}`] : [])
 const WRAPPED = routeFiles('app/api').flatMap(file => {
   const text = readFileSync(join(process.cwd(), file), 'utf8')
   return [...text.matchAll(/export const (GET|POST|PATCH|PUT|DELETE) = .*withFaultAnswers\(["']([^"']+)["']/g)]
