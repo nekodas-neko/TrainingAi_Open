@@ -32,6 +32,7 @@ export async function discardHistoryChange(
   const change = history.getSnapshot().operations.find((op) => op.id === changeId);
   await history.discardRejected(changeId, unreadable);
   if (!unreadable && change?.domain === 'activity_logs' && change.payload.deleted === true) {
-    await activities?.forgetDeleting(String(change.payload.id));
+    // The change is already discarded: a store that cannot open must not report it as kept.
+    await activities?.forgetDeleting(String(change.payload.id)).catch(() => {});
   }
 }

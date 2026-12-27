@@ -718,12 +718,12 @@ const activityKind: Kind = {
     : a.call('DELETE', 'activity-logs', { body: { id: t.id } }),
   late: [{ name: 'an edit of it', send: (a, t) => a.push('activity_logs', activity(t.id as string, 'Marker walk edited')) }],
   live: (a, t) => liveIn('activity_logs')(a, [t.id]),
-  // A new activity at a deleted one's minute takes over its row and keeps its id (DV-19, in
-  // `saveActivityLog`); the phone drops its own copy (`sqlite-backend.ts`, DV-19). Every field is the new one's.
-  remake: async (a, t) => {
+  // A new activity at a deleted one's minute is its own row under its own id (#5264); the deleted
+  // one stays deleted and only gives up its start time.
+  remake: async a => {
     const id = uuid()
     must(await a.push('activity_logs', activity(id, 'Marker walk')), 'activity again')
-    return { markers: [id, t.id as string, 'Marker walk'] }
+    return { markers: [id, 'Marker walk'] }
   },
 }
 

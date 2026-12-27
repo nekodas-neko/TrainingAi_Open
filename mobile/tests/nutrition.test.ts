@@ -1800,7 +1800,6 @@ const FOOD_GONE_NOTICE = 'A food you changed had been deleted, so the change was
 function deletedElsewhere(f: ReturnType<typeof fixture>) {
   const gone = new Set<string>();
   const post = f.connection.post;
-  let says = true;
   let refuseBatches = false;
   f.connection.post = async (path: string, body: unknown) => {
     if (!path.endsWith('sync/push')) return post(path, body);
@@ -1819,7 +1818,7 @@ function deletedElsewhere(f: ReturnType<typeof fixture>) {
     return {
       ...answer,
       processed: answer.processed + skipped.length,
-      ...(says && skipped.length
+      ...(skipped.length
         ? { warnings: skipped.map((op) => ({ id: op.id, warning: 'skipped: the food log was deleted' })) }
         : {}),
     } as never;
@@ -1829,10 +1828,6 @@ function deletedElsewhere(f: ReturnType<typeof fixture>) {
       gone.add(logId);
       const at = f.logs.findIndex((log) => log.id === logId);
       if (at >= 0) f.logs.splice(at, 1);
-    },
-    // A server from before #5255 skips nothing and says nothing; the log is still not listed.
-    quiet: (value: boolean) => {
-      says = !value;
     },
     refuseBatches: () => {
       refuseBatches = true;
@@ -1944,15 +1939,14 @@ test('an edit whose answer was lost is dropped when it is sent again (#5255)', a
   assertDropped(store, log.id);
 });
 
-// Also where an edit the server took, but the phone had not read back before the delete, ends up.
 test('an edit already set aside in Sync health is dropped by Retry (#5255)', async () => {
   const { f, server, store, logs: [log] } = await onTwoPhones();
-  server.delete(log.id);
-  server.quiet(true);
+  f.refused.add(log.id);
   await store.editLog(log, 3);
   await syncTimes(store, 8, f);
-  assert.equal(store.failed().length, 1, 'as before the update: stuck in Sync health');
-  server.quiet(false);
+  assert.equal(store.failed().length, 1, 'stuck in Sync health');
+  f.refused.delete(log.id);
+  server.delete(log.id);
   await store.retryRejected(store.failed()[0].id);
   assertDropped(store, log.id);
 });

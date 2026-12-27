@@ -70,8 +70,9 @@ describe('what does not change', () => {
     expect(sanitiseFoodItemNutrition(form, sourceAfterEdit('barcode', scan, form))).toMatchObject(form)
   })
 
-  it('a label that states only kJ is still not found by the lookup, so nothing wrong is saved', () => {
-    expect(offProductToNutrition({ product_name: 'Made-up bar', nutriments: { energy_100g: 954 } })).toBeNull()
+  it('a label that states only kJ is found, converted to kcal (#5266)', () => {
+    expect(offProductToNutrition({ product_name: 'Made-up bar', nutriments: { energy_100g: 954 } }))
+      .toMatchObject({ servingSizeG: 100, calories: 228 })
   })
 
   it('a name hit with no macros keeps its energy on an old and a new server', () => {

@@ -73,4 +73,37 @@ describe.skipIf(!canRun)('activity edit onto a start time held by a tombstone (#
     expect(r.find(x => x.title === 'Live walk')).toMatchObject({ startTime: '09:00', deleted: false })
     await clean()
   })
+
+  // The web create takes no account lock, so it can take the deleted row's minute after the edit
+  // read the clash. Another connection holds the tombstone and does what that create does.
+  it('refuses in words when a new activity takes the minute mid-edit', async () => {
+    await clean()
+    const dead = randomUUID(), mover = randomUUID()
+    await push(payload(dead, '09:00', 'Old walk'))
+    await push(payload(mover, '07:00', 'Mover'))
+    await pool.query(`UPDATE activity_logs SET deleted_at = now() WHERE id = $1`, [dead])
+
+    const other = await pool.connect()
+    let saved: Promise<unknown>
+    try {
+      await other.query('BEGIN')
+      await other.query('UPDATE activity_logs SET start_time = NULL WHERE id = $1', [dead])
+      saved = repo.saveActivityLog(USER,
+        { ...payload(mover, '09:00', 'Mover'), date: DAY } as never, { overwrite: true })
+        .catch((err: unknown) => err)
+      await expect.poll(async () => (await pool.query(
+        `SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query ILIKE '%update "activity_logs"%'`)).rows[0].n,
+      ).toBeGreaterThan(0)
+      await other.query(
+        `INSERT INTO activity_logs (id, user_id, date, activity_type, title, start_time, duration_min)
+         VALUES ($1, $2, $3, 'walk', 'New walk', '09:00', 30)`, [randomUUID(), USER, DAY])
+      await other.query('COMMIT')
+    } finally {
+      other.release()
+    }
+    expect(String(await saved)).toContain('Another activity is already logged')
+    expect((await rows()).find(x => x.title === 'Mover')?.startTime).toBe('07:00')
+    await clean()
+  })
 })
