@@ -66,6 +66,9 @@ moves loads. …`. Rules:
 work merges. If it still needs a look on the phone, it keeps `needs: device` after closing, and the
 person merging adds one line for it: to **#4997** if the Implementer can check it alone, to **#4998**
 if it needs the owner. A pass ticks the line and takes the label off; a fail is a new bug.
+When a list is too long for one sitting, the checks that matter most go on their own `type: device-check`
+issue, and the first line of #4997 names it. Keep that issue current after each merge that changes
+data, saving or a score: the build and server it needs, and at most one short check per fix.
 `is:closed label:"needs: device"` lists what is built and not yet proven. The old app is not retired
 while either list has an unticked line that matters to it.
 
