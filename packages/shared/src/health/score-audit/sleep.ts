@@ -13,7 +13,6 @@ import {
   sleepComponentsToContributors,
 } from '@trainingai/shared/health/sleep-score'
 import { scoreBand } from '@trainingai/shared/health/score-band'
-import { hrvNightInNormal } from '@trainingai/shared/health/night-hrv-method'
 import { isPartialNight } from '@trainingai/shared/health/partial-night'
 import { nightSessions, canonicalNightForDate } from '@trainingai/shared/health/sleep-night'
 

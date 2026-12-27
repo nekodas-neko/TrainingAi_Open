@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { computeSleepScore, sleepScoreBaselines, SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS as WINDOW } from '../sleep-score'
 import { nightSessions } from '../sleep-night'
+import { shiftDateStr } from '../../date-utils'
 import { sleepScoreTrendReading } from '../sleep-trend'
 import { buildSleepAudit } from '../score-audit/sleep'
 import type { SleepSession } from '../../types/body'
@@ -51,7 +52,7 @@ describe('the Sleep Score reads our overnight HRV (#3374)', () => {
     // 36 prior nights, so the trailing window drops the oldest. Every third has only the source's average,
     // one has no HRV at all, and one is another device's.
     const history = Array.from({ length: 36 }, (_, i): SleepSession => {
-      const date = new Date(Date.UTC(2026, 6, 1 + i)).toISOString().slice(0, 10)
+      const date = shiftDateStr('2026-07-01', i)
       const mid = Date.parse(`${date}T00:00:00+10:00`)
       return {
         ...night(1), id: `h${i}`, date, sleepStart: new Date(mid - 1.5 * HOUR), sleepEnd: new Date(mid + 6.5 * HOUR),
