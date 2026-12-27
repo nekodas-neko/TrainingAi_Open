@@ -1788,7 +1788,7 @@ export interface WorkoutRepository {
   upsertOuraSleep(userId: string, sessions: OuraSleepUpsertRow[], source: HealthSource): Promise<void>
   /** #2859: Oura Cloud sleep periods (`oura_cloud`), keyed by Oura's id; a period another row already
    *  covers is skipped, never duplicated. */
-  upsertOuraCloudSleep(userId: string, sessions: OuraSleepUpsertRow[]): Promise<{ written: number; skippedOverlap: number; yielded?: number }>
+  upsertOuraCloudSleep(userId: string, sessions: OuraSleepUpsertRow[]): Promise<{ written: number; skippedOverlap: number; yielded?: number; movedFrom?: string[] }>
   /** #2859: tombstones Cloud sleep periods Oura reports deleted. Never a manual or ring night. */
   tombstoneOuraCloudSleep(userId: string, ouraIds: string[], opts?: { keepPeriodType?: boolean }): Promise<number>
   /** #3080: sets each touched day's HRV and resting HR from its main Oura period, or clears Oura's. */

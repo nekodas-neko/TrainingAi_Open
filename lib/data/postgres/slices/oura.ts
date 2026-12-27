@@ -692,7 +692,9 @@ export async function upsertOuraSleep(
  */
 export async function upsertOuraCloudSleep(
   db: Db, userId: string, rows: OuraSleepUpsertRow[],
-): Promise<{ written: number; skippedOverlap: number; yielded: number }> {
+): Promise<{ written: number; skippedOverlap: number; yielded: number; movedFrom?: string[] }> {
+  // #5227: the days a period left, which no incoming document names any more.
+  const movedFrom = new Set<string>()
   const { kept, skipped, yielded } = await settleNights(db, userId, rows.filter(r => r.ouraId), 'oura_cloud', {
     ownId: r => r.ouraId,
     includeSameStart: true,
@@ -726,9 +728,10 @@ export async function upsertOuraCloudSleep(
       // holding a stale and a new version of one night used to leave both live).
       await upsertOuraSleep(db, userId, [r], 'oura_cloud', { replaceOwnCloud: true })
       if (before) await recordSleepRevision(db, userId, before)
+      if (before && before.date !== r.date) movedFrom.add(before.date)
     },
   })
-  return { written: kept.length, skippedOverlap: skipped, yielded }
+  return { written: kept.length, skippedOverlap: skipped, yielded, ...(movedFrom.size ? { movedFrom: [...movedFrom] } : {}) }
 }
 
 // ── #2210: a night Oura revised is recorded, not just replaced ─────────────────────────────────
