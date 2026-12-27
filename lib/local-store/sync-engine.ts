@@ -7,6 +7,9 @@ import type { SyncDelta } from '@/lib/data/repository';
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role';
 import { asRpeSource } from '@trainingai/shared/workout/rpe-source';
 import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at';
+import { FOOD_LOG_DELETED_WARNING } from '@trainingai/shared/errors';
+import { pendingDeletedIds } from '@trainingai/shared/sync/pending-deletes';
+import { announceDroppedFoodLogs } from './dropped-food-log-signal';
 import type {
   LocalBodyMetric, LocalMoodLog, LocalSleepSession,
   LocalWorkoutSession, LocalActivityLog, LocalFitnessTest, LocalPrescribedRun, LocalProgram, LocalProgressionStyle,
@@ -1171,6 +1174,9 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
   const confirmed: typeof pending = [];
   // Issue 2721: confirmed mutations the server skipped because it already held a newer copy.
   const superseded = new Set<string>();
+  // #5255: confirmed food-log edits the server skipped because the log is deleted.
+  const skippedDeletedLog = new Set<string>();
+  const droppedLogs = new Set<string>();
   let anyRequestOk = false;
 
   for (let i = 0; i < pending.length; i += PUSH_CHUNK_SIZE) {
@@ -1220,6 +1226,7 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
     confirmed.push(...chunk.filter(m => !failed.has(m.id)));
     for (const w of result.warnings ?? []) {
       if (w.id && w.warning === SUPERSEDED_WARNING && !failed.has(w.id)) superseded.add(w.id);
+      if (w.id && w.warning === FOOD_LOG_DELETED_WARNING && !failed.has(w.id)) skippedDeletedLog.add(w.id);
     }
 
     // Q-475: a database that cannot write reaches us as HTTP 200 with per-item errors, because
@@ -1297,6 +1304,13 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
       if (m.payload.deleted) {
         const id = m.payload.id as string | undefined;
         if (id) await store.markFoodLogSynced(id);
+      } else if (skippedDeletedLog.has(m.id)) {
+        // #5255. Left as a live row it would stay on the day: the server wrote nothing, so no later
+        // pull has a change to deliver. Tombstoned as a confirmed delete of this phone's own is.
+        const id = m.payload.id as string;
+        await store.deleteFoodLog(id);
+        await store.markFoodLogSynced(id);
+        droppedLogs.add(id);
       } else {
         const recs = await store.getFoodLogs(m.date);
         const rec = recs.find(r => r.id === m.payload.id);
@@ -1414,6 +1428,14 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
       // in the log, and strictly better than the silent permanent strand it replaces.
       logError(`[sync] confirm failed, leaving mutation queued: ${m.domain}`, err);
     }
+  }
+
+  if (droppedLogs.size) {
+    let deleting = new Set<string>();
+    try {
+      deleting = pendingDeletedIds(await store.getQueuedMutationsForDomain(userId, 'food_logs'), 'food_logs');
+    } catch { /* unreadable queue: say so rather than stay silent */ }
+    announceDroppedFoodLogs(droppedLogs, [...droppedLogs].some(id => !deleting.has(id)));
   }
 
   await store.deleteMutations(confirmedIds);

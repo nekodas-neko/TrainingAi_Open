@@ -9,6 +9,7 @@ import type { FoodLogWithItem } from '@trainingai/shared/types/nutrition'
 import { getLocalStore } from '@/lib/local-store'
 import { pushThenRevalidate } from '@/lib/local-store/push-then-revalidate'
 import { invalidateNutritionWrite } from '@/lib/cache-groups'
+import { announceDroppedFoodLogs } from '@/lib/local-store/dropped-food-log-signal'
 import { QuantityEditor } from './quantity-editor'
 import { qtyFromInput, steppedQty, type QtyUnit } from './saved-meal-qty'
 
@@ -96,6 +97,12 @@ export function QuickEditLogSheet({ log, onClose, onSaved, onDelete, userId }: P
         body: JSON.stringify({ quantityMultiplier: qty }),
       })
       if (!res.ok) throw new Error()
+      // #5255: deleted elsewhere since this sheet opened; the server wrote nothing.
+      if ((await res.json() as { deleted?: boolean }).deleted) {
+        announceDroppedFoodLogs(new Set([log!.id]), true)
+        onClose()
+        return
+      }
       const updatedLog: FoodLogWithItem = {
         ...log!,
         quantityMultiplier: qty,
