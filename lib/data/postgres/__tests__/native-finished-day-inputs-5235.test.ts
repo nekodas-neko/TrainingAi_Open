@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 import { buildReadinessPayload } from '@/lib/health/readiness-payload'
 import { whenBackgroundFinaliseIdle } from '@/lib/health/activity-finalise'
+import type { AcceptedHealthConnectRecord } from '@trainingai/shared/validation/health-connect-import'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { getPool, ensureSchema } from '../client'
 import {
@@ -90,6 +91,25 @@ describe.skipIf(!canRun)('a finished day after a later import', () => {
     const others = await byDay(user)
     for (const other of days.filter(d => d !== day)) expect(others.get(other)!.sleep).not.toBeNull()
   }, 60_000)
+
+  const activity = async (user: string) => (await storedDays(user)).map(r => [r.day, r.activity])
+
+  // A new step goal would move any day scored again, so it shows which days were.
+  it.each([
+    ['a weight record dated 14 days ago', (day: string): AcceptedHealthConnectRecord => ({
+      id: 'late-weight', sourcePackage: WATCH, type: 'Weight', value: 70, recordingMethod: 2,
+      start: at(day, '07:00', TZ), end: at(day, '07:00', TZ), modifiedAt: at(day, '07:00', TZ),
+    })],
+    ['steps for a day older than the re-score window', (day: string) => steps(day, TZ, 14000, 'late-walk')],
+  ])('moves no stored Activity score after importing %s', async (_, record) => {
+    const { user, days } = await person(16)
+    const old = days[2] // 14 days before today
+    await repo.updateUserGoals(user, { stepsGoal: 4000 })
+    const before = await activity(user)
+    expect((await byDay(user)).get(old)!.activity).not.toBeNull()
+    await importBatch(repo, user, TZ, [record(old)])
+    expect(await activity(user)).toEqual(before)
+  }, 120_000)
 
   it('scores a week that arrives late, and nothing older', async () => {
     const user = await newPerson(users, TZ)

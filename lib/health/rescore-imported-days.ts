@@ -11,7 +11,8 @@
  * - **Sleep Score:** the night changed → `scoreNightForDate`, or cleared when the night is gone.
  * - **Readiness:** the night, HRV or resting heart rate changed → `scoreFinishedDayReadiness`, the
  *   scorer the Oura path uses, or cleared when it can no longer score the day.
- * - **Activity:** steps, energy, weight or heart rate changed on a finalised day → its own scorer.
+ * - **Activity:** steps, energy or heart rate changed on a finalised day of the last
+ *   `RESCORE_WINDOW_DAYS` → its own scorer. Older days keep the score their own goals gave them.
  * - **A score nothing changed under is not touched.** One that was never stored is filled when
  *   something about a recent day (`RESCORE_WINDOW_DAYS`, as the Oura path's) changed. A day nothing
  *   changes is never visited, so this is not a backfill.
@@ -21,7 +22,6 @@ import { formatInTimeZone } from 'date-fns-tz'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { HR_RETENTION_DAYS } from '@trainingai/shared/devices/hr-sample-limits'
-import { latestWeightKg } from '@trainingai/shared/health/latest-weight'
 import { canonicalNightForDate, nightSessions } from '@trainingai/shared/health/sleep-night'
 import { SLEEP_SCORE_HISTORY_DAYS } from '@trainingai/shared/health/sleep-score-for-date'
 import { RESCORE_WINDOW_DAYS, changedNightDates, nightFingerprints, scoreNightForDate } from '@/lib/health/rescore-nights'
@@ -49,7 +49,8 @@ async function readDayInputs(repo: WorkoutRepository, userId: string, tz: string
   const inputs: DayInputs = { night: nightFingerprints(sessions, tz, from, today), vitals: new Map(), movement: new Map() }
   for (const m of body) {
     if (m.hrvMs != null || m.restingHeartRate != null) inputs.vitals.set(m.date, stable([m.hrvMs, m.restingHeartRate]))
-    inputs.movement.set(m.date, stable([m.steps, m.activeCalories, latestWeightKg(body, m.date)]))
+    // Not body weight: a late record would change it on every later day.
+    inputs.movement.set(m.date, stable([m.steps, m.activeCalories]))
   }
   return { sessions, inputs }
 }
@@ -112,7 +113,8 @@ async function rescoreImportedDays(
       }
 
       const finalised = (row?.activityContributors as { finalisedAt?: unknown } | null | undefined)?.finalisedAt != null
-      if (movement.has(day) && finalised) await finaliseActivityDay(repo, userId, tz, day, now)
+      // Recent days only: scoring again also applies today's goals.
+      if (movement.has(day) && finalised && recent) await finaliseActivityDay(repo, userId, tz, day, now)
     } catch (err) {
       logError(`[rescore-imported-days] scoring ${day} failed:`, err)
     }
