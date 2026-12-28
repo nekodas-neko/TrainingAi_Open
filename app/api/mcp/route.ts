@@ -10,8 +10,9 @@ import { throughAssistantDoor } from '@/lib/api/assistant-door'
 /**
  * #5019. A person's own AI assistant reads their history here, over MCP (Streamable HTTP,
  * stateless). The only credential is `Authorization: Bearer <assistant key>`: a signed-in session
- * does nothing here. The way in is `throughAssistantDoor`. A totals-only key (#5287) is refused like a bad one. Only POST exists (GET and DELETE
- * answer 405), and there are no CORS headers, so a web page cannot call it.
+ * does nothing here. The way in is `throughAssistantDoor`, and a totals-only key (#5287) is refused
+ * like a bad one. Only POST exists (GET and DELETE answer 405), and there are no CORS headers, so a
+ * web page cannot call it.
  */
 
 const MAX_BODY_BYTES = 32 * 1024
