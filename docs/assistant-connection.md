@@ -111,7 +111,8 @@ curl 'https://your-server.example/api/assistant/nutrition/day?date=2026-03-10' \
   -H 'Authorization: Bearer tai_ro_YOUR_KEY'
 ```
 
-Send `GET` to that address exactly. It never redirects. Leave `date` out for today in your account's
+Send `GET` to that address exactly, with no slash on the end. At that address it never redirects, so a
+bad key gets a plain 401. Leave `date` out for today in your account's
 timezone; a date after today, or one that is not a real day, is answered **400**. Other parameters are
 ignored.
 
