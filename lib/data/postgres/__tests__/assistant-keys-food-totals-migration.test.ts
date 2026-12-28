@@ -19,13 +19,17 @@ const USER = '00000000-0000-4000-8000-000000052871'
 const migrationSql = () =>
   readFileSync(join(process.cwd(), 'lib/data/postgres/migrations/202612281230_assistant_keys_food_totals.sql'), 'utf8')
 
-/** The constraint as 202612222327 made it, to start from the state the migration meets. */
+/**
+ * The constraint as 202612222327 made it, to start from the state the migration meets. `NOT VALID`:
+ * other test files commit `food_totals` keys to the same database, and adding the old list must not
+ * fail on their rows.
+ */
 const BEFORE = `ALTER TABLE assistant_keys
   DROP CONSTRAINT IF EXISTS assistant_keys_areas_check,
   ADD CONSTRAINT assistant_keys_areas_check CHECK (
     cardinality(areas) >= 1
     AND areas <@ ARRAY['body', 'training', 'cardio', 'sleep_recovery', 'food', 'injuries']::text[]
-  );`
+  ) NOT VALID;`
 
 describe.skipIf(!canRun)('assistant_keys food_totals migration (#5287)', () => {
   let pool: import('pg').Pool
