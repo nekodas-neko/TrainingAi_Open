@@ -1,5 +1,5 @@
 import type { NutritionIngredient, ScanOrigin } from '@trainingai/shared/types/nutrition'
-import { sanitiseNutrition, sourceEveryServerKeeps, statedKcalPer100g } from './scan-totals'
+import { sanitiseNutrition, sourceEveryServerKeeps } from './scan-totals'
 
 // Pure, so the native app can import it: `log-food.ts` reaches the web local store and cannot be
 // loaded there. `log-food.ts` re-exports all of it, so web callers are unchanged.
@@ -73,8 +73,6 @@ export function planIngredientSource(ing: NutritionIngredient): 'ai' | 'manual' 
     carbsG: ing.carbsPer100g,
     fatG: ing.fatPer100g,
   }
-  // #5275. Energy the database rule refuses takes the repair here too, as the plan's total does.
-  if (per100g.calories > 0 && statedKcalPer100g(ing) !== per100g.calories) return 'ai'
   const unrounded = sanitiseNutrition({ ...per100g, calories: ing.caloriesPer100g })
   return sourceEveryServerKeeps(per100g, 'barcode') === 'manual' || unrounded.calories !== per100g.calories
     ? 'manual'

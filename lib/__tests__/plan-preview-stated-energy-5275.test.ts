@@ -1,12 +1,22 @@
 // #5275. A plan's totals count a saved food's stated calories, and match what logging the meal gives.
 // Made-up foods and figures.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 
-import { ingredientToEntry } from '@trainingai/shared/nutrition/log-plan-meal'
+const h = vi.hoisted(() => ({
+  logFoodEntries: vi.fn(async (..._args: unknown[]) => []),
+  createFoodItem: vi.fn(async (..._args: unknown[]) => ({ id: 'copied' })),
+}))
+vi.mock('@trainingai/shared/nutrition/log-food', () => ({ logFoodEntries: h.logFoodEntries }))
+vi.mock('@trainingai/shared/nutrition/create-food-item', () => ({ createFoodItem: h.createFoodItem }))
+vi.mock('@/lib/cache-groups', () => ({ invalidateSavedMeals: vi.fn() }))
+
+import { ingredientToEntry, logPlanMeal } from '@trainingai/shared/nutrition/log-plan-meal'
+import { savePlanMealToLibrary } from '@trainingai/shared/nutrition/save-plan-meal'
+import type { NewFoodEntry } from '@trainingai/shared/nutrition/food-source'
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients'
 import { sanitiseFoodItemNutrition, sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
 import { selectLibraryMeals } from '@trainingai/shared/nutrition/library-match'
-import type { NutritionIngredient, SavedMeal } from '@trainingai/shared/types/nutrition'
+import type { MealType, NutritionIngredient, SavedMeal } from '@trainingai/shared/types/nutrition'
 
 const ing = (over: Partial<NutritionIngredient> = {}): NutritionIngredient => ({
   name: 'Q5275 lager', weightG: 375, caloriesPer100g: 40, proteinPer100g: 0.4, carbsPer100g: 3.2,
@@ -59,14 +69,14 @@ describe('plan totals with a saved food’s stated calories (#5275)', () => {
     ['nothing at all', ing({ caloriesPer100g: 0, proteinPer100g: 0, carbsPer100g: 0 })],
     ['pure fat', ing({ caloriesPer100g: 900, fatPer100g: 100, proteinPer100g: 0, carbsPer100g: 0 })],
     ['past pure fat and far off the macros', ing({ caloriesPer100g: 1000 })],
+    ['below its macros, as a fibre label is', ing({ caloriesPer100g: 8 })],
     ['past pure fat but near the macros', ing({ caloriesPer100g: 950, fatPer100g: 100, proteinPer100g: 0, carbsPer100g: 0 })],
   ])('previews what logging gives: %s', (_, i) => {
     expect(sumIngredients([i]).calories).toBe(Math.round(logged(i)))
   })
 
-  it('refuses energy past pure fat that is also far off the macros, as for a database food', () => {
-    // 14 kcal per 100 g from macros, as the log writes it.
-    expect(sumIngredients([ing({ caloriesPer100g: 1000 })]).calories).toBe(53)
+  it('keeps energy past pure fat, as the log does', () => {
+    expect(sumIngredients([ing({ caloriesPer100g: 1000 })]).calories).toBe(3750)
   })
 
   it('judges a library meal on the drink’s full calories', () => {
@@ -74,6 +84,35 @@ describe('plan totals with a saved food’s stated calories (#5275)', () => {
     const library = [{ id: 'm', name: 'Q5275', mealTypeIds: [], ingredients: [ing()] }]
     // On target by its full calories; cut to macros it read as 54 and was turned away.
     expect(selectLibraryMeals([slot], library, [])).toHaveLength(1)
+  })
+})
+
+describe('a hand-typed food past pure fat with no macros (#5275)', () => {
+  // 280 kcal on a 30 g serving: more than pure fat, usually a serving size typed wrong.
+  const meal = () => savedMealToIngredients({
+    id: 'm', name: 'Q5275', servings: 1,
+    items: [{
+      foodItemId: 'f', quantityMultiplier: 1,
+      foodItem: {
+        id: 'f', name: 'Q5275 bar', source: 'manual', servingSizeG: 30, calories: 280,
+        proteinG: 0, carbsG: 0, fatG: 0,
+      },
+    }],
+  } as unknown as SavedMeal)
+  const stored = (e: NewFoodEntry) =>
+    Math.round(sanitiseFoodItemNutrition(e, e.source).calories! * e.quantityMultiplier)
+
+  it('previews, logs and copies to the library the 280 kcal typed', async () => {
+    expect(sumIngredients(meal()).calories).toBe(280)
+
+    const mealTypes = [{ id: 'all', timeStartHour: 0, timeEndHour: 24, sortOrder: 0 }] as unknown as MealType[]
+    await logPlanMeal({ name: 'Q5275', ingredients: meal() }, mealTypes, '2026-12-28', 'u', new Date('2026-12-28T02:00:00Z'))
+    expect(stored((h.logFoodEntries.mock.calls[0][0] as NewFoodEntry[])[0])).toBe(280)
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true })))
+    await savePlanMealToLibrary({ name: 'Q5275', ingredients: meal() })
+    expect(stored(h.createFoodItem.mock.calls[0][0] as NewFoodEntry)).toBe(280)
+    vi.unstubAllGlobals()
   })
 })
 

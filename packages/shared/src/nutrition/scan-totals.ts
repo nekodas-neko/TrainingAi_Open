@@ -21,19 +21,17 @@ export function perServing(ingredients: NutritionIngredient[], servings: number)
 }
 
 /**
- * #5275. What 100 g of a saved food's own figures count as: the database rule's answer for the food a
- * log writes, so whole calories, and the macros' sum for energy past pure fat or none at all.
+ * #5275. What 100 g of a saved food's own figures count as: what a plan's log keeps for it, so the
+ * whole calories stated, and the macros' sum only when there are none. No refusal past pure fat: the
+ * log has none, and a figure the person typed is theirs.
  */
-export function statedKcalPer100g(
-  ing: Pick<NutritionIngredient, 'caloriesPer100g' | 'proteinPer100g' | 'carbsPer100g' | 'fatPer100g'>,
-): number {
-  return sanitiseNutrition({
-    servingSizeG: 100,
-    calories: ing.caloriesPer100g,
+function statedKcalPer100g(ing: NutritionIngredient): number {
+  return normaliseHandEnteredNutrition({
+    calories: Math.round(pos(ing.caloriesPer100g)),
     proteinG: ing.proteinPer100g,
     carbsG: ing.carbsPer100g,
     fatG: ing.fatPer100g,
-  }, { statedEnergy: true }).calories!
+  }).calories!
 }
 
 // Deterministic totals from the per-ingredient breakdown. The model no longer
