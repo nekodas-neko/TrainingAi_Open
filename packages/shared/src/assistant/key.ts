@@ -7,7 +7,10 @@ export const ASSISTANT_KEY_PREFIX = 'tai_ro_'
 /** The prefix, then 32 random bytes in unpadded base64url (43 characters). */
 export const ASSISTANT_KEY_RE = /^tai_ro_[A-Za-z0-9_-]{43}$/
 
-/** What a key may be allowed to read. The `assistant_keys_areas_check` constraint lists the same. */
+/**
+ * What a key may be allowed to read. The `assistant_keys_areas_check` constraint lists the same, and
+ * also allows `food_totals` on its own (#5287), which joins here once something can read with it.
+ */
 export const ASSISTANT_AREAS = ['body', 'training', 'cardio', 'sleep_recovery', 'food', 'injuries'] as const
 export type AssistantArea = (typeof ASSISTANT_AREAS)[number]
 
