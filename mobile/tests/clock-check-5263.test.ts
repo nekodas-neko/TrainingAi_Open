@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isExpectedFailure, isNetworkFailure, looksRaw } from '../src/core/reporting/scrub.ts';
-import { CLOCK_LIMIT_MS, CLOCK_MESSAGE, ClockError, isClockFarOff } from '../src/core/sync/clock.ts';
+import { CLOCK_LIMIT_MS, CLOCK_MESSAGE, ClockError, isClockFarOff, RENEWAL_LIMITS } from '../src/core/sync/clock.ts';
 import { HistoryDownload } from '../src/core/sync/HistoryDownload.ts';
 import { RefreshPolicy } from '../src/core/sync/RefreshPolicy.ts';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
@@ -18,6 +18,10 @@ test('more than twelve hours either way, from a real server date', () => {
   assert.equal(off(CLOCK_LIMIT_MS + 1000), true);
   assert.equal(off(-CLOCK_LIMIT_MS - 1000), true);
   assert.equal(isClockFarOff(new Headers(), 0, 0), false);
+  const held = (ahead: number) => isClockFarOff(headers, server + ahead, server + ahead, RENEWAL_LIMITS);
+  assert.equal(held(RENEWAL_LIMITS.ahead), false);
+  assert.equal(held(RENEWAL_LIMITS.ahead + 1000), true);
+  assert.equal(held(-365 * 86_400_000), false);
 });
 
 test('it is not a connection problem, a raw message or a fault to report', () => {

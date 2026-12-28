@@ -1,7 +1,7 @@
 import { AI_DAILY_LIMIT_MESSAGE, AI_PAUSED_CODE, AI_PAUSED_MESSAGE, aiPausedMessage } from '@trainingai/shared/ai-paused-notice';
 import { reportError } from '../../../core/reporting/index.ts';
 import { connectivity } from '../../../core/sync/Connectivity.ts';
-import { isClockFarOff } from '../../../core/sync/clock.ts';
+import { EXPIRED_LIMITS, isClockFarOff, type ClockLimits } from '../../../core/sync/clock.ts';
 import { isAllowedLocalHttp } from '../../../core/network/local-backend.ts';
 import { REFRESH_TOKEN_RE } from '@trainingai/shared/auth/refresh-token';
 import { APP_BUILD_HEADER, APP_VERSION_HEADER } from '@trainingai/shared/native-min-build';
@@ -511,7 +511,7 @@ export function createApiClient(
      * #5263. True only when our own server's `Date` is far from this phone's clock. Asks the public,
      * signed-out `/api/version`, so nothing is spent; throws when the server could not be reached.
      */
-    async clockIsWrong(): Promise<boolean> {
+    async clockIsWrong(limits: ClockLimits = EXPIRED_LIMITS): Promise<boolean> {
       const controller = new AbortController();
       let timeout: ReturnType<typeof setTimeout> | undefined;
       // As in `request`: an aborted fetch does not always settle on Android (#3913).
@@ -543,7 +543,7 @@ export function createApiClient(
         return (
           response.ok &&
           typeof body?.version === 'string' &&
-          isClockFarOff(response.headers, sentAt, receivedAt)
+          isClockFarOff(response.headers, sentAt, receivedAt, limits)
         );
       };
       try {

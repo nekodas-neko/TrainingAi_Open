@@ -10,11 +10,29 @@ export class ClockError extends Error {
   }
 }
 
+/** The server's one-day access token. `lib/auth/__tests__` holds it to the server's constant. */
+export const ACCESS_TOKEN_LIFE_SECONDS = 24 * 60 * 60;
+/** Renew this long before the access token runs out (#2076). */
+export const RENEW_BEFORE_SECONDS = 5 * 60;
+
+/** How far this phone's clock may be ahead of the server's, and behind it, before it is wrong. */
+export type ClockLimits = { ahead: number; behind: number };
+
 /**
- * Half the one-day access token: a fresh sign-in only looks expired a day or more ahead, and drift,
- * an hour of daylight saving or a slow reply come nowhere near it.
+ * For something that already looks expired: a kept sign-in, or a failed one being worded. Drift, an
+ * hour of daylight saving or a slow reply come nowhere near it.
  */
 export const CLOCK_LIMIT_MS = 12 * 60 * 60_000;
+export const EXPIRED_LIMITS: ClockLimits = { ahead: CLOCK_LIMIT_MS, behind: CLOCK_LIMIT_MS };
+
+/**
+ * For holding a renewal: only from where a new access token already counts as due, so every request
+ * would renew. Short of that, and at any distance behind, renewing works, so it is left alone.
+ */
+export const RENEWAL_LIMITS: ClockLimits = {
+  ahead: (ACCESS_TOKEN_LIFE_SECONDS - RENEW_BEFORE_SECONDS) * 1000,
+  behind: Infinity,
+};
 
 const HTTP_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
 
@@ -24,11 +42,16 @@ const HTTP_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} G
  * proves nothing. A missing or unreadable date, a reply a cache held (`Age`), or a clock that went
  * backwards while waiting proves nothing either.
  */
-export function isClockFarOff(headers: Headers, sentAt: number, receivedAt: number): boolean {
+export function isClockFarOff(
+  headers: Headers,
+  sentAt: number,
+  receivedAt: number,
+  limits: ClockLimits = EXPIRED_LIMITS,
+): boolean {
   const age = headers.get('age')?.trim();
   if (age && age !== '0') return false;
   const date = headers.get('date')?.trim();
   if (!date || !HTTP_DATE.test(date) || receivedAt < sentAt) return false;
   const server = Date.parse(date);
-  return sentAt - server > CLOCK_LIMIT_MS || server - receivedAt > CLOCK_LIMIT_MS;
+  return sentAt - server > limits.ahead || server - receivedAt > limits.behind;
 }

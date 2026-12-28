@@ -2,7 +2,12 @@ import { ApiError, backendOrigin, createApiClient, ExpiredOnArrival, REFRESH_TOK
 import type { AccountProfile, DeviceInfo, SessionToken } from './api/client.ts';
 import { clearAccountCaches, noteAccountWipe } from '../../core/account-caches.ts';
 import { failureNotice } from '../../core/reporting/index.ts';
-import { CLOCK_MESSAGE, ClockError } from '../../core/sync/clock.ts';
+import {
+  CLOCK_MESSAGE,
+  ClockError,
+  RENEWAL_LIMITS,
+  RENEW_BEFORE_SECONDS,
+} from '../../core/sync/clock.ts';
 import { pacedPush, uploadPacer } from '../../core/sync/UploadPacer.ts';
 import {
   type UnsentChanges,
@@ -34,8 +39,6 @@ export const STUCK_ATTEMPT_GRACE = 90 * 1000;
 /** How long to wait for the callback after the app returns to the foreground mid sign-in. */
 export const FOREGROUND_CALLBACK_WAIT = 2 * 1000;
 const RANDOM_RE = /^[A-Za-z0-9_-]{43}$/;
-/** Renew this long before the one-day access token runs out (#2076). */
-const RENEW_BEFORE_SECONDS = 5 * 60;
 /** After a renewal that could not reach the server, wait this long before renewing early again. */
 const RENEW_BACKOFF_MS = 30_000;
 /** How a renewal ended. `transient` holds the error when the server could not be reached or was
@@ -409,7 +412,7 @@ export class AccountSession {
       // #5263: a refresh token works once, and with a wrong clock the pair it buys looks expired
       // and is thrown away. So the clock is checked first. No backoff: once the date is put right
       // the next request renews.
-      if (await this.api.clockIsWrong()) {
+      if (await this.api.clockIsWrong(RENEWAL_LIMITS)) {
         this.record('renew_clock_wrong');
         return { transient: new ClockError() };
       }

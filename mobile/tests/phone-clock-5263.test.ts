@@ -2,6 +2,7 @@
 // token; putting the date right carries on. Only `Date` is mocked. Made-up accounts and values.
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { createApiClient } from '../src/features/account/api/client.ts';
 import { AccountSession, type AuthPlatform } from '../src/features/account/session.ts';
 
 const origin = 'https://example.com';
@@ -73,8 +74,12 @@ function phone(t: TestContext, { ahead, accessLeft = -60, legacy, signedOut }: O
       if (path === '/api/auth/exchange-mobile-token') return json(pair());
       if (path === '/api/auth/apple/begin')
         return json({ attemptId: '1aaad26d-22ef-4b26-98ba-d55d2d166f70', nonce: 'n'.repeat(43) });
-      if (path === '/api/auth/apple/complete') return json(pair());
+      if (path === '/api/auth/apple/complete') {
+        valid.add('access-apple');
+        return json({ ...pair(), accessToken: 'access-apple', refreshToken: refreshToken(99) });
+      }
       const bearer = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '');
+      if (path === '/api/account/data-epoch') return json({ epoch: 0 });
       if (!bearer || !valid.has(bearer)) return json({ error: 'Unauthorized' }, 401);
       if (path === '/api/sync/push') {
         world.pushed.push(JSON.parse(String(init!.body)));
@@ -128,12 +133,6 @@ test('a clock so far ahead that both tokens look expired at launch', async (t) =
   await heldThenResumed(phone(t, { ahead: 90 * DAY }));
 });
 
-test('a clock far behind, once the server refuses the old access token', async (t) => {
-  const f = phone(t, { ahead: -90 * DAY });
-  await heldThenResumed(f);
-  assert.equal(f.world.refreshes, 1);
-});
-
 test('a session with no refresh token is kept too', async (t) => {
   const f = phone(t, { ahead: 10 * DAY, accessLeft: 3600, legacy: true });
   await heldThenResumed(f);
@@ -159,6 +158,71 @@ test('a change waiting to upload is held, then goes up', async (t) => {
 
 const at = (offset: number, headers: Record<string, string> = {}) =>
   json({ version: '1.0.0' }, 200, { date: new Date(REAL + offset).toUTCString(), ...headers });
+
+/** A phone this far out renews as it always did. */
+const renews: [string, number, number][] = [
+  ['12 hours 2 minutes ahead', 12 * HOUR + 2 * 60_000, 3600],
+  ['13 hours ahead', 13 * HOUR, 3600],
+  ['23 hours ahead', 23 * HOUR, 3600],
+  ['13 hours behind', -13 * HOUR, -60],
+  ['2 days behind', -2 * DAY, -60],
+  ['90 days behind', -90 * DAY, -60],
+];
+
+for (const [name, ahead, accessLeft] of renews) {
+  test(`a clock ${name} still renews`, async (t) => {
+    const f = phone(t, { ahead, accessLeft });
+    await f.session.initialize(null);
+    assert.equal(f.world.refreshes, 1);
+    assert.equal(f.session.state.status, 'signedIn');
+    assert.equal(f.session.state.message, null);
+  });
+}
+
+test('a clock just over the renewal limit ahead is held', async (t) => {
+  await heldThenResumed(phone(t, { ahead: DAY - 4 * 60_000, accessLeft: 3600 }));
+});
+
+test('signed out, or signed in again, while the clock was being checked: nothing is renewed', async (t) => {
+  for (const again of [false, true]) {
+    await t.test(again ? 'signed in again' : 'signed out', async (t) => {
+      const f = phone(t, { ahead: 0 });
+      const version = f.world.version;
+      let asked!: () => void;
+      let answer!: () => void;
+      const probing = new Promise<void>((resolve) => (asked = resolve));
+      const gate = new Promise<void>((resolve) => (answer = resolve));
+      f.world.version = async () => {
+        asked();
+        await gate;
+        return version();
+      };
+      const launch = f.session.initialize(null);
+      await probing;
+      await f.session.signOut();
+      if (again) await f.session.signInWithApple();
+      answer();
+      await launch;
+      assert.equal(f.world.refreshes, 0);
+      assert.equal(f.session.state.status, again ? 'signedIn' : 'signedOut');
+    });
+  }
+});
+
+test('the clock check is signed out, and only a good answer of ours counts', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: REAL + 2 * DAY });
+  let status = 200;
+  const sent: Headers[] = [];
+  const api = createApiClient(origin, async () => 'made-up-token', (async (_input, init) => {
+    sent.push(new Headers(init?.headers));
+    return json({ version: '1.0.0' }, status, { date: new Date(REAL).toUTCString() });
+  }) as typeof fetch);
+  assert.equal(await api.clockIsWrong(), true);
+  status = 502;
+  assert.equal(await api.clockIsWrong(), false);
+  assert.equal(sent.length, 2);
+  assert.ok(sent.every((headers) => !headers.has('authorization')));
+});
 
 /** Everything here renews as before and shows no message. */
 const harmless: [string, number, ((t: TestContext) => Response) | null][] = [
