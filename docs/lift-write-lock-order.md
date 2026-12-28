@@ -94,6 +94,7 @@ cycle: they had no row the cascade could meet. Test a new writer against a fille
 | `applyHealthConnectBatch`, `applyAppleHealthBatch`, `rebuildHealthConnect`, `rebuildAppleHealth` (the rebuilds under the Oura sleep-write user lock, taken first, as the Oura ingest takes it, #5235) | projection lock → account → records | cycle |
 | `createNativeRefreshToken`, rotate, regrant | token family lock → account → token rows | cycle. The family lock stays first, as in `setAccountActive` |
 | `upsertOuraCloudSleepPeriods`, `writeSetHrr1`, `replaceOuraDailySummary`, `replaceDaytimeStressBuckets` | account → ring rows | cycle |
+| `upsertBodyMetrics` with steps (#5238) | account → day rows, written twice | cycle. It stops when the account is gone |
 | `deleteExerciseLogWithRepo` | account → log, sets, records | cycle |
 | `applyOneRmRewrite` (styleless 1RM rewrite) | account → logs, sets | cycle |
 | `mergeLookAlikeFoods` (`applyGroup`) | account → foods, logs, saved meals | cycle |

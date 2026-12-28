@@ -2829,6 +2829,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .flatMap(m => m.steps == null ? [] : [{ date: m.date, steps: m.steps, deviceSeen: m.stepsDevice }])
     const timezone = stepWrites.length > 0 ? (await this.getUserById(userId))?.timezone : null
     const write = async (db: Pick<typeof this.db, 'insert' | 'select' | 'execute'>) => {
+    // #5238: the account row before the first day row. The step write updates a row a second time, which
+    // re-checks its key to the account, and a deletion holds that row while it waits for the days (#5124).
+    if (stepWrites.length > 0 && !await lockAccountRow(db as never, userId)) return
     await db.insert(s.bodyMetrics)
       // Health Connect ingest and the sync push both send batches keyed only by `date`; one repeat
       // rejects every metric in the batch (21000). The rank arm keeps a stored value when the

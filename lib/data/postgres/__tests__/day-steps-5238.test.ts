@@ -190,7 +190,7 @@ describe.skipIf(!canRun)('a day\'s steps (#5238)', () => {
       counts[`again ${n}`] = await queries(n)
     }
     console.info(JSON.stringify(counts))
-    expect(counts).toEqual({ 'first 1': 6, 'again 1': 5, 'first 30': 6, 'again 30': 5, 'first 365': 6, 'again 365': 5 })
+    expect(counts).toEqual({ 'first 1': 10, 'again 1': 9, 'first 30': 10, 'again 30': 9, 'first 365': 10, 'again 365': 9 })
     expect(await stored(shiftDateStr(today, -364))).toMatchObject({ steps: 4364, stepsSource: 'health_connect' })
   })
 })

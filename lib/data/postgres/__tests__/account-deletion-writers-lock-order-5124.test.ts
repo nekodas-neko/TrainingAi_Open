@@ -418,6 +418,9 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
       return () => repo.deleteManualSleepNight(u, id)
     })
     on('a water log', (u) => () => repo.incrementWaterLogOnce(u, TODAY, 250, randomUUID()))
+    // #5238: the step write updates the day row a second time, which re-checks its key to the account. The day
+    // is one that already has a row: inserting a new one locks the account first and hides the cycle.
+    on('a step import', (u) => () => repo.upsertBodyMetrics(u, [{ date: TODAY, steps: 4000 }], 'health_connect'))
     on('a preference save', (u) => () => repo.updateUserPreferences(u, { restTimerSound: false }))
     const panel = { collectedOn: TODAY, datePrecision: 'day', labName: null, source: 'manual', analytes: [{ analyteKey: 'q', label: 'Q', unit: 'u', valueNum: 1, valueOperator: null, refLow: null, refHigh: null, flagText: null }] }
     on('a new blood panel', (u) => () => repo.saveBloodPanel(u, panel as never))
