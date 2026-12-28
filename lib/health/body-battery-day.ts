@@ -245,7 +245,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   // and bounded to `date` so a re-derive never uses a test done after the day.
   if (hrMaxResolved.source === 'estimated') {
     const tests = await reads.settle(READ.fitnessTests, async () => repo.listFitnessTests(userId, '2000-01-01', date), [])
-    hrMaxResolved = resolveBatteryHrMax(dailyPeaks, zoneMaxFromTests(ageMax, tests).maxHr, restingHr)
+    hrMaxResolved = resolveBatteryHrMax(dailyPeaks, zoneMaxFromTests(ageMax, tests).maxHr, restingHr, ageMax)
   }
   const hrMax = hrMaxResolved.hrMax
   const reserve = hrReserve(hrMax, restingHr)

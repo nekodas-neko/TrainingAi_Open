@@ -9,6 +9,8 @@
  * a fit against an outcome.
  */
 
+import { DAYS_TO_VOUCH } from './observed-hr'
+
 /** Sane lower bound on HR reserve. A collapsed reserve would make ordinary heart rates read as
  *  maximal effort, so the resolved max can never sit closer than this to resting. */
 export const MIN_HR_RESERVE_BPM = 60
@@ -43,6 +45,11 @@ export interface BatteryHrMax {
  * any day in the window" — not a single artefact. The rolling window is what lets it come back
  * down; without one it would ratchet up permanently on one bad reading.
  *
+ * **A lone day above the age estimate is left out** (#5279), the rule of #5236: five readings do not
+ * protect against a false run of a few seconds, which corroborates itself. A second day above the
+ * estimate vouches for both. The day's peak goes whole: nothing lower from that day stands in, since
+ * a false run passes through those values too.
+ *
  * **Q-57 specified the 95th percentile of daily peaks rather than the max. Backtested over the
  * same 36 days, p95 (157) over-corrected** — it floored the battery at zero on 4 days against 2
  * for the max, and pushed a third of days below 20. The max is used instead; the percentile is
@@ -52,8 +59,13 @@ export function resolveBatteryHrMax(
   dailyPeaks: readonly (number | null | undefined)[],
   estimatedMax: number,
   restingHr: number,
+  /** The age estimate the two-day rule is judged against. It differs from `estimatedMax` only where a
+   *  Cooper test sets the fallback ceiling (#4260). Each entry of `dailyPeaks` must be its own day. */
+  ageMax: number = estimatedMax,
 ): BatteryHrMax {
-  const peaks = dailyPeaks.filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0)
+  const recorded = dailyPeaks.filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0)
+  const vouched = recorded.filter(p => p > ageMax).length >= DAYS_TO_VOUCH
+  const peaks = vouched ? recorded : recorded.filter(p => p <= ageMax)
   if (peaks.length < MIN_PEAK_DAYS) {
     return { hrMax: estimatedMax, source: 'estimated', observedPeak: peaks.length ? Math.max(...peaks) : null, peakDays: peaks.length }
   }
