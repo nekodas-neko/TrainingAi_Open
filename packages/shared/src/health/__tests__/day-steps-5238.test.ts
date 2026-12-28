@@ -62,6 +62,51 @@ describe('a finished day', () => {
   })
 })
 
+describe('each source keeps its own figure', () => {
+  const TOMORROW = '2026-03-11'
+  const after = (arrivals: Arrival[], from: DayStepState) => run(arrivals, TODAY, TOMORROW, from)
+  const live = run([[10000, 'health_connect'], [8000, 'oura_cloud']])
+
+  it('a re-send after midnight changes nothing', () => {
+    expect(after([[8000, 'oura_cloud']], live)).toEqual(live)
+    expect(after([[10000, 'health_connect']], live)).toEqual(live)
+  })
+
+  it('a source revising down leaves the day on the other\'s count', () => {
+    expect(run([[5000, 'health_connect']], TODAY, TODAY, live)).toMatchObject({ steps: 8000, source: 'oura_cloud' })
+    expect(after([[5000, 'health_connect']], live)).toMatchObject({ steps: 8000, source: 'oura_cloud' })
+  })
+
+  it('a deleted record takes only its own figure away', () => {
+    expect(withdrawDeviceSteps(live, 'health_connect', 10000)).toMatchObject({ steps: 8000, source: 'oura_cloud' })
+    expect(withdrawDeviceSteps(live, 'oura_cloud', 8000)).toMatchObject({ steps: 10000, source: 'health_connect' })
+  })
+
+  it('a first count from another source after midnight joins a day filled live', () => {
+    const phone = run([[10000, 'health_connect']])
+    expect(after([[8000, 'oura_cloud']], phone)).toMatchObject({ steps: 10000, source: 'health_connect' })
+    expect(after([[11000, 'oura_cloud']], phone)).toMatchObject({ steps: 11000, source: 'oura_cloud' })
+  })
+
+  it('a typed floor or correction stands through a re-send the next morning', () => {
+    const floor = run([[9000, 'manual']], TODAY, TODAY, run([[5000, 'health_connect'], [3000, 'oura_cloud']]))
+    const passed = run([[9500, 'health_connect']], TODAY, TODAY, floor)
+    expect(after([[3000, 'oura_cloud']], passed)).toEqual(passed)
+    const corrected = run([[2000, 'manual']], TODAY, TODAY, live)
+    expect(after([[8000, 'oura_cloud']], corrected)).toEqual(corrected)
+  })
+
+  it('the ring holds one figure, whichever path sent it', () => {
+    const ring = (arrivals: Arrival[], ouraCloudFrom?: string) => arrivals.reduce((stored, [steps, source]) =>
+      mergeDaySteps({ stored, incoming: { steps, source }, day: TODAY, today: TODAY, ouraCloudFrom }), EMPTY)
+    // Before the switch the Bluetooth figure stands over the API's; from it, the other way round.
+    for (const order of permutations<Arrival>([[9000, 'oura_cloud'], [7000, 'oura_ble']])) {
+      expect(ring(order), JSON.stringify(order)).toMatchObject({ steps: 7000, source: 'oura_ble' })
+      expect(ring(order, TODAY), JSON.stringify(order)).toMatchObject({ steps: 9000, source: 'oura_cloud' })
+    }
+  })
+})
+
 describe('a number typed during the day', () => {
   it('higher than the devices: a floor the day grows past', () => {
     const typed: Arrival[] = [[5000, 'health_connect'], [9000, 'manual']]

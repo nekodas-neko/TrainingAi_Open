@@ -37,7 +37,8 @@ describe.skipIf(!canRun)('a day\'s steps (#5238)', () => {
     today = todayInTz(TZ)
   })
 
-  const send = (steps: number, source: 'health_connect' | 'oura_cloud' | 'manual', date = today) =>
+  type Source = 'health_connect' | 'health_connect_native' | 'oura_cloud' | 'manual'
+  const send = (steps: number, source: Source, date = today) =>
     repo.upsertBodyMetrics(USER, [{ date, steps }], source)
   const stored = async (date = today) => (await repo.listBodyMetrics(USER, date, date))[0]
 
@@ -103,6 +104,72 @@ describe.skipIf(!canRun)('a day\'s steps (#5238)', () => {
     expect((await stored('2026-03-10')).steps).toBe(8000)
     await pool.query(`UPDATE users SET timezone = $2 WHERE id = $1`, [USER, TZ])
     await send(3100, 'oura_cloud', '2026-03-10')
-    expect((await stored('2026-03-10')).steps).toBe(3100)
+    // Finished again, and it holds both counts: still the larger.
+    expect((await stored('2026-03-10')).steps).toBe(8000)
+  })
+
+  // The day is filled today, and the next morning is then played on it.
+  const nextMorning = () => vi.useFakeTimers({ toFake: ['Date'], now: new Date(Date.now() + 24 * 3600 * 1000) })
+
+  it('keeps yesterday when both sources send the same counts again', async () => {
+    await send(10000, 'health_connect')
+    await send(8000, 'oura_cloud')
+    nextMorning()
+    await send(8000, 'oura_cloud')
+    await send(10000, 'health_connect')
+    await send(8000, 'oura_cloud')
+    expect(await stored()).toMatchObject({ steps: 10000, stepsSource: 'health_connect' })
+  })
+
+  it('keeps a floor a device passed when the other source is sent again', async () => {
+    await send(5000, 'health_connect')
+    await send(8000, 'oura_cloud')
+    await send(9000, 'manual')
+    await send(9500, 'health_connect')
+    nextMorning()
+    await send(8000, 'oura_cloud')
+    expect((await stored()).steps).toBe(9500)
+  })
+
+  it('shows the other source\'s count when one revises down', async () => {
+    await send(10000, 'health_connect')
+    await send(8000, 'oura_cloud')
+    await send(5000, 'health_connect')
+    expect(await stored()).toMatchObject({ steps: 8000, stepsSource: 'oura_cloud' })
+  })
+
+  it('takes only a deleted record\'s own count away', async () => {
+    const { getDb } = await import('@/lib/data/postgres/client')
+    const { withdrawDaySteps } = await import('@/lib/data/postgres/slices/day-steps')
+    await send(10000, 'health_connect_native')
+    await send(8000, 'oura_cloud')
+    await withdrawDaySteps(getDb(), USER, today, 'health_connect_native', 10000)
+    expect(await stored()).toMatchObject({ steps: 8000, stepsSource: 'oura_cloud' })
+  })
+
+  it('does not drop a day filled live to a first ring count that arrives after midnight', async () => {
+    await send(10000, 'health_connect')
+    nextMorning()
+    await send(8000, 'oura_cloud')
+    expect(await stored()).toMatchObject({ steps: 10000, stepsSource: 'health_connect' })
+  })
+
+  it('ends on the same day in every order of the same arrivals, either side of midnight', async () => {
+    const arrivals: [number, Source][] = [[10000, 'health_connect'], [8000, 'oura_cloud'], [6000, 'health_connect_native']]
+    const orders = arrivals.flatMap(a => arrivals.filter(b => b !== a)
+      .map(b => [a, b, arrivals.find(c => c !== a && c !== b)!]))
+    expect(orders).toHaveLength(6)
+    for (const order of orders) {
+      for (const beforeMidnight of [1, 2, 3]) {
+        vi.useRealTimers()
+        await pool.query(`DELETE FROM body_metrics WHERE user_id = $1`, [USER])
+        for (const [i, [steps, source]] of order.entries()) {
+          if (i === beforeMidnight) nextMorning()
+          await send(steps, source)
+        }
+        expect(await stored(), `${JSON.stringify(order)} ${beforeMidnight}`)
+          .toMatchObject({ steps: 10000, stepsSource: 'health_connect' })
+      }
+    }
   })
 })
