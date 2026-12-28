@@ -87,4 +87,12 @@ describe.skipIf(!canRun)('daily heart-rate peaks', () => {
     await write(run(dayStart(4) + 18 * HOUR, 172, 6))
     expect(await peaks()).toEqual([{ date: day(4), peak: 172 }])
   })
+
+  it('forgets the kept answer when an account reset removes the heart rate', async () => {
+    await write(run(dayStart(4) + 10 * HOUR, 150, 6))
+    expect(await peaks()).toEqual([{ date: day(4), peak: 150 }])
+    const { resetAccountData } = await import('@/lib/data/postgres/slices/account-deletion')
+    expect((await resetAccountData(db, USER, { auditSubjectIds: [] } as never)).deleted).toBe(true)
+    expect(await peaks()).toEqual([])
+  })
 })

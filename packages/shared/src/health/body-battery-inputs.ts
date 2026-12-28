@@ -64,14 +64,12 @@ export function batteryDailyPeaks(
  * triggers. Measured on this user, `220 − age` gives 190 against a real 90-day peak of 168, and
  * the battery ended above 80 on 18 of 36 days with 14 of them pinned at the 100 ceiling.
  *
- * Each daily peak is corroboration-gated (`computeObservedHr` requires five readings), so the max across days means "the highest level reached repeatedly on
- * any day in the window" — not a single artefact. The rolling window is what lets it come back
- * down; without one it would ratchet up permanently on one bad reading.
- *
- * **A lone day above the age estimate is left out** (#5279), the rule of #5236: five readings do not
- * protect against a false run of a few seconds, which corroborates itself. A second day above the
- * estimate vouches for both. The day's peak goes whole: nothing lower from that day stands in, since
- * a false run passes through those values too.
+ * Each daily peak needs five readings (`computeObservedHr`), which stops a stray one but not a
+ * false run of a few seconds: that corroborates itself. So **a lone day above the age estimate is
+ * left out** (#5279, the rule of #5236). A second day above the estimate vouches for both. The day's
+ * peak goes whole: nothing lower from that day stands in, since a false run passes through those
+ * values too. The rolling window is what lets the maximum come back down; without one it would
+ * ratchet up permanently on one bad reading.
  *
  * **Q-57 specified the 95th percentile of daily peaks rather than the max. Backtested over the
  * same 36 days, p95 (157) over-corrected** — it floored the battery at zero on 4 days against 2
