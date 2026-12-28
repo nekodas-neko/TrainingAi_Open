@@ -86,6 +86,15 @@ describe.skipIf(!canRun)('assistant key routes (#5019)', () => {
     expect(await bearerSession(new Headers({ authorization: `Bearer ${key}` }), id => repo.getUserById(id))).toBeNull()
   })
 
+  it('makes a totals-only key, and never one that is also anything else (#5287)', async () => {
+    const res = await post({ name: 'Totals', areas: ['food_totals'] })
+    expect(res.status).toBe(201)
+    expect((await res.json()).areas).toEqual(['food_totals'])
+    for (const areas of [['food_totals', 'food'], ['food', 'food_totals'], ['food_totals', 'food_totals']]) {
+      expect((await post({ name: 'x', areas })).status, JSON.stringify(areas)).toBe(400)
+    }
+  })
+
   it('answers 400, not 500, to a bad name, area or expiry', async () => {
     const bad = [
       { name: '', areas: ['body'] },

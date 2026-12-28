@@ -6,7 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { withNoStore } from '@/lib/api/no-store'
 import { tooManyRequests, refusalResponse } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { ASSISTANT_AREAS, MAX_ASSISTANT_KEY_NAME_LENGTH, MAX_LIVE_ASSISTANT_KEYS } from '@trainingai/shared/assistant/key'
+import { ASSISTANT_AREAS, ASSISTANT_TOTALS_AREA, MAX_ASSISTANT_KEY_NAME_LENGTH, MAX_LIVE_ASSISTANT_KEYS } from '@trainingai/shared/assistant/key'
 import { hashAssistantKey, newAssistantKey } from '@/lib/auth/assistant-key-hash'
 import { assistantKeyView } from '@/lib/assistant/key-view'
 import { logError } from '@/lib/observability/log-error'
@@ -19,7 +19,11 @@ const MAX_LIFETIME_MS = 10 * 365 * 86_400_000
 
 const CreateSchema = z.object({
   name: z.string().trim().min(1).max(MAX_ASSISTANT_KEY_NAME_LENGTH).regex(/^[^\p{Cc}]*$/u),
-  areas: z.array(z.enum(ASSISTANT_AREAS)).min(1).max(ASSISTANT_AREAS.length),
+  // #5287. Some of the areas, or the totals area alone, once: a totals-only key is never anything more.
+  areas: z.union([
+    z.array(z.enum(ASSISTANT_AREAS)).min(1).max(ASSISTANT_AREAS.length),
+    z.tuple([z.literal(ASSISTANT_TOTALS_AREA)]),
+  ]),
   expiresAt: z.iso.datetime({ offset: true })
     .refine(v => Date.parse(v) > Date.now() + 60_000 && Date.parse(v) < Date.now() + MAX_LIFETIME_MS)
     .nullish(),

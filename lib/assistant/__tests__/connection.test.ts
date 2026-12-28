@@ -63,6 +63,22 @@ describe.skipIf(!canRun)('the assistant connection (#5019)', () => {
     expect(await answers(bearer(off.key))).toEqual(first)
   })
 
+  it('refuses a totals-only key like any bad key, before a tool is listed (#5287)', async () => {
+    const { key, id } = await makeKey(USER, ['food_totals'])
+    const { newAssistantKey } = await import('@/lib/auth/assistant-key-hash')
+    const answers = async (k: string, method: string) => {
+      const res = await post(bearer(k), { jsonrpc: '2.0', id: 1, method, params: {} })
+      return { status: res.status, body: await res.text(), headers: [...res.headers].sort() }
+    }
+    for (const method of ['tools/list', 'initialize', 'tools/call']) {
+      const refused = await answers(key, method)
+      expect(refused.status).toBe(401)
+      expect(refused).toEqual(await answers(newAssistantKey(), method))
+    }
+    const { rows: [row] } = await raw(`SELECT last_used_at FROM assistant_keys WHERE id = $1`, [id])
+    expect(row.last_used_at).toBeNull()
+  })
+
   it('has no CORS headers, no GET or DELETE, and takes one message at a time', async () => {
     const { key } = await makeKey(USER)
     const res = await post({ ...bearer(key), Origin: 'https://example.com' }, INIT)

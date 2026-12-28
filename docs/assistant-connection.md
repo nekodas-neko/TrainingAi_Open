@@ -78,7 +78,7 @@ Send `"method":"tools/list"` for the tools this key has and the arguments each t
 
 | Area | Tools |
 |---|---|
-| Every key | `profile`: age, sex, height, units, and the goals of the areas the key has |
+| Every key with areas | `profile`: age, sex, height, units, and the goals of the areas the key has |
 | Body | `body_history`: weight, body composition, tape, DEXA, blood panels, measured metabolic rate |
 | Training | `training_summary`, `workouts`, `lift_history`, `programs` |
 | Cardio | `cardio_history`: activities, daily steps, fitness tests |
@@ -99,6 +99,64 @@ names of programs and their sessions, are returned as typed, apart from email ad
 or a person's name typed into one goes with it. That includes a program a trainer set up for you. A
 set scheme that came from a trainer is given without the trainer's name.
 
+## One day's totals only
+
+A second, narrower kind of key reads one day's nutrition totals, targets and what is left, and
+nothing else: no food names, meals, weight, age or goal. It works only at the address below. It is
+refused at `/api/mcp`, and a key with areas is refused here. The app's key screen does not offer this
+kind yet.
+
+```bash
+curl 'https://your-server.example/api/assistant/nutrition/day?date=2026-03-10' \
+  -H 'Authorization: Bearer tai_ro_YOUR_KEY'
+```
+
+Send `GET` to that address exactly, with no slash on the end. At that address it never redirects, so a
+bad key gets a plain 401. Leave `date` out for today in your account's
+timezone; a date after today, or one that is not a real day, is answered **400**. Other parameters are
+ignored.
+
+The numbers here are made up:
+
+```json
+{
+  "date": "2026-03-10",
+  "timezone": "Australia/Brisbane",
+  "updated_at": "2026-03-10T13:05:40+10:00",
+  "totals":    { "calories_kcal": 1420, "protein_g": 96.5, "carbs_g": 150, "fat_g": 41.2, "fibre_g": 18.3 },
+  "targets":   { "calories_kcal": 2150, "protein_g": 140, "carbs_g": 230.4, "fat_g": 38, "fibre_g": 30 },
+  "remaining": { "calories_kcal": 730, "protein_g": 43.5, "carbs_g": 80.4, "fat_g": -3.2, "fibre_g": 11.7 },
+  "extra": { "water_ml": 1500, "exercise_kcal": 310 }
+}
+```
+
+- Every key above is always there. Energy is in kcal, water in ml, the rest in grams.
+- `totals`: calories as the app counts them, including a plan meal it counts as estimated. On a day
+  holding only such an estimate, protein, carbs and fat are 0, as in the app. `fibre_g` adds up the
+  logged foods that have a fibre figure.
+- `targets`: the calorie figure is the day's budget, as the app shows it, so it grows with movement.
+  So do protein, carbs and fat. Fibre is your stored target. If you set your own calorie target, the
+  targets do not grow with movement.
+- `remaining`: target minus total. **Negative means over.**
+- **`null` means unknown or not set, never zero.** A day with nothing logged has all five totals and
+  all five remaining `null`. Without a height, date of birth, sex and weight there is no calorie
+  budget.
+- A day with every meal marked skipped, or with only water, answers `null` totals, where the app
+  shows 0 eaten.
+- `extra.exercise_kcal`: logged workouts and activities. **Steps are not counted in it.** It is also
+  `null` when there was no exercise, so here `null` can mean none.
+- `updated_at`: when that day's logged food last changed on the server, a deletion included, or
+  `null` if it never held any. A food moved to another date updates the new date only.
+- `degraded`: present only when something could not be read, with the names of what failed. When
+  `food` or `meal estimates` is in it, totals and remaining are `null`. Other figures can then be
+  `null` or wrong, too high or too low. Keep your last good answer and ask again later.
+
+**Limits:** 10 a minute per key and 30 a minute per address (**429**). A key that does not work is
+**401**. **503** means try again.
+
+Switching a key off stops new reads. It does not remove what the assistant has already read: it may keep
+those numbers on its side, for example for 90 days.
+
 ## When it does not connect
 
 - **A wrong or ended key, in Claude Desktop,** does not show as "401". The bridge takes the refusal
@@ -107,4 +165,4 @@ set scheme that came from a trainer is given without the trainer's name.
   and that it is still switched on in the app; if not, make a new one.
 - **Over plain HTTP** every bad key is answered **401**: wrong, switched off, ended, expired, or the
   account switched off. It does not say which.
-- **429**: too many requests; wait a minute. A key may make 60 a minute.
+- **429**: too many requests; wait a minute. A key may make 60 a minute at `/api/mcp`.
