@@ -799,7 +799,8 @@ export interface WorkoutRepository {
   removeSessionExercise(userId: string, sessionExerciseId: string): Promise<boolean>
 
   // ── Scheduling ─────────────────────────────────────────────────────────────
-  getNextSession(userId: string, timezone?: string): Promise<NextSessionRecommendation>
+  /** `activeProgram`: the active program, when the caller has already read it. */
+  getNextSession(userId: string, timezone?: string, activeProgram?: Program): Promise<NextSessionRecommendation>
 
   // ── Progression Styles ─────────────────────────────────────────────────────
   listProgressionStyles(userId: string): Promise<ProgressionStyle[]>

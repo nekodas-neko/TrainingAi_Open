@@ -34,7 +34,7 @@ export async function readProgramPhaseNow(
   if (program.phaseMode !== 'automatic') return null
   const { phases, sessionCounts } = await repo.getProgramPhaseState(userId, program.id)
   if (phases.length === 0) return null
-  const next = await repo.getNextSession(userId, tz)
+  const next = await repo.getNextSession(userId, tz, program)
   const session = upNextProgramSession(program, next.upNextSessionId)
   const count = session ? sessionCounts.get(session.id) ?? 0 : 0
   const status = resolveSessionPhase({

@@ -152,7 +152,7 @@ async function handleWorkoutData(req: NextRequest, person: { userId?: string }) 
 
         // The program's one phase is that of the session up next (#5196), as on every other screen.
         if (perSessionPhaseStatus.length > 0) {
-          const next = await repo.getNextSession(userId, tz)
+          const next = await repo.getNextSession(userId, tz, program)
           const upNext = upNextProgramSession(program, next.upNextSessionId)
           phaseStatus = perSessionPhaseStatus.find(p => p.sessionId === upNext?.id)?.phaseStatus ?? null
         }

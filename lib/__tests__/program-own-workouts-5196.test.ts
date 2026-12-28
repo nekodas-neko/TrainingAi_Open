@@ -91,6 +91,52 @@ describe.skipIf(!canRun)('an automatic program counts its own workouts, one answ
     expect((await programWeek()).phaseName).toBe('Build')
   })
 
+  it('every screen keeps naming the workout in progress, and moves on once it is finished', async () => {
+    const p = await make.program({ set })
+    await pool.query(`UPDATE users SET height_cm = 175, date_of_birth = '1990-01-01', sex = 'male', activity_level = 'moderate', fitness_goal = 'maintain' WHERE id = $1`, [U])
+    await pool.query(`INSERT INTO body_metrics (user_id, date, weight_kg) VALUES ($1,$2,80)`, [U, TODAY])
+    await make.workout(p.sessions[0], 'Push', 8)
+    await make.workout(p.sessions[1], 'Pull', 7)
+    await make.workout(p.sessions[0], 'Push', 4)
+    await make.workout(p.sessions[1], 'Pull', 3)
+    const third = await make.workout(p.sessions[0], 'Push', 0)
+    await pool.query(`UPDATE workout_sessions SET completed_at = NULL WHERE id = $1`, [third])
+
+    const read = async () => {
+      const program = (await repo.getActiveProgram(U))!
+      const { readProgramPhaseNow } = await import('@trainingai/shared/workout/program-phase-now')
+      const { handlerFor } = await import('@/lib/coach/apply')
+      const deload = await handlerFor('early_deload', TODAY, TZ).preview(db, U, { domain: 'early_deload', targetId: p.id, changes: [{ id: 'c', field: 'deloadNow', from: false, to: true }] } as never)
+      const { POST } = await import('@/app/api/nutrition-goals/recommend/route')
+      const recommended = await (await POST(new NextRequest('http://t/api/nutrition-goals/recommend', { method: 'POST' }) as never)).json()
+      const tab = await meta()
+      return {
+        screenPush: tab.perSessionPhaseStatus.find((s: { sessionName: string }) => s.sessionName === 'Push').phaseStatus.phase.name,
+        meta: tab.phaseStatus.phase.name,
+        more: (await programWeek()).phaseName,
+        health: (await weights()).phaseName,
+        shared: (await readProgramPhaseNow(repo, U, program, TZ))!.status.phase.name,
+        calories: /phase is a deload phase/.test(recommended.reasoning),
+        into: deload.consequences.map(c => c.text).find(t => t.includes('into this cycle'))!.slice(0, 16),
+      }
+    }
+
+    expect(await read()).toEqual({ screenPush: 'Peak', meta: 'Peak', more: 'Peak', health: 'Peak', shared: 'Peak', calories: false, into: 'You are 0 of 2 s' })
+    await pool.query(`UPDATE workout_sessions SET completed_at = started_at WHERE id = $1`, [third])
+    // Finished: Pull is up next, with two workouts, at the deload.
+    expect(await read()).toEqual({ screenPush: 'Peak', meta: 'Deload', more: 'Deload', health: 'Deload', shared: 'Deload', calories: true, into: 'You are 1 of 2 s' })
+  })
+
+  it('reading the program phase hands the program on, so it is not read twice', async () => {
+    const p = await make.program({ set })
+    const program = (await repo.getActiveProgram(U))!
+    const { readProgramPhaseNow } = await import('@trainingai/shared/workout/program-phase-now')
+    const read = vi.spyOn(repo, 'getActiveProgram')
+    expect((await readProgramPhaseNow(repo, U, program, TZ))!.sessionsPerCycle).toBe(p.sessions.length)
+    expect(read).not.toHaveBeenCalled()
+    read.mockRestore()
+  })
+
   it('the early deload preview counts into the cycle the same way', async () => {
     const p = await make.program({ set, sessions: ['Push', 'Pull', 'Legs'], perCycle: 4 })
     await make.workout(p.sessions[0], 'Push', 5)
@@ -167,6 +213,15 @@ describe.skipIf(!canRun)('an automatic program counts its own workouts, one answ
       expect(second.phase_type).toBe('normal')
       expect(second.e1rm).toBeGreaterThan(0)
       expect(second.exercise_deloaded).toBe(false)
+    })
+
+    it('one trained before the program’s anchor takes the phase the program stands at', async () => {
+      const p = await make.program({ set, sessions: ['Push'] })
+      await pool.query(`UPDATE programs SET cycle_anchor_at = $2 WHERE id = $1`, [p.id, new Date(noon(6).getTime() - 600_000)])
+      await make.workout(p.sessions[0], 'Push', 4)
+      await make.workout(p.sessions[0], 'Push', 2)
+      // Two since the anchor: the deload. Counting only what came before this one would call it the first phase.
+      expect((await log(p.sessions[0], 10)).phase_type).toBe('deload')
     })
 
     it('counts the workouts trained before it, in order as before', async () => {

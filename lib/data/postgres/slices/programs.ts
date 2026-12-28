@@ -1060,6 +1060,8 @@ export async function countSessionsSinceStart(db: Db, userId: string, programId:
 //
 // #5196: only this program's workouts count (`loggedAsSession`, given the removed session ids).
 // #5202: `before` counts only the workouts trained before that moment, for a workout that is uploaded late.
+// One trained at or before the anchor has none before it in this block, which would read it as the first
+// phase (a deload trained before "Recalculate" stored as a full workout); it counts them all instead.
 export async function countAllSessionsSinceStart(
   db: Db, userId: string, programId: string,
   { includeDeleted = false, before }: { includeDeleted?: boolean; before?: Date } = {},
@@ -1086,7 +1088,8 @@ export async function countAllSessionsSinceStart(
       sql.raw(notEmptiedWorkoutSql()),
       sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
       sql`${s.workoutSessions.startedAt} > coalesce(${prog?.cycleAnchorAt ?? null}, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz)`,
-      before ? lt(s.workoutSessions.startedAt, before) : undefined,
+      before ? sql`(${s.workoutSessions.startedAt} < ${before.toISOString()}::timestamptz
+        OR ${before.toISOString()}::timestamptz <= coalesce(${prog?.cycleAnchorAt?.toISOString() ?? null}::timestamptz, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz))` : undefined,
     ))
     .groupBy(s.workoutSessions.programSessionId, sessionNameLower)
 

@@ -2501,12 +2501,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   // ── Scheduling ─────────────────────────────────────────────────────────────
-  async getNextSession(userId: string, timezone = DEFAULT_TZ): Promise<NextSessionRecommendation> {
+  async getNextSession(userId: string, timezone = DEFAULT_TZ, activeProgram?: Program): Promise<NextSessionRecommendation> {
     const todayAest = todayInTz(timezone)
     // Fetched alongside the program rather than after it: the common path needs both, and the rest
     // choice gates everything below including the readiness/AI branch, which is the expensive one.
+    // A caller that has already read the active program hands it in, so it is not read twice (#5196).
     const [program, restChosen] = await Promise.all([
-      this.getActiveProgram(userId),
+      activeProgram ?? this.getActiveProgram(userId),
       this.isRestDayChosen(userId, todayAest),
     ])
     if (!program || !program.sessions.length) {
@@ -2533,6 +2534,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       sessionName:      s.workoutSessions.sessionName,
       programSessionId: s.workoutSessions.programSessionId,
       phaseType:        s.workoutSessions.phaseType,
+      completedAt:      s.workoutSessions.completedAt,
     })
       .from(s.workoutSessions)
       .where(and(
@@ -2581,7 +2583,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     // Always show today's actual session first — overrides rest-day rules
     if (lastWs && toAestDay(lastWs.startedAt, timezone) === todayAest) {
       const todaySession = programSessionFor(lastWs, sessions)
-      if (todaySession) return { isRestDay: false, session: todaySession, reason: `Already trained: ${todaySession.name}`, ...common }
+      // #5196: a workout counts as today's from its first set. Until it is finished it is still the one up
+      // next, so the program's phase stays the one the workout screen is showing.
+      if (todaySession) return { isRestDay: false, session: todaySession, reason: `Already trained: ${todaySession.name}`, ...common, ...(lastWs.completedAt ? {} : upNext(todaySession.id)) }
     }
 
     // BF-84 — a rest day the user CHOSE outranks every inference below it, because it is the one
