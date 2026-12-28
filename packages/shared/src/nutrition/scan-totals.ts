@@ -2,10 +2,6 @@ import { clamp } from '@trainingai/shared/stats'
 import { KCAL_PER_G, macroKcal } from './atwater'
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
 
-// Deterministic totals from the per-ingredient breakdown. The model no longer
-// self-verifies its arithmetic — we do the sums. Calories prefer the model's
-// per-100g figures (they can encode fibre/alcohol nuance) but fall back to
-// Atwater when they disagree with the macros by more than 40%.
 /**
  * One serving's worth of a recipe's ingredients.
  *
@@ -24,6 +20,25 @@ export function perServing(ingredients: NutritionIngredient[], servings: number)
   return ingredients.map(i => ({ ...i, weightG: Math.round((i.weightG / servings) * 10) / 10 }))
 }
 
+/**
+ * #5275. What 100 g of a saved food's own figures count as: what a plan's log keeps for it, so the
+ * whole calories stated, and the macros' sum only when there are none. No refusal past pure fat: the
+ * log has none, and a figure the person typed is theirs.
+ */
+function statedKcalPer100g(ing: NutritionIngredient): number {
+  return normaliseHandEnteredNutrition({
+    calories: Math.round(pos(ing.caloriesPer100g)),
+    proteinG: ing.proteinPer100g,
+    carbsG: ing.carbsPer100g,
+    fatG: ing.fatPer100g,
+  }).calories!
+}
+
+// Deterministic totals from the per-ingredient breakdown. The model no longer
+// self-verifies its arithmetic — we do the sums. A `statedEnergy` ingredient's calories are a saved
+// food's own and count as stated (#5275). The rest, taken together, prefer the model's per-100g
+// figures (they can encode fibre/alcohol nuance) but fall back to Atwater when they disagree with
+// their own macros by more than 40%.
 export function sumIngredients(ingredients: NutritionIngredient[]): {
   servingSizeG: number
   calories: number
@@ -31,19 +46,31 @@ export function sumIngredients(ingredients: NutritionIngredient[]): {
   carbsG: number
   fatG: number
 } {
-  let servingSizeG = 0, proteinG = 0, carbsG = 0, fatG = 0, calFromPer100 = 0
+  let servingSizeG = 0, proteinG = 0, carbsG = 0, fatG = 0
+  let statedKcal = 0, checkedProteinG = 0, checkedCarbsG = 0, checkedFatG = 0, calFromPer100 = 0
   for (const ing of ingredients) {
     const w = Math.max(0, Number(ing.weightG) || 0)
     servingSizeG += w
-    proteinG     += Math.max(0, Number(ing.proteinPer100g)  || 0) * w / 100
-    carbsG       += Math.max(0, Number(ing.carbsPer100g)    || 0) * w / 100
-    fatG         += Math.max(0, Number(ing.fatPer100g)      || 0) * w / 100
-    calFromPer100 += Math.max(0, Number(ing.caloriesPer100g) || 0) * w / 100
+    const protein = Math.max(0, Number(ing.proteinPer100g) || 0) * w / 100
+    const carbs = Math.max(0, Number(ing.carbsPer100g) || 0) * w / 100
+    const fat = Math.max(0, Number(ing.fatPer100g) || 0) * w / 100
+    proteinG += protein
+    carbsG   += carbs
+    fatG     += fat
+    if (ing.statedEnergy) {
+      statedKcal += statedKcalPer100g(ing) * w / 100
+    } else {
+      checkedProteinG += protein
+      checkedCarbsG   += carbs
+      checkedFatG     += fat
+      calFromPer100   += Math.max(0, Number(ing.caloriesPer100g) || 0) * w / 100
+    }
   }
-  const atwater = proteinG * KCAL_PER_G.protein + carbsG * KCAL_PER_G.carbs + fatG * KCAL_PER_G.fat
-  const calories = calFromPer100 > 0 && Math.abs(calFromPer100 - atwater) / Math.max(atwater, 1) <= 0.4
+  const atwater = macroKcal({ proteinG: checkedProteinG, carbsG: checkedCarbsG, fatG: checkedFatG })
+  const checkedKcal = calFromPer100 > 0 && Math.abs(calFromPer100 - atwater) / Math.max(atwater, 1) <= 0.4
     ? calFromPer100
     : atwater
+  const calories = statedKcal + checkedKcal
   return {
     servingSizeG: Math.round(servingSizeG),
     calories: Math.round(calories),
