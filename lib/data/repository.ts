@@ -1903,6 +1903,10 @@ export interface WorkoutRepository {
    *  With `expectedMax`, `max` follows the two-day rule instead (#5236): readings above it count only
    *  when two local days in the window each have enough of them (`observedHrFromCounts`). */
   getObservedHrProfile(userId: string, from: Date, to: Date, tz?: string, expectedMax?: number): Promise<ObservedHrProfile>
+  /** Each finished local day's fifth-highest reading from `fromDay` up to, not including,
+   *  `beforeDay`, over the merged series `getObservedHrProfile` reads (#5279). No entry for a day
+   *  with no heart rate. */
+  getDailyHrPeaks(userId: string, fromDay: string, beforeDay: string, tz: string): Promise<{ date: string; peak: number | null }[]>
   /** Per-day time-in-HR-zone (seconds per zone) over a local-date range, reconcile-on-read cached
    *  in daily_zone_minutes. `today` is always recomputed (partial day). Server-derived, not synced. */
   getZoneMinutesRange(

@@ -31,6 +31,30 @@ export interface BatteryHrMax {
 }
 
 /**
+ * The daily peaks the maximum for `day` is resolved from, one per day (#5279).
+ *
+ * A stored `hr_max_observed` is what had been recorded when the app was last read that day, mostly
+ * in the morning, so a finished day's peak is taken from its raw heart rate instead. The stored one
+ * stands where there is no raw answer: `day` itself, a day with no raw readings, a day old enough
+ * for the clean-up to have removed some or all of them (`prunedThrough` and before), and every day
+ * when the raw read failed (`raw` null).
+ */
+export function batteryDailyPeaks(
+  stored: readonly { date: string; hrMaxObserved: number | null }[],
+  raw: readonly { date: string; peak: number | null }[] | null,
+  day: string,
+  prunedThrough: string,
+): (number | null)[] {
+  const peaks = new Map(stored.map(r => [r.date, r.hrMaxObserved]))
+  for (const { date, peak } of raw ?? []) {
+    if (date >= day) continue
+    if (date <= prunedThrough && peaks.get(date) != null) continue
+    peaks.set(date, peak)
+  }
+  return [...peaks.values()]
+}
+
+/**
  * The top of the working HR range, for the *reserve* the battery drains against.
  *
  * This is deliberately NOT `resolveMaxHr` from `observed-hr.ts`. That one answers "what is the
@@ -40,8 +64,7 @@ export interface BatteryHrMax {
  * triggers. Measured on this user, `220 − age` gives 190 against a real 90-day peak of 168, and
  * the battery ended above 80 on 18 of 36 days with 14 of them pinned at the 100 ceiling.
  *
- * Each daily peak is already corroboration-gated where it is recorded (`computeObservedHr`
- * requires five readings), so the max across days means "the highest level reached repeatedly on
+ * Each daily peak is corroboration-gated (`computeObservedHr` requires five readings), so the max across days means "the highest level reached repeatedly on
  * any day in the window" — not a single artefact. The rolling window is what lets it come back
  * down; without one it would ratchet up permanently on one bad reading.
  *

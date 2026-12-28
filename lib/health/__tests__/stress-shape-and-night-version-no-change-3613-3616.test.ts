@@ -153,6 +153,7 @@ function bodyBatteryRepo(opts: { switchDay: string | null; ouraDaily: Record<str
     getOuraDailyDerived: async () => [],
     listBodyMetrics: async () => metrics,
     listSleepSessions: async () => [],
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async () => hr,
     getUserById: async () => null,
     getOuraCloudSwitchDay: async () => opts.switchDay,

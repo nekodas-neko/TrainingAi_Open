@@ -11,7 +11,7 @@ import { overnightHrvFromSeries, overnightRecoveryIndexHoursFromSeries, sleepSha
 import type { OuraCloudHeartrateWrite, OuraDailyRow, OuraSleepUpsertRow, OuraDailySummaryRow, OuraDailyDerivedRow, OuraDailyDerivedPatch, WorkoutHrStatsInput, WorkoutHrStatsRow, SetHrStatsRow, DaytimeHrvModelRow } from '../../repository'
 import type { SetHrRow, RichSetMarker } from '@trainingai/shared/workout/set-hr-stats'
 import { WORKOUT_HR_PAD_MS } from '@trainingai/shared/workout/hr-summary'
-import { aestMidnight, todayInTz, DEFAULT_TZ, shiftDateStr } from '@trainingai/shared/date-utils'
+import { aestMidnight, todayInTz, DEFAULT_TZ, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { shouldPrune } from '../retention-throttle'
 import { errorLog } from '@trainingai/shared/logger'
 import { trackPendingWrite } from '@/lib/observability/pending-writes'
@@ -26,7 +26,7 @@ import { getOuraCloudSwitchDay } from './oura-cloud-tokens'
 import { createUserReadMemo, userReadMemosEnabled } from '../user-read-memo'
 import { dropSessionHrr } from '../session-hrr-memo'
 import { resolveDsToMs, LAG_PERCENTILE, type ClockAnchor, type ClockOffsets } from '@/lib/oura-ble/clock'
-import { observedHrFromCounts, type HrCount, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
+import { observedHrFromCounts, CORROBORATION, PLAUSIBLE_MIN_BPM, PLAUSIBLE_MAX_BPM, type HrCount, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
 import { redecodeJobKind, canFollowRunningRedecode } from '@/lib/oura-ble/redecode-job-kind'
 
 // Per-field provenance columns (migration 120) for the two multi-source Oura tables.
@@ -2277,6 +2277,58 @@ export async function getObservedHrProfile(
 ): Promise<ObservedHrProfile> {
   observedHrQueryCounts.direct++
   return observedHrFromCounts(await getMergedHrCounts(db, userId, { from, to }, { from, through: to }, rule), rule)
+}
+
+/** A day's highest corroborated reading: `computeObservedHr`'s `max` over that day alone. Null when
+ *  the day has fewer readings than corroboration needs. */
+export interface DailyHrPeak { date: string; peak: number | null }
+
+/** Only the readings the k-th highest can be: per day, from the top until `CORROBORATION` plausible
+ *  ones have been passed. That is all the kept entry needs to hold, a few rows a day. */
+function topCountsPerDay(counts: readonly HrCount[]): HrCount[] {
+  const passed = new Map<string, number>()
+  return counts
+    .filter(c => c[2] != null)
+    .sort((a, b) => b[0] - a[0])
+    .filter(([bpm, n, day]) => {
+      const before = passed.get(day!) ?? 0
+      if (before >= CORROBORATION) return false
+      if (bpm >= PLAUSIBLE_MIN_BPM && bpm <= PLAUSIBLE_MAX_BPM) passed.set(day!, before + n)
+      return true
+    })
+}
+
+/**
+ * Each finished local day's peak in [local midnight of `fromDay`, local midnight of `beforeDay`),
+ * over the same merged heart rate as the observed profile (#5279). A day with no heart rate at all
+ * has no entry, which is different from a `null` peak.
+ *
+ * The window ends at midnight, so no row of `beforeDay` or later decides anything in it, and the
+ * whole answer is kept in the observed profile's day cache (#3774): a later write to an earlier day
+ * drops it, today's readings do not.
+ */
+export async function getDailyHrPeaks(
+  db: Db, userId: string, fromDay: string, beforeDay: string, tz: string,
+): Promise<DailyHrPeak[]> {
+  const from = dateStrMidnightInTz(fromDay, tz)
+  const midnight = dateStrMidnightInTz(beforeDay, tz)
+  if (!(from.getTime() < midnight.getTime())) return []
+  // Every reading is given its day: the "expected maximum" here is only what switches that on.
+  const fill = async () => topCountsPerDay(await getMergedHrCounts(
+    db, userId, { from, to: new Date(midnight.getTime() - 1) }, { from, before: midnight }, { expectedMax: 0, tz },
+  ))
+  const counts = observedHrDayCacheEnabled()
+    ? await closedObservedCounts(userId, from, { localDate: beforeDay, closedEnd: midnight, midnight }, fill, undefined, `day-peaks|${tz}`)
+    : await fill()
+  const byDay = new Map<string, HrCount[]>()
+  for (const c of counts) {
+    const day = byDay.get(c[2]!)
+    if (day) day.push(c)
+    else byDay.set(c[2]!, [c])
+  }
+  return [...byDay]
+    .map(([date, day]) => ({ date, peak: observedHrFromCounts(day).max }))
+    .sort((a, b) => a.date.localeCompare(b.date))
 }
 
 // ── Time-in-HR-zone rollup cache (daily_zone_minutes, migration 129) ──────────────────────

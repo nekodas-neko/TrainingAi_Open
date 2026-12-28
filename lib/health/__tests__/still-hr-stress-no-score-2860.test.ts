@@ -63,6 +63,7 @@ function bodyBatteryRepo() {
     getOuraDailyDerived: async (_u: string, from: string, to: string) => derived.filter(r => r.day >= from && r.day <= to),
     listBodyMetrics: async () => [{ date: DATE, restingHeartRate: 58, hrvMs: 55 }],
     listSleepSessions: async () => [],
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async (_u: string, from: Date, to: Date) => hr.filter(x => x.timestamp >= from && x.timestamp < to),
     getPerMinuteMovementSeries: async () => movement,
     getOuraDaytimeStressBuckets: async () => [],

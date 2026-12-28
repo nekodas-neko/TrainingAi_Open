@@ -33,6 +33,7 @@ function stubRepo(opts: { switchDay: string | null; ouraDaily?: Record<string, u
     getOuraDailyDerived: async () => [],
     listBodyMetrics: async () => [{ date: DATE, restingHeartRate: 58, hrvMs: 55 }],
     listSleepSessions: async () => [],
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async () => hr,
     getUserById: async () => null,
     getOuraCloudSwitchDay: async () => opts.switchDay,

@@ -9765,6 +9765,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async upsertShadowReadiness(userId: string, record: import('@trainingai/shared/types').ShadowReadinessRecord) { return shadowReadinessSlice.upsertShadowReadiness(this.db, userId, record) }
   async getShadowReadiness(userId: string, from: string, to: string, modelVersion?: number) { return shadowReadinessSlice.getShadowReadiness(this.db, userId, from, to, modelVersion) }
   async getHrForWindow(userId: string, from: Date, to: Date) { return oura.getHrForWindow(this.db, userId, from, to) }
+  async getDailyHrPeaks(userId: string, fromDay: string, beforeDay: string, tz: string) { return oura.getDailyHrPeaks(this.db, userId, fromDay, beforeDay, tz) }
   async getObservedHrProfile(userId: string, from: Date, to: Date, tz?: string, expectedMax?: number) {
     if (tz) return oura.getObservedHrProfileForDay(this.db, userId, from, to, tz, expectedMax)
     return oura.getObservedHrProfile(this.db, userId, from, to, expectedMax == null ? undefined : { expectedMax, tz: DEFAULT_TZ })
