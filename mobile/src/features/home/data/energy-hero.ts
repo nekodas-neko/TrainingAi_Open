@@ -73,6 +73,27 @@ export function notch(
 /** Edge margin that leaves room for the notch, scaled to the gauge. */
 export const gaugeMargin = (size: number) => Math.round(size / 20);
 
+export const gaugeRadius = (size: number, stroke: number) =>
+  size / 2 - stroke / 2 - gaugeMargin(size);
+
+export const NOTCH_WIDTH = 2.5;
+
+/**
+ * The height the Full dial takes on Home (#5298). The dial is open at the bottom, so the box stops
+ * at whatever is drawn lowest: the arc's round ends, a notch at either end, or the words.
+ * `wordsBottom` is measured, so it follows the text size; until then the box stays square.
+ */
+export function dialBoxHeight(size: number, stroke: number, wordsBottom: number | null): number {
+  if (wordsBottom === null) {
+    return size;
+  }
+  const center = size / 2;
+  const radius = gaugeRadius(size, stroke);
+  const arcBottom = polar(center, radius, DIAL.start).y + stroke / 2;
+  const notchBottom = notch(DIAL, center, radius, stroke, 0).to.y + NOTCH_WIDTH / 2;
+  return Math.ceil(Math.max(arcBottom, notchBottom, wordsBottom));
+}
+
 /**
  * A still water surface across `width`, `amplitude` high, as an SVG path closed down to `bottom`.
  * Still on purpose: the owner chose water that lowers over a drifting wave (#2989).
