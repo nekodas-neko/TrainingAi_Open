@@ -35,7 +35,8 @@ export const MERGE_SEAM_MS = Math.max(AGGREGATOR_COVER_MS, STRAP_BUCKET_MS)
 /** A backstop for a write this file never hears about (a second instance, a script, a hand-run
  *  statement). Every writer in the app drops the entry itself; see `dropObservedHrDay`. */
 export const MAX_AGE_MS = 6 * 60 * 60 * 1000
-/** Three windows per user per day (the profile's 90 days and the cardio card's two 30s). */
+/** Four windows per user per day (the profile's 90 days, the cardio card's two 30s and the Body
+ *  Battery's daily peaks). */
 export const MAX_ENTRIES = 300
 
 interface Entry { userId: string; fromMs: number; midnightMs: number; filledAt: number; counts: Promise<BpmCounts> }
