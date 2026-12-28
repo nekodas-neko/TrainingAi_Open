@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Svg, {
   Circle,
@@ -18,6 +18,7 @@ import {
   TIDE,
   arcPath,
   dialBoxHeight,
+  dialWordsBottom,
   gaugeRadius,
   notch,
   waterPath,
@@ -69,6 +70,18 @@ export function EnergyGauge({
   const [wordsBottom, setWordsBottom] = useState<number | null>(null);
   const cropped = crop && shape === 'dial';
   const wordsTop = shape === 'dial' ? size * 0.04 : 0;
+  const words = useRef<View>(null);
+  const measure = () => {
+    // The DOM-style offsets: read synchronously, and unaffected by transforms.
+    const box = words.current as unknown as { offsetTop: number; offsetHeight: number } | null;
+    const bottom = box && dialWordsBottom(wordsTop, box);
+    if (bottom !== null) {
+      setWordsBottom(bottom);
+    }
+  };
+  // After every commit and before it is painted, so the scores never move a frame later (#5298).
+  // `onLayout` catches a change that arrives without a render here, such as a new text size.
+  useLayoutEffect(measure);
   return (
     <View style={{ width: size, height: cropped ? dialBoxHeight(size, stroke, wordsBottom) : size }}>
       {/* Always the full square: cropping the box must not move the arc or the words. */}
@@ -178,12 +191,7 @@ export function EnergyGauge({
           }}
         >
           {cropped ? (
-            <View
-              style={{ alignItems: 'center' }}
-              onLayout={({ nativeEvent: { layout } }) =>
-                setWordsBottom(wordsTop + layout.y + layout.height)
-              }
-            >
+            <View ref={words} style={{ alignItems: 'center' }} onLayout={measure}>
               {children}
             </View>
           ) : (

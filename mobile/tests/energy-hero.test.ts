@@ -7,6 +7,7 @@ import {
   angleAt,
   arcPath,
   dialBoxHeight,
+  dialWordsBottom,
   energyHeroSize,
   notch,
   polar,
@@ -111,5 +112,14 @@ test('only Home’s Full hero crops the gauge, by the words’ measured height (
   assert.match(await read('../src/features/home/components/HomeEnergy.tsx'), /crop=\{size === 'full'\}/);
   const gauge = await read('../src/features/home/components/EnergyGauge.tsx');
   assert.match(gauge, /const cropped = crop && shape === 'dial';/);
-  assert.match(gauge, /setWordsBottom\(wordsTop \+ layout\.y \+ layout\.height\)/);
+  // Before paint, not an effect later: the rendered test cannot tell the two apart.
+  assert.match(gauge, /useLayoutEffect\(measure\);/);
+  assert.match(gauge, /onLayout=\{measure\}/);
+});
+
+test('the words end where their box does, and an unlaid box says nothing (#5298)', () => {
+  assert.equal(dialWordsBottom(10, { offsetTop: 40, offsetHeight: 140 }), 190);
+  // Taller than the overlay that centres them: they start above it.
+  assert.equal(dialWordsBottom(10, { offsetTop: -20, offsetHeight: 274 }), 264);
+  assert.equal(dialWordsBottom(10, { offsetTop: 0, offsetHeight: 0 }), null);
 });

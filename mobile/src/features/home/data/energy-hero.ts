@@ -79,6 +79,17 @@ export const gaugeRadius = (size: number, stroke: number) =>
 export const NOTCH_WIDTH = 2.5;
 
 /**
+ * Where the words end in the dial's square, from their box in the overlay that centres them; null
+ * while they are not laid out (a hidden screen reports no height).
+ */
+export function dialWordsBottom(
+  overlayTop: number,
+  words: { offsetTop: number; offsetHeight: number },
+): number | null {
+  return words.offsetHeight > 0 ? overlayTop + words.offsetTop + words.offsetHeight : null;
+}
+
+/**
  * The height the Full dial takes on Home (#5298). The dial is open at the bottom, so the box stops
  * at whatever is drawn lowest: the arc's round ends, a notch at either end, or the words.
  * `wordsBottom` is measured, so it follows the text size; until then the box stays square.
