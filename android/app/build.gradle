@@ -67,10 +67,10 @@ android {
     // reached the server, so that turned routine APK delivery into a data-loss hazard
     // rather than an inconvenience.
     //
-    // The key is NEVER committed — it is a credential. CI writes it from a repository
-    // secret (see .github/workflows/android.yml) and .gitignore excludes it. When it is
-    // absent, nothing here applies and Gradle's per-machine default is used exactly as
-    // before, so a local build with no key still works.
+    // The key is NEVER committed — it is a credential, and .gitignore excludes it. CI's
+    // build no longer has it: .github/workflows/android.yml re-signs published APKs in a
+    // separate job (#5139). This applies when a copy of the key is put here by hand. When it
+    // is absent, Gradle's per-machine default is used, so a build with no key still works.
     //
     // Debug only. A release/Play Store key is a separate credential and must never reuse this.
     def debugKeystoreFile = file("$rootDir/debug-signing.keystore")
