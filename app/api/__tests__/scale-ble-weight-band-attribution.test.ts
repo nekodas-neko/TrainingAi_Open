@@ -23,6 +23,7 @@ vi.mock('@/lib/data', () => ({
     getMostRecentConfirmedWeightKg,
     insertScaleRawSample,
     getConfirmedScaleTrendForDate: vi.fn(async () => null),
+    listConfirmedScaleSamplesForDate: vi.fn(async () => []),
     upsertBodyMetrics,
   })),
 }))

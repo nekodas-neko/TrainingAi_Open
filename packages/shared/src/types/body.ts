@@ -61,6 +61,11 @@ export interface BodyMetrics {
    *  `source_map->>'spo2_pct'`), for the same per-device normal. Never written. */
   stepsSource?: string
   spo2Source?: string
+  /**
+   * #5238. Read: the devices' own count while a typed number is stored. Written: that count as the
+   * screen a number was typed on showed it, which decides whether the number is a floor.
+   */
+  stepsDevice?: number
 }
 
 export interface ActivityLog {

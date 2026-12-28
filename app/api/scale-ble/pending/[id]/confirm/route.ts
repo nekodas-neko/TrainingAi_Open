@@ -47,7 +47,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // opens the app — potentially days after the anomaly gate staged it — so keying this write on
   // today filed the weigh-in against the wrong day almost every time it was used.
   const { trendUpdated } = await applyScaleReadingToBodyMetrics(repo, userId, {
-    measuredAt: row.measuredAt, tz, weightKg: decoded.weightKg, composition,
+    measuredAt: row.measuredAt, tz, weightKg: decoded.weightKg, composition, profile,
   })
 
   return NextResponse.json({

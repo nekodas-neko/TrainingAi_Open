@@ -20,15 +20,21 @@ let saving = false;
 export function MetricLogSheet({
   field,
   initial,
+  deviceSteps,
   onClose,
 }: {
   field: LogMetric;
   initial: number | null;
+  /** #5238: the devices' step count as today's row knows it. */
+  deviceSteps?: number | null;
   onClose: () => void;
 }) {
   const health = useHealthData();
   const todayLine = waterTodayLine(useHealthSelector(knownWaterMl));
   const [value, setValue] = useState(initial === null ? '' : String(initial));
+  // What the field was filled with, and the devices' count then: a later read must not move either
+  // under the person.
+  const [opened] = useState({ filled: initial, deviceSteps });
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +57,11 @@ export function MetricLogSheet({
     try {
       const entered = preset === undefined ? value : String(preset);
       const amount = metricAmount(entered);
+      // #5238: saving the count the sheet was filled with is not typing one.
+      if (field === 'steps' && amount === opened.filled) {
+        onClose();
+        return;
+      }
       if (!health.store) {
         throw new Error('Sign in to save health records.');
       }
@@ -83,7 +94,7 @@ export function MetricLogSheet({
           return;
         }
       } else {
-        await health.store.logMetric(field, amount, health.today);
+        await health.store.logMetric(field, amount, health.today, opened.deviceSteps);
       }
       onClose();
     } catch (error) {

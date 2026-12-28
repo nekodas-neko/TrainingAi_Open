@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react"
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { useUserTimezone } from "@/components/shell/user-timezone-provider";
 import { toast } from "sonner"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -15,6 +15,7 @@ import { invalidateBodyMetricWrite, invalidateReadinessInputs } from "@/lib/cach
 import type { LocalBodyMetric } from "@/lib/local-store/types"
 import { metricBoundError } from "@/components/health/metric-bounds"
 import { logSeedValue } from "@/components/health/log-seed-value"
+import { knownDeviceSteps } from "@trainingai/shared/health/day-steps"
 import { withIndoorSteps } from "@trainingai/shared/health/activity-steps"
 import { logError } from '@/lib/observability/log-error'
 
@@ -32,11 +33,15 @@ export function LogValueSheet({ widget, onClose, userId, metaToday, metaRecent, 
   const tz = useUserTimezone();
   const [logValue, setLogValue] = useState("")
   const [logSaving, setLogSaving] = useState(false)
+  // #5238: what the sheet opened on. The row can be refreshed behind an open sheet.
+  const opened = useRef<{ filled: string; deviceSteps: number | null }>({ filled: "", deviceSteps: null })
 
   useEffect(() => {
     if (!widget) return
     // #3095: seeds the device's own steps, not the treadmill-inclusive figure.
-    setLogValue(logSeedValue(widget.key, metaToday, metaRecent))
+    const filled = logSeedValue(widget.key, metaToday, metaRecent)
+    opened.current = { filled, deviceSteps: widget.key === 'steps' ? knownDeviceSteps(metaToday) : null }
+    setLogValue(filled)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [widget])
 
@@ -45,6 +50,10 @@ export function LogValueSheet({ widget, onClose, userId, metaToday, metaRecent, 
     // Q-321: never queue a value the server will drop. This sheet had NO bounds check at all — not
     // even the `> 0` its sibling carried — across seven fields.
     if (metricBoundError(widget.key, logValue)) return;
+    // #5238: saving the count the sheet was filled with is not typing one.
+    const { filled, deviceSteps } = opened.current;
+    if (widget.key === 'steps' && parseFloat(logValue) === parseFloat(filled)) return onClose();
+    const typedAgainst: Record<string, number> = deviceSteps != null ? { stepsDevice: deviceSteps } : {};
     setLogSaving(true);
     try {
       const date = todayInTz(tz);
@@ -78,7 +87,7 @@ export function LogValueSheet({ widget, onClose, userId, metaToday, metaRecent, 
           const waterTotal = isWater ? (existingToday?.waterMl ?? 0) + numVal : null;
           const leanPayload: Record<string, number | null> = isWater
             ? { waterMlDelta: numVal }
-            : { [localField]: numVal };
+            : { [localField]: numVal, ...typedAgainst };
           await store.upsertBodyMetric({
             date,
             weightKg:         widget.key === 'weightKg'    ? numVal : null,
@@ -200,7 +209,7 @@ export function LogValueSheet({ widget, onClose, userId, metaToday, metaRecent, 
             : await fetch("/api/body-metadata", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ localDate: date, [widget.key]: numVal }),
+                body: JSON.stringify({ localDate: date, [widget.key]: numVal, ...typedAgainst }),
               });
           if (!res.ok) throw new Error();
           await invalidateBodyMetricWrite();
