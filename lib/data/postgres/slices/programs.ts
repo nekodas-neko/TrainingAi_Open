@@ -38,41 +38,54 @@ function rowToPhase(r: typeof s.programPhases.$inferSelect): ProgramPhase {
   }
 }
 
-async function anchorForMostRecentSessions(db: Db, userId: string, n: number): Promise<Date> {
-  if (n <= 0) return new Date()
+/**
+ * "Recalculate cycle position", and the anchor set on entering automatic mode. The same model of a block the
+ * screens use (#5196): each session counts its own workouts, so a block is every session once per phase cycle,
+ * and only this program's workouts count. The anchor leaves the newest `count % block` of them after it.
+ */
+async function cycleAnchorFromHistory(db: Db, userId: string, programId: string, phaseSetId: string | null): Promise<Date> {
+  if (!phaseSetId) return new Date()
+  const phases = await db.select({ durationCycles: s.programPhases.durationCycles })
+    .from(s.programPhases)
+    .where(eq(s.programPhases.phaseSetId, phaseSetId))
+  const totalCycles = phases.reduce((sum, p) => sum + p.durationCycles, 0)
+  const { live, removedIds } = await programSessionsForCount(db, programId)
+  const blockLength = live.length * totalCycles
+  if (blockLength <= 0) return new Date()
+
   const rows = await db
-    .select({ startedAt: s.workoutSessions.startedAt })
+    .select({
+      programSessionId: s.workoutSessions.programSessionId,
+      sessionName: s.workoutSessions.sessionName,
+      startedAt: s.workoutSessions.startedAt,
+    })
     .from(s.workoutSessions)
     .where(and(
       eq(s.workoutSessions.userId, userId),
       eq(s.workoutSessions.isEarlyDeload, false),
       isNull(s.workoutSessions.deletedAt),
       sql.raw(notEmptiedWorkoutSql()),
+      sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
     ))
     .orderBy(desc(s.workoutSessions.startedAt))
-    .limit(n + 1)
+  const own = rows.filter(r => programSessionFor(r, live, removedIds))
 
-  if (rows.length > n) return rows[n].startedAt
-  if (rows.length > 0) return new Date(rows[rows.length - 1].startedAt.getTime() - 1000)
-  return new Date()
+  const n = own.length % blockLength
+  if (n === 0) return new Date()
+  if (own.length > n) return own[n].startedAt
+  return new Date(own[own.length - 1].startedAt.getTime() - 1000)
 }
 
-async function cycleAnchorFromHistory(db: Db, userId: string, phaseSetId: string | null, sessionsPerCycle: number | null): Promise<Date> {
-  if (!phaseSetId || !sessionsPerCycle) return new Date()
-  const phases = await db.select({ durationCycles: s.programPhases.durationCycles })
-    .from(s.programPhases)
-    .where(eq(s.programPhases.phaseSetId, phaseSetId))
-  const totalCycles = phases.reduce((sum, p) => sum + p.durationCycles, 0)
-  const blockLength = sessionsPerCycle * totalCycles
-  if (blockLength <= 0) return new Date()
-
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(s.workoutSessions)
-    .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.isEarlyDeload, false), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
-
-  const n = (row?.count ?? 0) % blockLength
-  return anchorForMostRecentSessions(db, userId, n)
+/** A program's sessions as the counts need them: the live ones, and the ids of the removed ones. */
+async function programSessionsForCount(db: Db, programId: string): Promise<{ live: { id: string; name: string }[]; removedIds: Set<string> }> {
+  const rows = await db
+    .select({ id: s.programSessions.id, name: s.programSessions.name, deletedAt: s.programSessions.deletedAt })
+    .from(s.programSessions)
+    .where(eq(s.programSessions.programId, programId))
+  return {
+    live: rows.filter(r => r.deletedAt == null),
+    removedIds: new Set(rows.filter(r => r.deletedAt != null).map(r => r.id)),
+  }
 }
 
 // ── Programs ─────────────────────────────────────────────────────────────────
@@ -223,6 +236,11 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
           totalWeeks: program.totalWeeks ?? null,
           trainingGoal: program.trainingGoal ?? 'strength',
           autoApplyPrescriptions: program.autoApplyPrescriptions ?? false,
+          // #5196: coming back to automatic, the anchor from last time is stale. Dropped here, where the
+          // mode is first written, so `updateProgramPhaseSettings` works it out again.
+          ...(program.phaseMode === 'automatic'
+            ? { cycleAnchorAt: sql`CASE WHEN ${s.programs.phaseMode} = 'automatic' THEN ${s.programs.cycleAnchorAt} END` }
+            : {}),
         })
         .where(and(eq(s.programs.id, program.id), eq(s.programs.userId, userId), isNull(s.programs.deletedAt),
           // #5099: in the write itself, so of two saves made from one version only the first lands. To the
@@ -972,23 +990,23 @@ export async function updateProgramPhaseSettings(
   if ('sessionsPerCycle' in settings) set.sessionsPerCycle = settings.sessionsPerCycle ?? null
   if ('phaseSetId' in settings) set.phaseSetId = settings.phaseSetId ?? null
 
-  // First time a program enters automatic phase mode, anchor the block-cycle reference
-  // point automatically from the user's training history — never overwrite an existing
-  // anchor, so later saves/migrations can't silently reset progress.
+  // A program entering automatic phase mode (the first time, or back from another mode,
+  // #5196) has its block-cycle reference point anchored from its training history. An
+  // anchor on a program already automatic is never overwritten, so later saves and
+  // migrations can't silently reset progress.
   if (settings.phaseMode === 'automatic') {
     if (!('startedAt' in settings)) {
       set.startedAt = sql`COALESCE(${s.programs.startedAt}, ${todayInTz()})`
     }
 
     const [existing] = await db
-      .select({ cycleAnchorAt: s.programs.cycleAnchorAt, phaseSetId: s.programs.phaseSetId, sessionsPerCycle: s.programs.sessionsPerCycle })
+      .select({ cycleAnchorAt: s.programs.cycleAnchorAt, phaseSetId: s.programs.phaseSetId, phaseMode: s.programs.phaseMode })
       .from(s.programs)
       .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
 
-    if (!existing?.cycleAnchorAt) {
-      const phaseSetId = 'phaseSetId' in settings ? (settings.phaseSetId ?? null) : (existing?.phaseSetId ?? null)
-      const sessionsPerCycle = 'sessionsPerCycle' in settings ? (settings.sessionsPerCycle ?? null) : (existing?.sessionsPerCycle ?? null)
-      set.cycleAnchorAt = await cycleAnchorFromHistory(db, userId, phaseSetId, sessionsPerCycle)
+    if (existing && (!existing.cycleAnchorAt || existing.phaseMode !== 'automatic')) {
+      const phaseSetId = 'phaseSetId' in settings ? (settings.phaseSetId ?? null) : existing.phaseSetId
+      set.cycleAnchorAt = await cycleAnchorFromHistory(db, userId, programId, phaseSetId)
     }
   }
 
@@ -1010,10 +1028,9 @@ export async function updateProgramPhaseSettings(
 }
 
 export async function countSessionsSinceStart(db: Db, userId: string, programId: string): Promise<number> {
-  // Count by user + anchor only — do NOT join workout_sessions.session_id to
-  // program_sessions. saveProgram() deletes/recreates program_sessions on every
-  // edit, and the FK is ON DELETE SET NULL, so session_id gets wiped to null on
-  // every program save and an inner join here would always return 0.
+  // Every program's workouts together. #5196: no automatic program's phase is read from this any more
+  // (`countAllSessionsSinceStart` and `readProgramPhaseNow` do that); it is left for the Coach's previews on
+  // programs of the other kinds, whose numbers did not change.
   const [prog] = await db
     .select({ cycleAnchorAt: s.programs.cycleAnchorAt, startedAt: s.programs.startedAt })
     .from(s.programs)
@@ -1040,22 +1057,19 @@ export async function countSessionsSinceStart(db: Db, userId: string, programId:
 // to their current program-session by matching `session_name` within THIS program. Rows that
 // match no current session (a renamed-away or deleted session) are omitted: no caller ever
 // looks them up (callers only query current sessions, all of which resolve to an id).
+//
+// #5196: only this program's workouts count (`loggedAsSession`, given the removed session ids).
+// #5202: `before` counts only the workouts trained before that moment, for a workout that is uploaded late.
 export async function countAllSessionsSinceStart(
-  db: Db, userId: string, programId: string, { includeDeleted = false } = {},
+  db: Db, userId: string, programId: string,
+  { includeDeleted = false, before }: { includeDeleted?: boolean; before?: Date } = {},
 ): Promise<Map<string, number>> {
   const [prog] = await db
     .select({ cycleAnchorAt: s.programs.cycleAnchorAt, startedAt: s.programs.startedAt })
     .from(s.programs)
     .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), includeDeleted ? undefined : isNull(s.programs.deletedAt)))
 
-  // name → current program-session id, for attributing legacy null-`session_id` rows.
-  // Duplicate names collapse last-wins (same as the old name-keyed count could not
-  // distinguish them either) — resolution happens in JS to avoid a join fan-out that
-  // would double-count a null-id row against two identically-named sessions.
-  const progSessions = await db
-    .select({ id: s.programSessions.id, name: s.programSessions.name })
-    .from(s.programSessions)
-    .where(and(eq(s.programSessions.programId, programId), isNull(s.programSessions.deletedAt)))
+  const { live, removedIds } = await programSessionsForCount(db, programId)
 
   const sessionNameLower = sql<string>`lower(${s.workoutSessions.sessionName})`
   const rows = await db
@@ -1072,22 +1086,25 @@ export async function countAllSessionsSinceStart(
       sql.raw(notEmptiedWorkoutSql()),
       sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
       sql`${s.workoutSessions.startedAt} > coalesce(${prog?.cycleAnchorAt ?? null}, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz)`,
+      before ? lt(s.workoutSessions.startedAt, before) : undefined,
     ))
     .groupBy(s.workoutSessions.programSessionId, sessionNameLower)
 
-  return foldSessionCounts(progSessions, rows)
+  return foldSessionCounts(live, removedIds, rows)
 }
 
 /** One group of completed workouts: the program-session id they carry (null on legacy and APK-sync rows), the lower-cased name, how many. */
 type SessionCountGroup = { sessionId: string | null; sessionName: string; count: number }
 
-/** Resolves the groups to a count per current program-session id, name-matching the null-id rows. */
-export function foldSessionCounts(progSessions: { id: string; name: string }[], rows: SessionCountGroup[]): Map<string, number> {
+/** Resolves the groups to a count per current program-session id. Another program's rows resolve to none. */
+export function foldSessionCounts(
+  progSessions: { id: string; name: string }[], removedIds: ReadonlySet<string>, rows: SessionCountGroup[],
+): Map<string, number> {
   const counts = new Map<string, number>()
   for (const r of rows) {
-    // The shared rule rotation and the scorer use (`loggedAsSession`): a live id decides; no id, or an id that
-    // names a removed session, falls back to the name. #4329.
-    const id = programSessionFor({ programSessionId: r.sessionId, sessionName: r.sessionName }, progSessions)?.id
+    // `loggedAsSession`: a live id decides; no id, or a removed session of this program, falls back to the
+    // name (#4329, #5196).
+    const id = programSessionFor({ programSessionId: r.sessionId, sessionName: r.sessionName }, progSessions, removedIds)?.id
     if (!id) continue
     counts.set(id, (counts.get(id) ?? 0) + r.count)
   }
@@ -1112,7 +1129,7 @@ export function foldSessionCounts(progSessions: { id: string; name: string }[], 
 export async function getProgramPhaseState(
   db: Db, userId: string, programId: string,
 ): Promise<{ phases: ProgramPhase[]; sessionCounts: Map<string, number> }> {
-  const { rows } = await db.execute<{ phases: PhaseJson[]; names: { id: string; name: string }[]; groups: SessionCountGroup[] }>(sql`
+  const { rows } = await db.execute<{ phases: PhaseJson[]; names: { id: string; name: string; removed: boolean }[]; groups: SessionCountGroup[] }>(sql`
     WITH prog AS (
       SELECT p.id, p.phase_set_id, p.cycle_anchor_at, p.started_at
       FROM programs p WHERE p.id = ${programId} AND p.user_id = ${userId} AND p.deleted_at IS NULL
@@ -1127,9 +1144,9 @@ export async function getProgramPhaseState(
           'durationCycles', ph.duration_cycles, 'phaseType', ph.phase_type,
           'primaryStyleId', ph.primary_style_id, 'secondaryStyleId', ph.secondary_style_id
         ) ORDER BY ph.position), '[]'::json) FROM ph) AS phases,
-      (SELECT coalesce(json_agg(json_build_object('id', x.id, 'name', x.name)), '[]'::json)
+      (SELECT coalesce(json_agg(json_build_object('id', x.id, 'name', x.name, 'removed', x.deleted_at IS NOT NULL)), '[]'::json)
          FROM program_sessions x
-        WHERE x.program_id = ${programId} AND x.deleted_at IS NULL AND EXISTS (SELECT 1 FROM ph)) AS names,
+        WHERE x.program_id = ${programId} AND EXISTS (SELECT 1 FROM ph)) AS names,
       (SELECT coalesce(json_agg(json_build_object('sessionId', g.sid, 'sessionName', g.sname, 'count', g.cnt)), '[]'::json)
          FROM (
            SELECT w.session_id AS sid, lower(w.session_name) AS sname, count(*)::int AS cnt
@@ -1155,7 +1172,9 @@ export async function getProgramPhaseState(
       primaryStyleId: p.primaryStyleId ?? undefined,
       secondaryStyleId: p.secondaryStyleId ?? undefined,
     })),
-    sessionCounts: foldSessionCounts(row.names, row.groups),
+    sessionCounts: foldSessionCounts(
+      row.names.filter(n => !n.removed), new Set(row.names.filter(n => n.removed).map(n => n.id)), row.groups,
+    ),
   }
 }
 
@@ -1166,11 +1185,11 @@ type PhaseJson = {
 
 export async function autoRecalibrateCycleAnchor(db: Db, userId: string, programId: string): Promise<void> {
   const [prog] = await db
-    .select({ phaseSetId: s.programs.phaseSetId, sessionsPerCycle: s.programs.sessionsPerCycle })
+    .select({ phaseSetId: s.programs.phaseSetId })
     .from(s.programs)
     .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
 
-  const anchor = await cycleAnchorFromHistory(db, userId, prog?.phaseSetId ?? null, prog?.sessionsPerCycle ?? null)
+  const anchor = await cycleAnchorFromHistory(db, userId, programId, prog?.phaseSetId ?? null)
 
   await db.update(s.programs)
     .set({ cycleAnchorAt: anchor, startedAt: toAestDateStr(anchor) })

@@ -8,7 +8,7 @@ import { errorLog } from '@trainingai/shared/logger'
 import { DEFAULT_TZ, todayInTz, dateStrMidnightInTz, shiftDateStr, ageFromDob } from '@trainingai/shared/date-utils'
 import { calculateBaseline, clampRecommendation } from '@trainingai/shared/nutrition/goal-recommendation'
 import { buildGoalExplanation, suggestActivityLevel, RECOMMENDATION_WINDOW_DAYS } from '@trainingai/shared/nutrition/goal-recommendation-text'
-import { getCurrentPhase } from '@trainingai/shared/phase-engine'
+import { readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { correctBodyFatPct } from '@trainingai/shared/health/body-fat-calibration'
 import { latestWeightKg } from '@trainingai/shared/health/latest-weight'
@@ -110,20 +110,11 @@ export async function POST(req: Request) {
     bodyFatCalibration ?? null,
   )?.pct ?? undefined
 
-  let phaseInfo: { name: string; phaseType: string } | null = null
-  if (program && program.phaseMode === 'automatic' && program.sessionsPerCycle && program.sessionsPerCycle >= 1) {
-    const [phases, sessionsCount] = await Promise.all([
-      repo.listProgramPhases(userId, program.id),
-      repo.countSessionsSinceStart(userId, program.id),
-    ])
-    if (phases.length > 0) {
-      const result = getCurrentPhase(phases, program.sessionsPerCycle, sessionsCount)
-      phaseInfo = {
-        name: result.phase.name,
-        phaseType: result.phase.phaseType,
-      }
-    }
-  }
+  // #5196: the phase of the session up next, as the workout screen shows it (automatic programs only).
+  const phaseNow = program ? await readProgramPhaseNow(repo, userId, program, tz) : null
+  const phaseInfo: { name: string; phaseType: string } | null = phaseNow
+    ? { name: phaseNow.status.phase.name, phaseType: phaseNow.status.phase.phaseType }
+    : null
 
   const ageYears = ageFromDob(user.dateOfBirth, new Date())
   if (ageYears == null) {

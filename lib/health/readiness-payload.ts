@@ -20,6 +20,7 @@ import { reportServerError } from '@/lib/observability'
 import type { OuraDailyDerivedPatch } from '@/lib/data/repository'
 import { todayInTz, todayMidnightUtc, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { recentDoses, withDoseContext, DOSE_EFFECT_LOOKBACK_DAYS, type RecentDose } from '@trainingai/shared/health/dose-context'
+import { readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
 import { getCurrentPhase } from '@trainingai/shared/phase-engine'
 import { ACWR_THRESHOLDS } from '@trainingai/shared/ai-periodization/acwr'
 import { scoreBand } from '@trainingai/shared/health/score-band'
@@ -859,7 +860,12 @@ export async function buildReadinessPayload(
   if (program?.phaseMode === 'automatic' || program?.phaseMode === 'ai_dynamic') {
     const phaseList = program.startedAt ? await repo.listProgramPhases(userId, program.id) : []
     let inDeloadPhase = false
-    if (phaseList.length > 0 && program.sessionsPerCycle && program.startedAt) {
+    if (program.phaseMode === 'automatic') {
+      // #5196: the phase of the session up next, as the workout screen shows it.
+      if (phaseList.length > 0) {
+        inDeloadPhase = (await readProgramPhaseNow(repo, userId, program, tz))?.status.phase.phaseType === 'deload'
+      }
+    } else if (phaseList.length > 0 && program.sessionsPerCycle && program.startedAt) {
       const sessionsCount = await repo.countSessionsSinceStart(userId, program.id)
       const { phase } = getCurrentPhase(phaseList, program.sessionsPerCycle, sessionsCount)
       inDeloadPhase = phase.phaseType === 'deload'

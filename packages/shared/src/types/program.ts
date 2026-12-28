@@ -103,6 +103,12 @@ export interface NextSessionRecommendation {
    * (`session-explain/insight`, the AI chat tool) needs no change.
    */
   program?: Program
+  /**
+   * #5196, automatic programs only and server-internal like `program`: the session whose phase stands for the
+   * whole program (`readProgramPhaseNow`). It is `session`, except on a rest day or once today's workout is
+   * done, when it is the one the rotation puts next.
+   */
+  upNextSessionId?: string
   // Per-exercise-name muscle assignments (main vs secondary) for `session`'s exercises —
   // populated so the sore-muscle check-in can predict computePerExerciseDeload's whole-session
   // escalation client-side (Q-115-followup) without re-deriving it from the flat

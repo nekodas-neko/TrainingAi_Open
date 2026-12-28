@@ -103,9 +103,10 @@ describe.skipIf(!canRun)('Coach periodisation change (#4308)', () => {
     })
   })
 
+  // A manual program: an automatic one reports no cycle move at all (#5196, program-own-workouts-5196).
   it('the preview counts sessions since the anchor, not deleted, early-deload or older rows', async () => {
     await inRolledBackTx(async (tx, h, q) => {
-      await q(`INSERT INTO programs (id, user_id, name, is_active, phase_mode, phase_set_id, sessions_per_cycle, started_at, cycle_anchor_at) VALUES ($1, $2, 'Iron Block', true, 'automatic', $3, 4, '2026-10-01', '2026-10-01T00:00:00Z')`, PROGRAM, USER, SET_A)
+      await q(`INSERT INTO programs (id, user_id, name, is_active, phase_mode, phase_set_id, sessions_per_cycle, started_at, cycle_anchor_at) VALUES ($1, $2, 'Iron Block', true, 'manual', $3, 4, '2026-10-01', '2026-10-01T00:00:00Z')`, PROGRAM, USER, SET_A)
       const add = (day: number, extra = '') => q(`INSERT INTO workout_sessions (user_id, session_name, started_at${extra ? ', ' + extra.split('=')[0] : ''}) VALUES ($1, 'Pull', $2${extra ? ', ' + extra.split('=')[1] : ''})`, USER, new Date(Date.UTC(2026, 9, day, 2)))
       for (const d of [5, 6, 7, 8, 9, 10]) await add(d)          // 6 live since the anchor
       await add(11, 'deleted_at=now()'); await add(12, 'deleted_at=now()')

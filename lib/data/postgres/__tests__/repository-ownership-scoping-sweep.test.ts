@@ -956,26 +956,25 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     })
 
     it('autoRecalibrateCycleAnchor counts and orders only the caller\'s own sessions', async () => {
-      // A has 3 sessions; the block is A's count + B's count long. Scoped, n = 3 and A has no 4th
-      // session, so the anchor is just before A's oldest (AT − 3 h − 1 s). Counting B's sessions
-      // makes n = 0 (anchor = now); ordering B's in (they are newer than all of A's) makes the 4th
-      // most recent one of A's. Sized from B's live count so an extra B fixture row cannot make the
-      // two coincide — which is exactly how this case went blind once already.
-      const { rows: [{ n: bSessions }] } = await pool.query(
-        `SELECT count(*)::int AS n FROM workout_sessions WHERE user_id = $1 AND NOT is_early_deload AND deleted_at IS NULL`, [USER_B])
+      // A has 3 workouts of the program's one session and the block is 10 long: scoped, n = 3 and A has no
+      // 4th, so the anchor is just before A's oldest (AT − 3 h − 1 s). Counting B's 7 newer ones as well
+      // makes n = 0 (anchor = now).
       const set = (await pool.query(
         `INSERT INTO phase_sets (user_id, name, is_default) VALUES ($1, 'A BLOCK', false) RETURNING id`, [USER_A])).rows[0].id
       await pool.query(
-        `INSERT INTO program_phases (phase_set_id, position, name, duration_cycles, phase_type) VALUES ($1, 0, 'P', $2, 'normal')`,
-        [set, 3 + bSessions])
+        `INSERT INTO program_phases (phase_set_id, position, name, duration_cycles, phase_type) VALUES ($1, 0, 'P', 10, 'normal')`,
+        [set])
       const prog = (await pool.query(
         `INSERT INTO programs (user_id, name, is_active, phase_mode, phase_set_id, sessions_per_cycle)
          VALUES ($1, 'A CYCLE PROGRAM', false, 'automatic', $2, 1) RETURNING id`, [USER_A, set])).rows[0].id
-      const extra = (await pool.query(
-        `INSERT INTO workout_sessions (user_id, session_name, started_at) VALUES
-           ($1, 'A EXTRA 2', $2), ($1, 'A EXTRA 3', $3) RETURNING id`,
-        [USER_A, new Date(AT.getTime() - 7_200_000), new Date(AT.getTime() - 10_800_000)])).rows.map(r => r.id)
+      await pool.query(`INSERT INTO program_sessions (program_id, name, position) VALUES ($1, 'A CYCLE DAY', 0)`, [prog])
+      const log = async (user: string, hoursBefore: number) => (await pool.query(
+        `INSERT INTO workout_sessions (user_id, session_name, started_at) VALUES ($1, 'A CYCLE DAY', $2) RETURNING id`,
+        [user, new Date(AT.getTime() - hoursBefore * 3_600_000)])).rows[0].id as string
+      const extra: string[] = []
       try {
+        for (const hours of [1, 2, 3]) extra.push(await log(USER_A, hours))
+        for (let i = 0; i < 7; i++) extra.push(await log(USER_B, -i - 1))
         await repo.autoRecalibrateCycleAnchor(USER_A, prog)
         const { rows: [p] } = await pool.query(`SELECT cycle_anchor_at FROM programs WHERE id = $1`, [prog])
         expect(new Date(p.cycle_anchor_at).getTime()).toBe(AT.getTime() - 10_800_000 - 1000)

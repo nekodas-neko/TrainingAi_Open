@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { PostgresWorkoutRepository } from '@/lib/data/postgres/adapter'
-import { getCurrentPhase } from '@trainingai/shared/phase-engine'
+import { readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
+import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { withNoStore } from '@/lib/api/no-store'
 
 async function getHandler() {
@@ -16,23 +17,21 @@ async function getHandler() {
   const program = await repo.getActiveProgram(userId)
   if (!program) return NextResponse.json({ mode: null, programName: null }, cacheHeaders)
 
-  if (program.phaseMode === 'automatic' && program.sessionsPerCycle && program.sessionsPerCycle >= 1) {
-    const phases = await repo.listProgramPhases(userId, program.id)
-    if (phases.length > 0) {
-      const sessionsCount = await repo.countSessionsSinceStart(userId, program.id)
-      const result = getCurrentPhase(phases, program.sessionsPerCycle, sessionsCount)
-      const cycleCurrent = Math.min(result.completedCycles + 1, result.totalProgramCycles)
-      return NextResponse.json({
-        mode: 'cycle',
-        cycleCurrent,
-        cycleTotal: result.totalProgramCycles,
-        phaseName: result.phase.name,
-        blockComplete: result.blockComplete,
-        programName: program.name,
-        // Added for the Deload preview Trial: whole cycles lose the sessions done inside the current one. Older phones ignore it.
-        sessionsCount,
-      }, cacheHeaders)
-    }
+  // #5196: the phase of the session up next, as the workout screen shows it.
+  const now = await readProgramPhaseNow(repo, userId, program, session.user.timezone ?? DEFAULT_TZ)
+  if (now) {
+    const { status } = now
+    return NextResponse.json({
+      mode: 'cycle',
+      cycleCurrent: Math.min(status.completedCycles + 1, status.totalProgramCycles),
+      cycleTotal: status.totalProgramCycles,
+      phaseName: status.phase.name,
+      blockComplete: status.blockComplete,
+      programName: program.name,
+      // For the Deload preview Trial: the position in sessions, and how many make a cycle. Older phones ignore the second.
+      sessionsCount: now.sessionsCounted,
+      sessionsPerCycle: now.sessionsPerCycle,
+    }, cacheHeaders)
   }
 
   const sessionIds = program.sessions.map(s => s.id)

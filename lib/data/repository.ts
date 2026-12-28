@@ -838,7 +838,7 @@ export interface WorkoutRepository {
   }): Promise<void>
   countSessionsSinceStart(userId: string, programId: string): Promise<number>
   // Map is keyed by program-session id (workout_sessions.session_id), not session name (WK-15).
-  countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean }): Promise<Map<string, number>>
+  countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean; before?: Date }): Promise<Map<string, number>>
   /** #5202: a program by id with its phases, deleted or not, for a log that arrives late. */
   getProgramForLateLog(userId: string, programId: string): Promise<{ program: Program; phases: ProgramPhase[] } | null>
   autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void>

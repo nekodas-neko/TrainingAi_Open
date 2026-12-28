@@ -31,6 +31,7 @@ import { completedDay } from "@trainingai/shared/ai-periodization/last-trained";
 import { lostReads } from "@/lib/degraded-reads";
 import { readSessionFromStoredState, resolveSessionPhase, withProgramWeek } from "@trainingai/shared/workout/read-session";
 import { withNoStore } from '@/lib/api/no-store'
+import { upNextProgramSession } from '@trainingai/shared/workout/program-phase-now'
 import { phaseLongLabel } from '@trainingai/shared/ai-periodization/status-labels';
 
 // Re-exported so existing type imports (e.g. `import('@/app/api/workout-data/route').PhaseStatus`)
@@ -149,12 +150,11 @@ async function handleWorkoutData(req: NextRequest, person: { userId?: string }) 
           return status ? [{ sessionId: sess.id, sessionName: sess.name, phaseStatus: status }] : []
         })
 
-        // Leader = session furthest through the program (most completedCycles)
+        // The program's one phase is that of the session up next (#5196), as on every other screen.
         if (perSessionPhaseStatus.length > 0) {
-          const leader = perSessionPhaseStatus.reduce((best, curr) =>
-            curr.phaseStatus.completedCycles > best.phaseStatus.completedCycles ? curr : best
-          )
-          phaseStatus = leader.phaseStatus
+          const next = await repo.getNextSession(userId, tz)
+          const upNext = upNextProgramSession(program, next.upNextSessionId)
+          phaseStatus = perSessionPhaseStatus.find(p => p.sessionId === upNext?.id)?.phaseStatus ?? null
         }
       }
     }
