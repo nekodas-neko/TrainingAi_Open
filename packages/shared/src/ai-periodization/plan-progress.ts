@@ -65,6 +65,9 @@ export interface PlanProgressInput {
   logs: readonly SessionReadLog[]
   /** Include accessories (D3: primary and secondary by default). */
   includeAccessories?: boolean
+  /** #5136: the last local day before a break (`lastDayBeforeBreak`). Reps hit and effort answers then
+   *  read only what was logged after it. Only the prompt's tracking block passes it. */
+  repsAndEffortAfterDay?: string | null
   /** The bar the NEXT prescription gives each lift, by exercise name, for "what changes next time". */
   nextBars?: ReadonlyMap<string, number>
   /** Sets and reps of the same stored prescription, by lift name. */
@@ -119,6 +122,8 @@ export interface PlanAdherence {
   weeks: PlanWeek[]
   /** Reps done ÷ reps the plan asked, over every planned set; null when no set carries a planned figure. */
   repsHitShare: number | null
+  /** #5136: true when `repsAndEffortAfterDay` was given and nothing of the program was logged after it. */
+  nothingLoggedSinceBreak?: boolean
   /** Sets whose rest before them was a full rest (`REST_FULL_RATIO`) ÷ sets with a measured rest; null when none. */
   restKeptShare: number | null
   /** The tapped effort answers per week (#3745), oldest first. */
@@ -282,7 +287,7 @@ function typesTrainedIn(sessions: readonly SessionKey[], week: string, types: Re
 
 export function planAdherence(
   view: ProgramPhaseView, logs: readonly SessionReadLog[], sessionTypeIds: readonly string[],
-  tz: string, stepFor: (name: string) => number,
+  tz: string, stepFor: (name: string) => number, repsAndEffortAfterDay?: string | null,
 ): PlanAdherence {
   const since = view.phaseStartedAt
   const blockLogs = since ? logs.filter(l => inPhase(l, since)) : []
@@ -315,12 +320,19 @@ export function planAdherence(
   }
   const thisWeekDone = typesTrainedIn(sessions, view.currentWeek, typeSet).size
 
+  // #5136: after a break, old missed reps and effort answers are no evidence; every other figure keeps them.
+  const evidenceLogs = repsAndEffortAfterDay
+    ? programLogs.filter(l => toAestDay(l.loggedAt, tz) > repsAndEffortAfterDay)
+    : programLogs
+
   // Reps and rest, from the planned sets and the set-by-set classes the session read already makes.
   const allSets: Array<{ exerciseName: string; reps: number; plannedReps: number | null }> = []
   let restMeasured = 0
   let restKept = 0
-  for (const l of programLogs) {
+  for (const l of evidenceLogs) {
     for (const s of l.sets) allSets.push({ exerciseName: l.exerciseName, reps: s.reps, plannedReps: s.plannedReps })
+  }
+  for (const l of programLogs) {
     if (l.session.wasOverride) continue
     for (const { result } of classifySets(l.sets, stepFor(l.exerciseName))) {
       if (result.restBeforeRatio == null) continue
@@ -331,7 +343,7 @@ export function planAdherence(
 
   const weekOfSession = new Map(sessions.map(x => [x.id, x.week]))
   const byWeek = new Map<string, EffortWeek>()
-  for (const l of programLogs) {
+  for (const l of evidenceLogs) {
     const effort = countedEffort({ vsPlan: l.effortVsPlan, source: l.effortSource })
     if (effort == null) continue
     const w = weekOfSession.get(l.workoutSessionId) ?? logWeek(l, tz)
@@ -347,6 +359,7 @@ export function planAdherence(
     thisWeek: { done: thisWeekDone, planned },
     weeks,
     repsHitShare: repCompletionFromSetLogs(allSets).rate,
+    ...(repsAndEffortAfterDay && evidenceLogs.length === 0 && { nothingLoggedSinceBreak: true }),
     restKeptShare: restMeasured > 0 ? restKept / restMeasured : null,
     effortByWeek: [...byWeek.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart)),
   }
@@ -450,7 +463,7 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
   const stepFor = (name: string) => stepOf.get(name) ?? 0
   return {
     timeline: planTimeline(view, now, tz),
-    adherence: planAdherence(view, logs, input.sessionTypeIds, tz, stepFor),
+    adherence: planAdherence(view, logs, input.sessionTypeIds, tz, stepFor, input.repsAndEffortAfterDay),
     lifts: shown.map(l => liftProgress(l, logs, view.phaseStartedAt, tz)),
     nextTime: nextTimeChanges(shown, logs, view.phaseStartedAt, input.nextBars, input.nextSets),
   }

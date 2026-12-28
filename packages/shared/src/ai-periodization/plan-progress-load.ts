@@ -10,11 +10,15 @@ import { SESSION_READ_LOOKBACK_DAYS } from './session-read-plan'
 import { goalRange } from './goal-ranges'
 import { PLAN_PROGRESS_MAX_WEEKS, readPlanProgress, type PlanProgress, type PlanProgressLift } from './plan-progress'
 import { servePrescriptionState } from './prescription-expiry'
+import { lastDayBeforeBreak } from './training-break'
+import { completedDay } from './last-trained'
 import type { ProgramPhaseView } from './program-phase'
 import type { Program } from '../types/program'
 import type { WorkoutRepository } from '@/lib/data/repository'
 
 type Repo = Pick<WorkoutRepository, 'getSessionReadLogs' | 'getExerciseEquipment' | 'listSessionPeriodizationForProgram'>
+  // Read only with `sinceBreak`, so a caller without it need not have it.
+  & Partial<Pick<WorkoutRepository, 'getBudgetWorkoutsFrom'>>
 
 /** The program's lifts, once each by name (a lift in two session types is one lift): the role it is
  *  first listed with, its plate step and the top rep of its role's band. */
@@ -65,7 +69,9 @@ export async function loadPlanProgress(
   view: ProgramPhaseView,
   tz: string,
   now: Date,
-  opts: { includeAccessories?: boolean; withNextBars?: boolean } = {},
+  /** `sinceBreak` (#5136, the prompt's block): reps hit and effort answers leave out what was logged
+   *  before a break. A workout list that cannot be read leaves them counting, as `aggregateSignals` does. */
+  opts: { includeAccessories?: boolean; withNextBars?: boolean; sinceBreak?: boolean } = {},
 ): Promise<PlanProgress> {
   const names = [...new Set(program.sessions.flatMap(s => s.exercises.map(e => e.exerciseName)))]
   // The read starts at the earlier of two days: 90 days back (the session read's lookback) and a week
@@ -77,10 +83,14 @@ export async function loadPlanProgress(
   const phaseBegan = view.phaseStartedAt ? shiftDateStr(toAestDay(view.phaseStartedAt, tz), -7) : lookback
   const day = [lookback, phaseBegan < longest ? longest : phaseBegan].sort()[0]
   const from = dateStrMidnightInTz(day, tz)
-  const [logs, equipment, states] = await Promise.all([
+  const [logs, equipment, states, workouts] = await Promise.all([
     repo.getSessionReadLogs(userId, from, now),
     repo.getExerciseEquipment(names),
     opts.withNextBars ? repo.listSessionPeriodizationForProgram(userId, program.id) : Promise.resolve([]),
+    opts.sinceBreak
+      ? (async () => repo.getBudgetWorkoutsFrom!(userId, from))()
+        .catch(err => { console.error('[plan-progress] workout days read failed, no break applied:', err); return null })
+      : Promise.resolve(null),
   ])
   const lifts = planProgressLifts(program, equipment ?? {})
 
@@ -121,6 +131,9 @@ export async function loadPlanProgress(
 
   return readPlanProgress({
     view, tz, now,
+    repsAndEffortAfterDay: workouts
+      ? lastDayBeforeBreak(workouts.flatMap(w => completedDay(w.completedAt, tz) ?? []), today)
+      : null,
     sessionTypeIds: program.sessions.map(s => s.id),
     lifts,
     logs: logs ?? [],
