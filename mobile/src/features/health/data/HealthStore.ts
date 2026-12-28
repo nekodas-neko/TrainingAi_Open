@@ -1,3 +1,4 @@
+import { SLEEP_NIGHT_REMOVED_NOTICE } from '@trainingai/shared/errors';
 import { z } from 'zod';
 import { MutationSchema } from '@trainingai/shared/sync/mutation-schema';
 import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
@@ -877,6 +878,11 @@ export class HealthStore {
               }
               continue;
             }
+            if (verdict.kind === 'accepted' && verdict.deletedRow) {
+              await this.dropRemovedBedtime(change);
+              this.confirm(true);
+              continue;
+            }
             this.revision++;
             await this.write((state) => {
               // The server now holds a newer value for this record: an older one of ours that was
@@ -1016,6 +1022,37 @@ export class HealthStore {
   private confirmed: HealthChange | null = null;
   private confirm(workouts: boolean) {
     this.confirmed = { workouts: (this.confirmed?.workouts ?? false) || workouts };
+  }
+  // #5258: every night of that date has been removed, so its queued bedtimes go, set-aside ones
+  // included, with the copy of the night. A later one queued behind a night this phone is entering
+  // again stays; the skipped one never does, or it would be sent again at once without end. The night
+  // entered again carries its own start time, so nothing is owed to the skipped bedtime. Nothing is
+  // said for a cleared bedtime or a night this phone removed itself.
+  private dropRemovedBedtime(change: HealthOperation) {
+    this.revision++;
+    return this.write((state) => {
+      const nights = state.operations.filter(
+        (op) => op.domain === 'manual_sleep' && op.date === change.date,
+      );
+      const again = state.operations.findIndex((op) =>
+        nights.some((night) => night.id === op.id && night.payload.deleted !== true),
+      );
+      const tell =
+        change.payload.at !== null && !nights.some((night) => night.payload.deleted === true);
+      return {
+        operations: state.operations.filter(
+          (op, index) =>
+            !(
+              op.id === change.id ||
+              (op.domain === 'manual_bedtime' &&
+                op.date === change.date &&
+                (again === -1 || index < again))
+            ),
+        ),
+        sleep: state.sleep?.filter((row) => row.date !== change.date) ?? null,
+        ...(tell ? { setAside: addNotice(state.setAside, SLEEP_NIGHT_REMOVED_NOTICE) } : {}),
+      };
+    });
   }
   // Counts one refusal against a queued change. Returns the server's words while it is only held
   // back (the caller reports them), or null when it is now set aside.

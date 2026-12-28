@@ -7,6 +7,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isBusyError } from '@trainingai/shared/errors'
 import { logError } from '@/lib/observability/log-error'
 import { errorLog } from '@trainingai/shared/logger'
+import { reportServerError } from '@/lib/observability'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { takePrescribeAnyBudget, generateWithModelBudget } from '@/lib/prescribe-budget'
 import { rateLimit } from '@/lib/rate-limit'
@@ -74,6 +75,7 @@ export async function POST(req: NextRequest) {
     ])
   } catch (err) {
     errorLog(err instanceof Error ? err : new Error(String(err)), 'API /ai-periodization/baseline/complete', { stage: 'baseline reads' })
+    reportServerError(err, { userId, url: '/api/ai-periodization/baseline/complete' })
     return NextResponse.json(
       { error: 'Could not finish your baseline right now. Try again in a moment.' },
       { status: 503, headers: { 'Cache-Control': 'private, no-store' } },

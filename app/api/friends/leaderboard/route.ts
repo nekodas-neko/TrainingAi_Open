@@ -1,4 +1,4 @@
-import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
@@ -23,6 +23,7 @@ function getMondayUtc(tz: string): Date {
 async function handleGet(_req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
   if (!rateLimit(`${session.user.id}:friends-leaderboard`, 30, 60_000)) return noStore(tooManyRequests())
 
   const tz = session.user.timezone ?? DEFAULT_TZ

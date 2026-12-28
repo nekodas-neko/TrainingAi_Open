@@ -27,6 +27,7 @@ function stubRepo(peakDays: number, tests: () => Promise<unknown[]>) {
     getOuraDailyDerived: async () => [],
     listBodyMetrics: async () => [],
     listSleepSessions: async () => [],
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async () => [],
     getUserById: async () => null,
     getOuraCloudSwitchDay: async () => null,

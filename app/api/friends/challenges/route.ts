@@ -1,4 +1,4 @@
-import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal, invalidBodyResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -21,6 +21,7 @@ const MAX_BODY_BYTES = 1024
 async function handleGet(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
   if (!rateLimit(`friend-challenges-list:${session.user.id}`, 60, 60 * 1000)) {
     return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }
@@ -39,6 +40,7 @@ async function handleGet(req: Request) {
 async function handlePost(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
   if (!rateLimit(`friend-challenges-create:${session.user.id}`, 10, 60 * 60 * 1000)) {
     return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }

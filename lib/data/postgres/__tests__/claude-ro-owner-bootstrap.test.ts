@@ -9,6 +9,7 @@
 //
 // Runs only against a real local dev Postgres — skips cleanly in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { migrationTestLock } from './migration-test-lock'
 
 const canRun = !!process.env.DATABASE_URL
 const ROLE = 'claude_readonly'
@@ -18,6 +19,9 @@ describe.skipIf(!canRun)('bootstrapClaudeRoOwner', () => {
   let pool: import('pg').Pool
   let bootstrapClaudeRoOwner: () => Promise<void>
   const env = { ...process.env }
+  // #5243: the role is cluster-wide, and claude-ro-readonly-role.test.ts creates and drops it too.
+  // Both hold this lock from their create to their drop.
+  const lock = migrationTestLock(() => pool)
 
   const setting = async () => {
     const { rows } = await pool.query(
@@ -31,13 +35,15 @@ describe.skipIf(!canRun)('bootstrapClaudeRoOwner', () => {
     const { getPool } = await import('@/lib/data/postgres/client')
     pool = getPool()
     ;({ bootstrapClaudeRoOwner } = await import('@/lib/data/postgres/claude-ro-owner'))
+    await lock.acquire()
     await pool.query(`DROP ROLE IF EXISTS ${ROLE}`).catch(() => {})
     await pool.query(`CREATE ROLE ${ROLE} LOGIN PASSWORD 'bootstrap_test_pw'`)
-  })
+  }, 60_000)
 
   afterAll(async () => {
     await pool.query(`DROP ROLE IF EXISTS ${ROLE}`).catch(() => {})
     process.env = env
+    await lock.release()
   })
 
   beforeEach(async () => {

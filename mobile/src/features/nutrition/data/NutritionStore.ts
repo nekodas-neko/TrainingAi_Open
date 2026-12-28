@@ -1,4 +1,5 @@
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
+import { FOOD_LOG_DELETED_NOTICE, SUPPLEMENT_DELETED_NOTICE } from '@trainingai/shared/errors';
 import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
 import { readBatchAnswer, readPushAnswer } from '../../../core/sync/push-answer.ts';
 import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
@@ -41,6 +42,7 @@ import {
   applyDayCheckin,
   dayCheckinHasAnswers,
 } from '@trainingai/shared/validation/day-checkin';
+import { fieldsBefore, overtaken } from '../../../core/sync/later-change.ts';
 import { EVENING_SCALES } from '@trainingai/shared/types/day-checkin';
 import { SupplementLogSchema } from '@trainingai/shared/validation/supplement';
 import { z } from 'zod';
@@ -121,6 +123,10 @@ const operationSchema = MutationSchema.extend({
   // the payload: the server converts an edit against a merged-away food onto its keeper, and the
   // read-back then confirms it by grams instead of by quantity.
   sentServingG: z.number().positive().optional(),
+  // #5260/#5265. The fields this change writes as the row held them, so a read-back showing neither
+  // that nor this change is known to be a later one (`overtaken`). Null where there was no row;
+  // absent on a change the phone cannot judge, or one saved by an earlier build.
+  before: z.record(z.string(), z.unknown()).nullable().optional(),
   // #4429. A food log this phone created that no push has carried yet. Cleared (and saved) before
   // its first push is sent, so a delete queued after that always follows it; absent on a change
   // saved by an earlier build, which may already have been sent. While it is set the server has
@@ -334,13 +340,137 @@ function storedCheckin({ eveningAnswered, ...payload }: Record<string, unknown>)
   }
   return payload;
 }
+function beforeChange(log: FoodLog) {
+  return { quantityMultiplier: log.quantityMultiplier, mealTypeId: log.mealTypeId };
+}
+// Whether the day just read back shows this food-log change, or a later one made over it.
+function logConfirmed(state: NutritionState, op: NutritionOperation) {
+  const found = (state.data.days[op.date] ?? []).find((x) => x.id === op.payload.id);
+  if (op.payload.deleted) {
+    return !found;
+  }
+  // #5265: gone, having held something before, is a later delete.
+  if (!found) {
+    return overtaken(op.before, found);
+  }
+  if (
+    logReadbackMatches(found, op.payload, op.sentServingG) &&
+    found.mealTypeId === op.payload.mealTypeId
+  ) {
+    return true;
+  }
+  // #5260: the server took this change, and another phone or the web then changed the same log.
+  return overtaken(op.before, found);
+}
+type ReadRows = {
+  foods: Food[];
+  meals: SavedMeal[];
+  supplements: Supplement[];
+  checkin: unknown;
+  answers: { planMealId: string }[];
+};
+function rowsOf(state: NutritionState, date: string): ReadRows {
+  return {
+    foods: state.data.foods,
+    meals: state.data.meals,
+    supplements: state.data.supplements,
+    checkin: state.data.checkins[date],
+    answers: state.data.answers[date] ?? [],
+  };
+}
+const itemKeys = (items: { foodItemId: string; quantityMultiplier: number }[]) =>
+  items.map((i) => `${i.foodItemId}:${i.quantityMultiplier}`).sort();
+const FOOD_KEYS = ['name', 'calories', 'proteinG', 'carbsG', 'fatG', 'servingSizeG'];
+// #5265. The row a change is about, in the shape its `before` is kept and compared in.
+function rowFor(rows: ReadRows, op: NutritionOperation): object | null {
+  const p = op.payload;
+  switch (op.domain) {
+    case 'food_items':
+      return rows.foods.find((x) => x.id === p.id) ?? null;
+    case 'saved_meals': {
+      const meal = rows.meals.find((x) => x.id === p.id);
+      return meal
+        ? { name: meal.name, servings: meal.servings, items: itemKeys(meal.items) }
+        : null;
+    }
+    case 'supplements':
+      return rows.supplements.find((x) => x.id === p.id) ?? null;
+    case 'supplement_logs': {
+      const s = rows.supplements.find((x) => x.id === p.supplementId);
+      // A row not ticked holds no dose, whatever else it carries.
+      const dose = s?.loggedToday ? s.loggedDose : null;
+      return s
+        ? {
+            loggedToday: !!s.loggedToday,
+            loggedDose: dose
+              ? {
+                  amount: dose.amount ?? null,
+                  unit: dose.unit ?? null,
+                  doseText: dose.doseText ?? null,
+                }
+              : null,
+          }
+        : null;
+    }
+    case 'day_checkins':
+      return rows.checkin && typeof rows.checkin === 'object' ? rows.checkin : null;
+    case 'plan_meal_answers':
+      return rows.answers.find((x) => x.planMealId === p.planMealId) ?? null;
+    default:
+      return null;
+  }
+}
+// The `before` of a change about to be queued, from the rows as the phone holds them. Deleting a
+// food, a meal or a supplement takes none: a row still listed after that is a stale read.
+function beforeOf(state: NutritionState, op: NutritionOperation) {
+  const p = op.payload;
+  const date = op.date;
+  const shown = {
+    ...state,
+    operations: state.operations.filter((x) => !deadLettered(x)),
+  };
+  const view = nutritionView(shown, date);
+  const row = rowFor(view, op);
+  // Without a read of the day, "no row" only means the phone has not looked.
+  const none = (read: string) => (state.loaded.includes(`${read}:${date}`) ? null : undefined);
+  switch (op.domain) {
+    case 'food_items':
+      return row ? fieldsBefore(row, FOOD_KEYS) : null;
+    case 'saved_meals':
+      return p.deleted ? undefined : row && { ...row };
+    case 'supplements':
+      return p.deleted
+        ? undefined
+        : row && fieldsBefore(row, Object.keys(p).filter((key) => key !== 'id'));
+    case 'supplement_logs':
+      // The view shows today's doses only; another day is confirmed by a read of its own.
+      return state.data.supplementDate === date && row ? { ...row } : undefined;
+    case 'day_checkins':
+      return row ? fieldsBefore(row, Object.keys(storedCheckin({ ...p }))) : none('checkin');
+    case 'plan_meal_answers':
+      return row
+        ? fieldsBefore(
+            row,
+            Object.keys(p.deleted ? row : p).filter((key) => key !== 'deleted'),
+          )
+        : none('answers');
+    default:
+      return undefined;
+  }
+}
+// Whether the read-back shows this change, or a later one made over it.
 function confirmedOperation(state: NutritionState, op: NutritionOperation) {
+  return (
+    showsOperation(state, op) || overtaken(op.before, rowFor(rowsOf(state, op.date), op))
+  );
+}
+function showsOperation(state: NutritionState, op: NutritionOperation) {
   const p = op.payload;
   if (op.domain === 'food_items') {
     const food = state.data.foods.find((x) => x.id === p.id);
     return (
       food != null &&
-      ['name', 'calories', 'proteinG', 'carbsG', 'fatG', 'servingSizeG'].every(
+      FOOD_KEYS.every(
         (key) => p[key] == null || food[key] === p[key],
       )
     );
@@ -356,10 +486,7 @@ function confirmedOperation(state: NutritionState, op: NutritionOperation) {
       meal.name === expected.name &&
       meal.servings === expected.servings &&
       meal.items.length === expected.items.length &&
-      JSON.stringify(
-        expected.items.map((i) => `${i.foodItemId}:${i.quantityMultiplier}`).sort(),
-      ) ===
-        JSON.stringify(meal.items.map((i) => `${i.foodItemId}:${i.quantityMultiplier}`).sort())
+      JSON.stringify(itemKeys(expected.items)) === JSON.stringify(itemKeys(meal.items))
     );
   }
   if (op.domain === 'supplements') {
@@ -368,9 +495,14 @@ function confirmedOperation(state: NutritionState, op: NutritionOperation) {
   }
   if (op.domain === 'supplement_logs') {
     const s = state.data.supplements.find((x) => x.id === p.supplementId);
+    // #5257: no longer listed, so deleted elsewhere. The server took the dose and keeps it; the
+    // list this follows a successful read of can never show it.
+    if (!s) {
+      return true;
+    }
     return p.deleted
-      ? !!s && !s.loggedToday
-      : !!s?.loggedToday &&
+      ? !s.loggedToday
+      : !!s.loggedToday &&
           matches(s.loggedDose, {
             amount: p.amount ?? null,
             unit: p.unit ?? null,
@@ -905,6 +1037,7 @@ export class NutritionStore {
       date: string;
       payload: Record<string, unknown>;
       sentServingG?: number;
+      before?: NutritionOperation['before'];
       unseen?: boolean;
     }[],
     knownFoods: Food[] = [],
@@ -913,9 +1046,13 @@ export class NutritionStore {
       throw new Error('Check your account before saving nutrition.');
     }
     changes.forEach(assertSameAnswerDate);
-    const operations = changes.map((change) =>
-      operationSchema.parse({ ...change, id: this.uuid() }),
-    );
+    const operations = changes.map((change) => {
+      const op = operationSchema.parse({ ...change, id: this.uuid() });
+      // A food log's `before` comes from the caller, which holds the log itself.
+      return op.domain === 'food_logs'
+        ? op
+        : operationSchema.parse({ ...op, before: beforeOf(this.current, op) });
+    });
     const recorded = operations.filter(
       (op) => op.domain === 'food_logs' && !op.payload.deleted,
     );
@@ -1340,6 +1477,7 @@ export class NutritionStore {
       domain: NutritionOperation['domain'];
       date: string;
       payload: Record<string, unknown>;
+      before?: NutritionOperation['before'];
       unseen?: boolean;
     }[] = [];
     const available = this.view(date).foods.slice();
@@ -1385,6 +1523,7 @@ export class NutritionStore {
         domain: 'food_logs',
         date,
         unseen: true,
+        before: null,
         payload: {
           id: this.uuid(),
           mealTypeId,
@@ -1451,6 +1590,7 @@ export class NutritionStore {
         domain: 'food_logs',
         date: log.date,
         sentServingG: log.foodItem.servingSizeG,
+        before: beforeChange(log),
         payload: {
           id: log.id,
           mealTypeId,
@@ -1479,6 +1619,8 @@ export class NutritionStore {
         domain: 'food_logs' as const,
         date: log.date,
         sentServingG: log.foodItem.servingSizeG,
+        // An undo brings the food back under a new id, which holds nothing earlier.
+        before: null,
         payload: {
           id: log.id,
           mealTypeId: log.mealTypeId,
@@ -1566,6 +1708,7 @@ export class NutritionStore {
         domain: 'food_logs',
         date: log.date,
         sentServingG: log.foodItem.servingSizeG,
+        before: beforeChange(log),
         payload: {
           id: log.id,
           mealTypeId,
@@ -1941,7 +2084,7 @@ export class NutritionStore {
         throw cause;
       }
       const result = z
-        .object({ processed: z.number(), errors: z.array(z.unknown()) })
+        .object({ processed: z.number(), errors: z.array(z.unknown()), warnings: z.unknown().optional() })
         .parse(answer);
       if (generation !== this.generation) {
         return;
@@ -1952,10 +2095,13 @@ export class NutritionStore {
       // for nothing and is sent again.
       const firstHold = unsent.findIndex((op) => verdicts.get(op.id)?.kind === 'hold');
       const accepted = new Set<string>();
+      const skipped: NutritionOperation[] = [];
       const refusals: { op: NutritionOperation; error: string }[] = [];
       unsent.forEach((op, index) => {
         const verdict = verdicts.get(op.id)!;
-        if (verdict.kind === 'accepted') {
+        if (verdict.kind === 'accepted' && verdict.deletedRow) {
+          skipped.push(op);
+        } else if (verdict.kind === 'accepted') {
           accepted.add(op.id);
         } else if (verdict.kind === 'refused' && (firstHold === -1 || index < firstHold)) {
           refusals.push({ op, error: verdict.error });
@@ -1982,6 +2128,9 @@ export class NutritionStore {
         if (!accepted.has(op.id)) {
           refusedNow.add(op.id);
         }
+      }
+      if (skipped.length) {
+        await this.dropDeleted(skipped);
       }
       if (held) {
         throw held;
@@ -2042,6 +2191,47 @@ export class NutritionStore {
       throw pending;
     }
   }
+  // #5255: the server skipped these edits because their rows are deleted (all of one domain: food
+  // logs, or one supplement). Every queued edit of those rows goes, set-aside ones included, and so
+  // does the row from the phone's copy. A queued delete stays; where this phone is deleting the row
+  // anyway, there is nothing to tell.
+  private async dropDeleted(skipped: NutritionOperation[]) {
+    const domain = skipped[0].domain;
+    const supplement = domain === 'supplements';
+    const ids = new Set(skipped.map((op) => String(op.payload.id)));
+    await this.write((state) => {
+      const deleting = new Set(
+        state.operations
+          .filter((op) => op.domain === domain && op.payload.deleted)
+          .map((op) => String(op.payload.id)),
+      );
+      return {
+        operations: state.operations.filter(
+          (op) => !(op.domain === domain && !op.payload.deleted && ids.has(String(op.payload.id))),
+        ),
+        data: supplement
+          ? { ...state.data, supplements: state.data.supplements.filter((row) => !ids.has(row.id)) }
+          : {
+              ...state.data,
+              days: Object.fromEntries(
+                Object.entries(state.data.days).map(([day, logs]) => [
+                  day,
+                  logs.filter((log) => !ids.has(log.id)),
+                ]),
+              ),
+            },
+        ...([...ids].some((id) => !deleting.has(id))
+          ? {
+              setAside: addNotice(
+                state.setAside,
+                supplement ? SUPPLEMENT_DELETED_NOTICE : FOOD_LOG_DELETED_NOTICE,
+              ),
+            }
+          : {}),
+      };
+    });
+    this.changed({ logsOnly: !supplement });
+  }
   // Whether the read-back of a pushed change shows it; ChangeRefused when it does not.
   private async confirmUploaded(op: NutritionOperation, generation: number) {
     if (
@@ -2062,14 +2252,7 @@ export class NutritionStore {
       }));
     }
     if (op.domain === 'food_logs') {
-      const found = (this.current.data.days[op.date] ?? []).find((x) => x.id === op.payload.id);
-      if (
-        op.payload.deleted
-          ? found
-          : !found ||
-            !logReadbackMatches(found, op.payload, op.sentServingG) ||
-            found.mealTypeId !== op.payload.mealTypeId
-      ) {
+      if (!logConfirmed(this.current, op)) {
         throw new ChangeRefused('Readback not confirmed.');
       }
     }
@@ -2109,6 +2292,10 @@ export class NutritionStore {
         throw new ChangeRefused(verdict.error);
       }
       if (generation !== this.generation) {
+        return;
+      }
+      if (verdict.kind === 'accepted' && verdict.deletedRow) {
+        await this.dropDeleted([op]);
         return;
       }
       // #4312: the server skipped this write because the meal was deleted. It is settled: leave the
@@ -2184,19 +2371,8 @@ export class NutritionStore {
         data: { ...state.data, foods: mergeIds(state.data.foods, items) },
       }));
     }
-    if (kind === 'logs') {
-      const found = (this.current.data.days[op.date] ?? []).find(
-        (x) => x.id === op.payload.id,
-      );
-      if (
-        op.payload.deleted
-          ? found
-          : !found ||
-            !logReadbackMatches(found, op.payload, op.sentServingG) ||
-            found.mealTypeId !== op.payload.mealTypeId
-      ) {
-        throw new ChangeRefused('Readback not confirmed.');
-      }
+    if (kind === 'logs' && !logConfirmed(this.current, op)) {
+      throw new ChangeRefused('Readback not confirmed.');
     }
     if (!confirmedOperation(this.current, op)) {
       throw new ChangeRefused('Readback not confirmed.');

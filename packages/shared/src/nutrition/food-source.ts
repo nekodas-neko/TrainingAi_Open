@@ -1,4 +1,5 @@
 import type { NutritionIngredient, ScanOrigin } from '@trainingai/shared/types/nutrition'
+import { sanitiseNutrition, sourceEveryServerKeeps } from './scan-totals'
 
 // Pure, so the native app can import it: `log-food.ts` reaches the web local store and cannot be
 // loaded there. `log-food.ts` re-exports all of it, so web callers are unchanged.
@@ -41,10 +42,10 @@ export function sourceAfterEdit(
 /**
  * #2925. The `source` for a food picked off a name search. A hit that carries calories but no macros
  * (Open Food Facts often has the energy and nothing else) is stored with its macros defaulted to 0,
- * and `sanitiseNutrition` reads "calories with no macros behind them" as a model hallucination and
+ * and the repair on a server from before #5261 reads "calories with no macros behind them" as a model hallucination and
  * zeroes the calories. The numbers came from a database, not a model, so that hit is stored as
  * 'manual', which keeps them: the column has no value for "database, partial", and a kept figure
- * matters more than telling this row apart. A hit with its macros stays 'text' and is repaired as before.
+ * matters more than telling this row apart. A hit with its macros stays 'text', whose stated energy is kept.
  */
 export function lookupHitSource(food: {
   calories: number
@@ -54,6 +55,39 @@ export function lookupHitSource(food: {
 }): NewFoodEntry['source'] {
   const noMacros = !(food.proteinG ?? 0) && !(food.carbsG ?? 0) && !(food.fatG ?? 0)
   return food.calories > 0 && noMacros ? 'manual' : 'text'
+}
+
+/**
+ * #5270. The `source` a plan ingredient is logged and saved under. A model's ingredient is 'ai' and
+ * takes the model repair. One copied from a saved food keeps its calories: where the repair would
+ * change them it goes as 'manual', which every server keeps as sent (the column has no better
+ * value, and the servers before #5261 cut a 'barcode' food too). The web logs whole calories per
+ * 100 g and the phone repairs the unrounded figure, so either one being cut counts.
+ */
+export function planIngredientSource(ing: NutritionIngredient): 'ai' | 'manual' {
+  if (!ing.statedEnergy) return 'ai'
+  const per100g = {
+    servingSizeG: 100,
+    calories: Math.round(ing.caloriesPer100g),
+    proteinG: ing.proteinPer100g,
+    carbsG: ing.carbsPer100g,
+    fatG: ing.fatPer100g,
+  }
+  const unrounded = sanitiseNutrition({ ...per100g, calories: ing.caloriesPer100g })
+  return sourceEveryServerKeeps(per100g, 'barcode') === 'manual' || unrounded.calories !== per100g.calories
+    ? 'manual'
+    : 'ai'
+}
+
+/**
+ * #5270. A meal's ingredients as the one-meal rewrite route takes them. The model's reply never
+ * carries `statedEnergy`, and a server from before it refuses an ingredient key it does not know.
+ */
+export function withoutStatedEnergy<T extends NutritionIngredient>(ingredients: T[]): T[] {
+  return ingredients.map(ing => {
+    const { statedEnergy: _drop, ...rest } = ing
+    return rest as T
+  })
 }
 
 /**

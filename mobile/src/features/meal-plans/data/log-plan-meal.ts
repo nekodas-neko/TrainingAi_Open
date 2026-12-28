@@ -50,7 +50,6 @@ export async function logPlanMeal(
           {
             ...item.food,
             id: undefined,
-            source: 'ai',
             quantityMultiplier: item.quantityMultiplier,
           },
         ]

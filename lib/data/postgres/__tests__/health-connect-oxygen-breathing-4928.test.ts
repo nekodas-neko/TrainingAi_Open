@@ -4,7 +4,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { getDb, getPool, ensureSchema } from '../client'
-import { applyHealthConnectBatch, rebuildHealthConnect } from '../slices/health-connect'
+import { applyHealthConnectBatch } from '../slices/health-connect'
+import type { WorkoutRepository } from '@/lib/data/repository'
 import {
   acceptedHealthConnectRecord,
   askFirstHealthConnectTypes,
@@ -12,7 +13,7 @@ import {
   splitHealthConnectBatch,
   type AcceptedHealthConnectRecord,
 } from '@trainingai/shared/validation/health-connect-import'
-import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
+import { todayInTz } from '@trainingai/shared/date-utils'
 
 const url = process.env.DATABASE_URL
 const canRun = !!url && ['localhost', '127.0.0.1', '::1'].includes(new URL(url).hostname)
@@ -45,14 +46,16 @@ const night = [
 ]
 
 let db: ReturnType<typeof getDb>
+let repo: WorkoutRepository
 async function person() {
   const user = randomUUID()
   users.push(user)
   await getPool().query('INSERT INTO users(id,email) VALUES($1,$2)', [user, `${user}@example.invalid`])
   return user
 }
+// Through the repository: what an import clears from a day's scores is its half (#5247).
 async function rebuild(user: string) {
-  while ((await rebuildHealthConnect(db, user, TZ)).pending);
+  while (((await repo.rebuildHealthConnect(user, TZ)) as { pending?: boolean }).pending);
 }
 async function send(user: string, records: AcceptedHealthConnectRecord[], deleted: string[] = []) {
   await applyHealthConnectBatch(db, user, { records, deleted }, TZ)
@@ -75,6 +78,7 @@ beforeAll(async () => {
   if (!canRun) return
   await ensureSchema()
   db = getDb()
+  repo = await (await import('@/lib/data')).getRepositoryAsync()
 })
 afterAll(async () => {
   if (canRun) await getPool().query('DELETE FROM users WHERE id=ANY($1::uuid[])', [users])
@@ -140,29 +144,34 @@ describe.skipIf(!canRun)('storing them', () => {
     expect((await nights(user))[0]).toMatchObject({ respiratory_rate: null })
   })
 
-  it('keeps a past day\'s stored scores when only these readings arrive for it', async () => {
+  it('keeps the day\'s stored scores when only these readings arrive for it', async () => {
     const user = await person()
-    const day = shiftDateStr(todayInTz(TZ), -3)
+    // Today: the one day a rebuild still clears (#5235). A finished day is scored again instead.
+    const day = todayInTz(TZ)
+    // Just after local midnight these clock times are still ahead, so none is later than now.
+    const today = (time: string) => new Date(Math.min(Date.now(), Date.parse(at(day, time)))).toISOString()
     const stored = async () => (await getPool().query(
       'SELECT readiness_score FROM oura_daily_derived WHERE user_id=$1', [user])).rows[0].readiness_score
     const reset = () => getPool().query(
       `INSERT INTO oura_daily_derived(user_id,day,readiness_score,readiness_source) VALUES($1,$2,70,'generic-derived')
         ON CONFLICT (user_id,day) DO UPDATE SET readiness_score=70, readiness_source='generic-derived'`, [user, day])
-    const weight: AcceptedHealthConnectRecord =
-      { ...base('weight', PAD, at(day, '07:00')), type: 'Weight', value: 70 }
+    const resting: AcceptedHealthConnectRecord =
+      { ...base('resting', PAD, today('07:00')), type: 'RestingHeartRate', value: 55 }
 
     await reset()
-    await send(user, [oxygen('o', at(day, '01:00'), 96), breaths('b', at(day, '02:00'), 14)])
+    await send(user, [oxygen('o', today('01:00'), 96), breaths('b', today('02:00'), 14)])
     expect(await stored()).toBe(70)
     await send(user, [], ['o', 'b'])
     expect(await stored()).toBe(70)
-    // Any other record still clears the day for recompute, alone or in the same upload.
-    await send(user, [weight, oxygen('o2', at(day, '01:00'), 96)])
+    // A reading readiness is scored from still clears it, alone or in the same upload.
+    await send(user, [resting, oxygen('o2', today('01:00'), 96)])
     expect(await stored()).toBeNull()
     // And it does when it was still waiting to be rebuilt as the readings arrived.
     await reset()
-    await applyHealthConnectBatch(db, user, { records: [{ ...weight, id: 'weight-2' }], deleted: [] }, TZ)
-    await send(user, [oxygen('o3', at(day, '03:00'), 96)])
+    await applyHealthConnectBatch(db, user, {
+      records: [{ ...resting, id: 'resting-2', value: 61, start: today('07:05'), end: today('07:05') }], deleted: [],
+    }, TZ)
+    await send(user, [oxygen('o3', today('03:00'), 96)])
     expect(await stored()).toBeNull()
   })
 

@@ -1,5 +1,5 @@
 import { eq, and, inArray, gt, gte, lte, asc, desc, sql, isNull, or } from 'drizzle-orm'
-import { NotFoundError, UserFacingError, SavedMealDeletedError } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, SavedMealDeletedError, FoodLogDeletedError } from '@trainingai/shared/errors'
 import { resolveEatenAt } from '@trainingai/shared/nutrition/eaten-at'
 import { findDuplicateFoodItem, identityCalories, text as foldText } from '@trainingai/shared/nutrition/food-item-identity'
 import { lookAlikeFactor, lookAlikeKey } from '@trainingai/shared/nutrition/food-merge'
@@ -1070,10 +1070,19 @@ export async function createFoodLog(
         ...(rest.mealGroupName !== undefined ? { mealGroupName: rest.mealGroupName } : {}),
         updatedAt: new Date(),
       },
-      setWhere: eq(s.foodLogs.userId, userId),
+      // #5255: a deleted log takes no write, so the answer below can say so.
+      setWhere: and(eq(s.foodLogs.userId, userId), isNull(s.foodLogs.deletedAt)),
     })
     .returning()
+  if (!r && id && await isFoodLogDeleted(db, userId, id)) throw new FoodLogDeletedError()
   return rowToFoodLog(r)
+}
+
+/** Whether this user has deleted this log. False for another user's id and for one never stored. */
+export async function isFoodLogDeleted(db: Db, userId: string, id: string): Promise<boolean> {
+  const [row] = await db.select({ deletedAt: s.foodLogs.deletedAt }).from(s.foodLogs)
+    .where(and(eq(s.foodLogs.id, id), eq(s.foodLogs.userId, userId))).limit(1)
+  return row?.deletedAt != null
 }
 
 // Confirms the meal type and food item both exist and belong to the user — used to
@@ -1109,8 +1118,9 @@ export async function updateFoodLog(db: Db, id: string, userId: string, quantity
     // updated_at bump: getSyncDelta cursors on it — without this, a web qm edit
     // never reaches other devices.
     .set({ quantityMultiplier, updatedAt: new Date() })
-    .where(and(eq(s.foodLogs.id, id), eq(s.foodLogs.userId, userId)))
+    .where(and(eq(s.foodLogs.id, id), eq(s.foodLogs.userId, userId), isNull(s.foodLogs.deletedAt)))
     .returning()
+  if (!r && await isFoodLogDeleted(db, userId, id)) throw new FoodLogDeletedError()
   if (!r) throw new NotFoundError('Food log')
   return rowToFoodLog(r)
 }

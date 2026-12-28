@@ -4,6 +4,8 @@ import type {
   SavedMeal as SharedSavedMeal,
 } from '@trainingai/shared/types/nutrition';
 import { normaliseFood } from './food-values';
+import { planIngredientSource, sumIngredientEntries } from '@trainingai/shared/nutrition/food-source';
+import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
 import type { Food, SavedMeal, Scan } from './models';
 import { ingredientIsLoggable } from '@trainingai/shared/nutrition/quantity-bounds';
 import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit';
@@ -32,6 +34,8 @@ export function ingredientItems(
   ingredients: (NutritionIngredient & { estimated?: boolean })[],
   servings = 1,
   uuid: () => string = () => crypto.randomUUID(),
+  // 'manual' for a friend's label, whose figures are kept as printed.
+  source: 'ai' | 'manual' = 'ai',
 ): RecipeItem[] {
   return ingredients
     .filter((i) => i.weightG > 0 && loggableAt(i, servings))
@@ -39,12 +43,14 @@ export function ingredientItems(
       const id = uuid();
       const serving = servingFor(i.weightG * servings);
       const density = serving / 100;
+      // #5270. A saved food's own figures are not put through the model repair.
+      const origin = i.statedEnergy ? planIngredientSource(i) : source;
       return {
         foodItemId: id,
         quantityMultiplier: (i.weightG * servings) / serving,
         ...(i.estimated ? { estimated: true } : {}),
         food: foodSchema.parse({
-          source: 'text',
+          source: origin,
           ...normaliseFood(
             {
               id,
@@ -54,7 +60,7 @@ export function ingredientItems(
               proteinG: i.proteinPer100g * density,
               carbsG: i.carbsPer100g * density,
               fatG: i.fatPer100g * density,
-              source: 'text',
+              source: origin,
               quantityMultiplier: 1,
             },
             id,
@@ -72,6 +78,23 @@ export function sharedMealIngredients(meal: SharedMeal): NutritionIngredient[] {
     carbsPer100g: i.weightG > 0 ? (i.carbsG * 100) / i.weightG : 0,
     fatPer100g: i.weightG > 0 ? (i.fatG * 100) / i.weightG : 0,
   }));
+}
+/**
+ * The totals a draft shows for its ingredients. A 'manual' draft is a friend's label: its figures are
+ * stored as printed, so the total is the sum of the entries it logs, as on the web. A model's
+ * ingredients take the repaired sum.
+ */
+export function draftTotals(scanSource: string | null, ingredients: NutritionIngredient[]) {
+  return scanSource === 'manual' ? sumIngredientEntries(ingredients) : sumIngredients(ingredients);
+}
+/** The review draft a friend's label opens: one serving, its figures the friend's own. */
+export function sharedMealDraft(meal: SharedMeal) {
+  const ingredients = sharedMealIngredients(meal);
+  return {
+    ingredients,
+    totals: draftTotals('manual', ingredients),
+    scanSource: 'manual' as const,
+  };
 }
 export function scanRecipe(scan: Scan, yieldCount: number, uuid?: () => string) {
   return {

@@ -3,7 +3,8 @@
 // `getObservedHrProfile` merged about 90 days of heart rate on every call: 876 calls at 676 ms in
 // production, more database time than everything else together. Only today's readings can change
 // the answer within a day, so the window is split at the user's local midnight: the part before it
-// is worked out once and kept here as a count per bpm, and each call reads only the rest.
+// is worked out once and kept here as a count per bpm, and each call reads only the rest. Readings
+// above the age estimate are also counted per local day, for the two-day rule (#5236).
 //
 // **Why the split is exact, not close.** The profile is a count, a sum, and two k-th order
 // statistics over whole-number bpm values, all of which a count per bpm reproduces
@@ -14,15 +15,21 @@
 // only be decided by rows before midnight, all of which are inside any window ending at or after
 // it; every later row is decided by the live query, with the whole window's bounds, on each call.
 //
+// **The daily peaks (#5279) end at midnight instead.** Their window is the finished days only, and
+// the query is bounded at midnight too, so a row of the next day can neither be read nor decide one:
+// the answer depends on nothing outside the kept part, and there is no live remainder to add.
+//
 // **One process.** This is a Map in the server's memory. The app runs as one long-lived process, so
 // a write and the next read meet the same Map, and a restart costs one recompute per window. With
 // two instances a write on one would leave the other's entry stale until `MAX_AGE_MS`; that would
 // need the entries in a shared store, or the invalidation sent to every instance.
 import { dateStrMidnightInTz, toAestDay } from '@trainingai/shared/date-utils'
 import { AGGREGATOR_COVER_MS } from '@trainingai/shared/health/hr-window-merge'
+import type { HrCount } from '@trainingai/shared/health/observed-hr'
 
-/** bpm → how many merged readings had that value. Never mutated once stored. */
-export type BpmCounts = ReadonlyMap<number, number>
+/** How many merged readings had each bpm value, those above the expected maximum per local day
+ *  (#5236). Never mutated once stored. */
+export type BpmCounts = readonly HrCount[]
 
 /** The strap rule's bucket, as `preferStrapBuckets` and the SQL both spell it. */
 export const STRAP_BUCKET_MS = 10_000
@@ -32,7 +39,8 @@ export const MERGE_SEAM_MS = Math.max(AGGREGATOR_COVER_MS, STRAP_BUCKET_MS)
 /** A backstop for a write this file never hears about (a second instance, a script, a hand-run
  *  statement). Every writer in the app drops the entry itself; see `dropObservedHrDay`. */
 export const MAX_AGE_MS = 6 * 60 * 60 * 1000
-/** Three windows per user per day (the profile's 90 days and the cardio card's two 30s). */
+/** Four windows per user per day (the profile's 90 days, the cardio card's two 30s and the Body
+ *  Battery's daily peaks). */
 export const MAX_ENTRIES = 300
 
 interface Entry { userId: string; fromMs: number; midnightMs: number; filledAt: number; counts: Promise<BpmCounts> }
@@ -56,7 +64,9 @@ export function observedHrDayCacheSize(): number { return state.entries.size }
 export interface ObservedHrSplit {
   /** The user's local date that `to` falls on. */
   localDate: string
-  /** Rows before this instant are the kept part; rows from it on are read on every call. */
+  /** Rows before this instant are the kept part; rows from it on are read on every call. For a
+   *  window that runs past midnight it stops `MERGE_SEAM_MS` short of it; the daily peaks' window
+   *  ends at midnight, so theirs is midnight itself (see the header). */
   closedEnd: Date
   /** That date's local midnight: no row before `closedEnd` is decided by a row at or after it. */
   midnight: Date
@@ -80,8 +90,10 @@ export function splitObservedWindow(from: Date, to: Date, tz: string): ObservedH
  *  Concurrent callers share one fill. A failed fill is not kept. */
 export function closedObservedCounts(
   userId: string, from: Date, split: ObservedHrSplit, fill: () => Promise<BpmCounts>, now = Date.now(),
+  /** What else the counts depend on: how their days were told apart. */
+  variant = '',
 ): Promise<BpmCounts> {
-  const key = `${userId}|${from.getTime()}|${split.closedEnd.getTime()}|${split.localDate}`
+  const key = `${userId}|${from.getTime()}|${split.closedEnd.getTime()}|${split.localDate}|${variant}`
   const hit = state.entries.get(key)
   if (hit && now - hit.filledAt <= MAX_AGE_MS) return hit.counts
   state.entries.delete(key)

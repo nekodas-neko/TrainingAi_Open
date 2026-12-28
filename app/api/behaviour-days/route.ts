@@ -6,6 +6,7 @@ import { getRepository } from "@/lib/data";
 import { rateLimit } from "@/lib/rate-limit";
 import { singleValuedQuery } from "@/lib/api/query-params";
 import { logError } from "@/lib/observability/log-error";
+import { reportServerError } from "@/lib/observability";
 import { DEFAULT_TZ, todayInTz, shiftDateStr } from "@trainingai/shared/date-utils";
 import { toCurrentReadinessScale } from "@trainingai/shared/health/readiness-scale";
 import { readinessModelVersionOf } from "@trainingai/shared/health/readiness-decision-thresholds";
@@ -59,20 +60,23 @@ const fail = (error: string, status: number) => NextResponse.json({ error }, { s
  * from the user's today, so no instant and no `now − N×86400000` decides a boundary.
  */
 async function handleGet(request: Request) {
+  const person: { userId?: string } = {};
   try {
-    return await read(request);
+    return await read(request, person);
   } catch (err) {
     logError("[behaviour-days] failed:", err);
+    reportServerError(err, { userId: person.userId, url: "/api/behaviour-days" });
     return fail("Could not read your days", 500);
   }
 }
 
 export const GET = withNoStore(handleGet);
 
-async function read(request: Request) {
+async function read(request: Request, person: { userId?: string }) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return fail("Unauthorized", 401);
+  person.userId = userId;
   if (!rateLimit(`${userId}:behaviour-days`, 20, 60_000)) {
     return fail("Too many requests", 429);
   }

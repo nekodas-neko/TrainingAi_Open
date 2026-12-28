@@ -11,10 +11,11 @@ import { overnightHrvFromSeries, overnightRecoveryIndexHoursFromSeries, sleepSha
 import type { OuraCloudHeartrateWrite, OuraDailyRow, OuraSleepUpsertRow, OuraDailySummaryRow, OuraDailyDerivedRow, OuraDailyDerivedPatch, WorkoutHrStatsInput, WorkoutHrStatsRow, SetHrStatsRow, DaytimeHrvModelRow } from '../../repository'
 import type { SetHrRow, RichSetMarker } from '@trainingai/shared/workout/set-hr-stats'
 import { WORKOUT_HR_PAD_MS } from '@trainingai/shared/workout/hr-summary'
-import { aestMidnight, todayInTz, DEFAULT_TZ, shiftDateStr } from '@trainingai/shared/date-utils'
+import { aestMidnight, todayInTz, DEFAULT_TZ, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { shouldPrune } from '../retention-throttle'
 import { errorLog } from '@trainingai/shared/logger'
 import { trackPendingWrite } from '@/lib/observability/pending-writes'
+import { pickMainSleepRows, mainWindowOf } from '../sleep-session-rows'
 import { collapseOnConflict, keepLatestNonNull } from '../collapse-conflicts'
 import { bodyCompSnapshot } from '@trainingai/shared/health/body-composition'
 import { correctBodyFatPct, type BodyFatCalibration } from '@trainingai/shared/health/body-fat-calibration'
@@ -25,7 +26,7 @@ import { getOuraCloudSwitchDay } from './oura-cloud-tokens'
 import { createUserReadMemo, userReadMemosEnabled } from '../user-read-memo'
 import { dropSessionHrr } from '../session-hrr-memo'
 import { resolveDsToMs, LAG_PERCENTILE, type ClockAnchor, type ClockOffsets } from '@/lib/oura-ble/clock'
-import { CORROBORATION, MIN_RELIABLE_SAMPLES, PLAUSIBLE_MIN_BPM, PLAUSIBLE_MAX_BPM, observedHrFromCounts, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
+import { observedHrFromCounts, CORROBORATION, PLAUSIBLE_MIN_BPM, PLAUSIBLE_MAX_BPM, type HrCount, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
 import { redecodeJobKind, canFollowRunningRedecode } from '@/lib/oura-ble/redecode-job-kind'
 
 // Per-field provenance columns (migration 120) for the two multi-source Oura tables.
@@ -654,6 +655,8 @@ export async function upsertOuraSleep(
       ...OURA_SLEEP_SOURCE_COLS.map(c => [c.prop, c.col] as [string, string]),
     ]
     const out: Record<string, SQL> = { ...set }
+    // #3374: ours is computed after the write, never sent with it, so a revived row starts without one.
+    out.overnightHrvMs = sql.raw(`CASE WHEN sleep_sessions.deleted_at IS NOT NULL THEN NULL ELSE sleep_sessions.overnight_hrv_ms END`)
     for (const [prop, col] of fresh) {
       out[prop] = sql`CASE WHEN ${cond} THEN ${sql.raw(`EXCLUDED.${col}`)} ELSE ${set[prop]} END`
     }
@@ -692,7 +695,9 @@ export async function upsertOuraSleep(
  */
 export async function upsertOuraCloudSleep(
   db: Db, userId: string, rows: OuraSleepUpsertRow[],
-): Promise<{ written: number; skippedOverlap: number; yielded: number }> {
+): Promise<{ written: number; skippedOverlap: number; yielded: number; movedFrom?: string[] }> {
+  // #5227: the days a period left, which no incoming document names any more.
+  const movedFrom = new Set<string>()
   const { kept, skipped, yielded } = await settleNights(db, userId, rows.filter(r => r.ouraId), 'oura_cloud', {
     ownId: r => r.ouraId,
     includeSameStart: true,
@@ -726,9 +731,10 @@ export async function upsertOuraCloudSleep(
       // holding a stale and a new version of one night used to leave both live).
       await upsertOuraSleep(db, userId, [r], 'oura_cloud', { replaceOwnCloud: true })
       if (before) await recordSleepRevision(db, userId, before)
+      if (before && before.date !== r.date) movedFrom.add(before.date)
     },
   })
-  return { written: kept.length, skippedOverlap: skipped, yielded }
+  return { written: kept.length, skippedOverlap: skipped, yielded, ...(movedFrom.size ? { movedFrom: [...movedFrom] } : {}) }
 }
 
 // ── #2210: a night Oura revised is recorded, not just replaced ─────────────────────────────────
@@ -894,6 +900,8 @@ export async function settleNights<T extends { sleepStart: Date; sleepEnd: Date;
 
 /** A day's main Oura Cloud period, as `body_metrics` reads it (#3080). */
 export interface MainSleepPeriod {
+  /** The `sleep_sessions` row this period is, where our overnight figure is stored (#3374). */
+  sleepSessionId: string
   date: string
   /** Oura's own per-night average, as stored on `sleep_sessions`. Kept beside ours, not used for the night. */
   averageHrvMs: number | null
@@ -920,31 +928,70 @@ export async function getOuraMainSleepPeriods(
 ): Promise<MainSleepPeriod[]> {
   if (dates.length === 0) return []
   const rows = await db.execute<{
-    date: string; sleep_type: string; sleep_start: Date; sleep_end: Date; duration_hours: number | null
+    id: string; date: string; sleep_type: string; sleep_start: Date; sleep_end: Date; duration_hours: number | null
     average_hrv_ms: number | null; lowest_heart_rate: number | null; hrv_series: s.OuraSampleSeries | null
     hr_series: s.OuraSampleSeries | null; sleep_phase_30_sec: string | null; bedtime_start: Date | null
   }>(sql`
-    SELECT s.date::text AS date, p.sleep_type, s.sleep_start, s.sleep_end, s.duration_hours, s.average_hrv_ms, s.lowest_heart_rate,
+    SELECT s.id, s.date::text AS date, p.sleep_type, s.sleep_start, s.sleep_end, s.duration_hours, s.average_hrv_ms, s.lowest_heart_rate,
            p.hrv AS hrv_series, p.heart_rate AS hr_series, p.sleep_phase_30_sec, p.bedtime_start
       FROM sleep_sessions s
       JOIN oura_cloud_sleep_periods p ON p.user_id = s.user_id AND p.oura_id = s.oura_id
      WHERE s.user_id = ${userId} AND s.deleted_at IS NULL AND NOT s.manual_entry
        AND s.date IN (${sql.join(dates.map(d => sql`${d}::date`), sql`, `)})
-       AND p.sleep_type IN ('long_sleep', 'sleep')
-     ORDER BY s.date, (p.sleep_type = 'long_sleep') DESC, s.duration_hours DESC NULLS LAST, s.sleep_start`)
-  const out = new Map<string, MainSleepPeriod>()
-  for (const r of rows.rows) {
-    if (out.has(r.date)) continue
-    const window = { sleepStart: new Date(r.sleep_start), sleepEnd: new Date(r.sleep_end), durationHours: r.duration_hours }
-    if (r.sleep_type !== 'long_sleep' && !isNightWindow(window, tz)) continue
-    out.set(r.date, {
-      date: r.date, averageHrvMs: r.average_hrv_ms, lowestHeartRate: r.lowest_heart_rate,
-      overnightHrvMs: overnightHrvFromSeries(r.hrv_series),
-      overnightRecoveryIndexHours: overnightRecoveryIndexHoursFromSeries(r.hr_series, window),
-      sleepShape: sleepShapeFromHypnogram(r.sleep_phase_30_sec, r.bedtime_start),
-    })
-  }
-  return [...out.values()]
+       AND p.sleep_type IN ('long_sleep', 'sleep')`)
+  return pickMainSleepRows(rows.rows, tz).map(r => ({
+    sleepSessionId: r.id, date: r.date, averageHrvMs: r.average_hrv_ms, lowestHeartRate: r.lowest_heart_rate,
+    overnightHrvMs: overnightHrvFromSeries(r.hrv_series),
+    overnightRecoveryIndexHours: overnightRecoveryIndexHoursFromSeries(r.hr_series, mainWindowOf(r)),
+    sleepShape: sleepShapeFromHypnogram(r.sleep_phase_30_sec, r.bedtime_start),
+  }))
+}
+
+/**
+ * #3374. Stores a wake date's overnight HRV on its main period's row and empties every other row of
+ * that date, so a delete, a retype or a revision to no usable series leaves nothing behind. Generic:
+ * the caller says which row and which figure. `updated_at` is left alone, as no device holds the column.
+ */
+export async function setOvernightHrv(
+  db: Db, userId: string, date: string, main: { sleepSessionId: string; overnightHrvMs: number | null } | null,
+  /** Stores nothing new: the main row keeps a figure that already equals `overnightHrvMs`, every other figure goes. */
+  keepOnly = false,
+  /** How many rows changed; with `keepOnly`, how many figures were emptied. */
+): Promise<number> {
+  const ms = sql`${main?.overnightHrvMs ?? null}::double precision`
+  const next = sql`CASE WHEN id = ${main?.sleepSessionId ?? null}::uuid ${keepOnly ? sql`AND overnight_hrv_ms = ${ms}` : sql``} THEN ${ms} END`
+  const changed = await db.execute(sql`
+    UPDATE sleep_sessions SET overnight_hrv_ms = ${next}
+     WHERE user_id = ${userId} AND date = ${date}::date AND overnight_hrv_ms IS DISTINCT FROM ${next}`)
+  return changed.rowCount ?? 0
+}
+
+/**
+ * #3374. The `model_versions` key saying a day was scored while a failed fill had left its night
+ * without our figure: `'owed'` until a later fill restores it and scores the day again.
+ */
+export const SLEEP_HRV_OWED_KEY = 'sleep_hrv'
+
+/**
+ * #3374. Marks a day owed where its main night holds no figure though its series gives one, and the
+ * failed pass took the figure away (`emptied`) or the day has no stored Sleep Score yet. A day scored
+ * on the average that the pass left alone stays as it is, as after a fill that worked.
+ */
+export async function markOvernightHrvOwed(
+  db: Db, userId: string, date: string, sleepSessionId: string, emptied: boolean,
+): Promise<void> {
+  const held = await db.execute<{ ms: number | null }>(sql`
+    SELECT overnight_hrv_ms AS ms FROM sleep_sessions WHERE id = ${sleepSessionId}::uuid AND user_id = ${userId} AND deleted_at IS NULL`)
+  if (held.rows.length === 0 || held.rows[0].ms != null) return
+  if (!emptied && (await getOuraDailyDerived(db, userId, date, date))[0]?.sleepScore != null) return
+  await upsertOuraDailyDerived(db, userId, date, { modelVersions: { [SLEEP_HRV_OWED_KEY]: 'owed' } })
+}
+
+export async function getOvernightHrvOwedDays(db: Db, userId: string): Promise<string[]> {
+  const rows = await db.execute<{ day: string }>(sql`
+    SELECT day::text AS day FROM oura_daily_derived
+     WHERE user_id = ${userId} AND model_versions->>${SLEEP_HRV_OWED_KEY}::text = 'owed' ORDER BY day`)
+  return rows.rows.map(r => r.day)
 }
 
 /** #3080. The wake dates of the Oura Cloud sleep rows holding these ids, live or tombstoned. */
@@ -2053,33 +2100,6 @@ export async function getHrForWindow(db: Db, userId: string, from: Date, to: Dat
 }
 
 /**
- * The same profile `computeObservedHr` produces, computed in SQL — one row instead of the whole
- * window.
- *
- * RV-181. `getHrForWindow` was 565 s of 1,117 s of all database time over 25.2 days (12,591 calls,
- * 44.84 ms mean, 16,843 rows a call, 212 M rows total), and the great majority of that is the
- * seven callers of `resolveHrProfile`, each dragging back 90 days — 133,041 rows after the merge,
- * measured 2026-09-25 — to read six numbers off it.
- *
- * **Every rule `computeObservedHr` applies is reproduced here, and the equivalence is tested rather
- * than asserted** (`observed-hr-sql-equivalence.test.ts` runs both paths over the same rows):
- * `mergeHrSources` first — an aggregator row (Health Connect) is dropped when a device row lies
- * within `AGGREGATOR_COVER_MS` of it, and a ring row is dropped when a chest-strap row shares its
- * 10-second bucket; both coverage sets are built from rows *inside the window*, which is why each
- * subquery carries the same bounds as the outer one; then the plausible band; then `min`/`max` as k-th
- * order statistics **with multiplicity**, which `ORDER BY … OFFSET k-1 LIMIT 1` gives exactly and
- * `percentile_disc` does not. The mean comes back unrounded and TypeScript rounds it, so the
- * rounding rule stays in one language.
- *
- * **What this is NOT is the 8× win RV-181's evidence line implies**, and the difference is worth
- * stating because the number in that line is the reason to do the work. Sweep 51's "54 ms" was a
- * plain aggregate over the raw window — no strap merge. Measured against production on 2026-09-25:
- * that plain form is 67 ms, the merge-preserving form here is 225–260 ms warm, and the row fetch it
- * replaces is ~360 ms. So the saving is about a third of the database time, not seven eighths. The
- * rest of the win is that 133,041 rows stop crossing the wire and stop being materialised in Node
- * on every resolve.
- */
-/**
  * Each epoch's robust clock offset, computed in the database — one row per epoch instead of the
  * whole anchor log.
  *
@@ -2192,25 +2212,32 @@ export function mergedHrRowIsRead(
         ) @> h.timestamp)`
 }
 
-/** How many merged readings a slice of a window has at each bpm. `rows` is the slice `h` ranges
- *  over (`before` exclusive, `through` inclusive); `window` bounds the rows that decide them. */
+/** What tells the days above the expected maximum apart (#5236): see `observedHrFromCounts`. */
+export interface ObservedHrDayRule { expectedMax: number; tz: string }
+
+/** How many merged readings a slice of a window has at each bpm, those above `rule.expectedMax` per
+ *  local day. `rows` is the slice `h` ranges over (`before` exclusive, `through` inclusive); `window`
+ *  bounds the rows that decide them. */
 async function getMergedHrCounts(
   db: Db, userId: string, window: { from: Date; to: Date },
   rows: { from: Date; before: Date } | { from: Date; through: Date },
-): Promise<Map<number, number>> {
+  rule?: ObservedHrDayRule,
+): Promise<HrCount[]> {
   const upper = 'before' in rows ? sql`h.timestamp < ${rows.before}` : sql`h.timestamp <= ${rows.through}`
-  const res = await db.execute<{ bpm: number; n: number }>(sql`
-    SELECT h.bpm, count(*)::int AS n
+  const day = rule
+    ? sql`CASE WHEN h.bpm > ${rule.expectedMax}::float8 THEN to_char(h.timestamp AT TIME ZONE ${rule.tz}, 'YYYY-MM-DD') END`
+    : sql`NULL::text`
+  const res = await db.execute<{ bpm: number; day: string | null; n: number }>(sql`
+    SELECT h.bpm, ${day} AS day, count(*)::int AS n
     FROM oura_heartrate h
     WHERE h.user_id = ${userId}
       AND h.timestamp >= ${rows.from} AND ${upper}
       AND ${mergedHrRowIsRead(userId, window.from, window.to,
         { from: rows.from, to: 'before' in rows ? rows.before : rows.through })}
-    GROUP BY h.bpm
+    GROUP BY 1, 2
   `)
-  const counts = new Map<number, number>()
-  for (const r of (res as unknown as { rows: { bpm: number; n: number }[] }).rows) counts.set(Number(r.bpm), Number(r.n))
-  return counts
+  return (res as unknown as { rows: { bpm: number; day: string | null; n: number }[] }).rows
+    .map(r => [Number(r.bpm), Number(r.n), r.day])
 }
 
 /**
@@ -2223,71 +2250,85 @@ async function getMergedHrCounts(
  * while the cache is off (under test), runs the direct query.
  */
 export async function getObservedHrProfileForDay(
-  db: Db, userId: string, from: Date, to: Date, tz: string,
+  db: Db, userId: string, from: Date, to: Date, tz: string, expectedMax?: number,
 ): Promise<ObservedHrProfile> {
+  const rule = expectedMax == null ? undefined : { expectedMax, tz }
   const split = observedHrDayCacheEnabled() ? splitObservedWindow(from, to, tz) : null
-  if (!split) return getObservedHrProfile(db, userId, from, to)
+  if (!split) return getObservedHrProfile(db, userId, from, to, rule)
   // The kept part reads the window as ending at midnight. No row before `closedEnd` is decided by a
   // later one, so that is the same set the full window gives, and it does not move with `to`.
   const closed = await closedObservedCounts(userId, from, split, () => {
     observedHrQueryCounts.closedFill++
-    return getMergedHrCounts(db, userId, { from, to: split.midnight }, { from, before: split.closedEnd })
-  })
+    return getMergedHrCounts(db, userId, { from, to: split.midnight }, { from, before: split.closedEnd }, rule)
+  }, undefined, rule ? `${rule.expectedMax}|${rule.tz}` : '')
   observedHrQueryCounts.todayOnly++
-  const today = await getMergedHrCounts(db, userId, { from, to }, { from: split.closedEnd, through: to })
-  const counts = new Map(closed)
-  for (const [bpm, n] of today) counts.set(bpm, (counts.get(bpm) ?? 0) + n)
-  return observedHrFromCounts(counts)
+  const today = await getMergedHrCounts(db, userId, { from, to }, { from: split.closedEnd, through: to }, rule)
+  return observedHrFromCounts([...closed, ...today], rule)
 }
 
+/**
+ * The same profile `computeObservedHr` produces over `getHrForWindow`'s rows, from one count per bpm
+ * instead of the whole window (RV-181: the row fetch was 51% of all database time).
+ * `observed-hr-sql-equivalence.test.ts` runs both paths over the same rows. With `rule`, a reading
+ * above the expected maximum needs two local days (#5236), applied by `observedHrFromCounts`.
+ */
 export async function getObservedHrProfile(
-  db: Db, userId: string, from: Date, to: Date,
+  db: Db, userId: string, from: Date, to: Date, rule?: ObservedHrDayRule,
 ): Promise<ObservedHrProfile> {
-  const k = CORROBORATION
   observedHrQueryCounts.direct++
-  const rows = await db.execute<{
-    merged_count: number; sample_count: number
-    avg_bpm: string | null; highest: number | null; kth_max: number | null; kth_min: number | null
-  }>(sql`
-    WITH merged AS MATERIALIZED (
-      SELECT h.bpm
-      FROM oura_heartrate h
-      WHERE h.user_id = ${userId}
-        AND h.timestamp >= ${from} AND h.timestamp <= ${to}
-        AND ${mergedHrRowIsRead(userId, from, to)}
-    )
-    SELECT
-      (SELECT count(*) FROM merged)::int AS merged_count,
-      (SELECT count(*) FROM merged WHERE bpm >= ${PLAUSIBLE_MIN_BPM} AND bpm <= ${PLAUSIBLE_MAX_BPM})::int AS sample_count,
-      (SELECT avg(bpm) FROM merged WHERE bpm >= ${PLAUSIBLE_MIN_BPM} AND bpm <= ${PLAUSIBLE_MAX_BPM}) AS avg_bpm,
-      (SELECT max(bpm) FROM merged WHERE bpm >= ${PLAUSIBLE_MIN_BPM} AND bpm <= ${PLAUSIBLE_MAX_BPM}) AS highest,
-      (SELECT bpm FROM merged WHERE bpm >= ${PLAUSIBLE_MIN_BPM} AND bpm <= ${PLAUSIBLE_MAX_BPM}
-         ORDER BY bpm DESC OFFSET ${k - 1} LIMIT 1) AS kth_max,
-      (SELECT bpm FROM merged WHERE bpm >= ${PLAUSIBLE_MIN_BPM} AND bpm <= ${PLAUSIBLE_MAX_BPM}
-         ORDER BY bpm ASC  OFFSET ${k - 1} LIMIT 1) AS kth_min
-  `)
-  const r = (rows as unknown as { rows: Record<string, unknown>[] }).rows[0]
-  const mergedCount = Number(r?.merged_count ?? 0)
-  const sampleCount = Number(r?.sample_count ?? 0)
-  const outOfBandRejected = mergedCount - sampleCount
+  return observedHrFromCounts(await getMergedHrCounts(db, userId, { from, to }, { from, through: to }, rule), rule)
+}
 
-  if (sampleCount === 0) {
-    return {
-      min: null, max: null, avg: null, sampleCount: 0, isReliable: false,
-      outOfBandRejected: mergedCount, highestPlausible: null,
-    }
+/** A day's highest corroborated reading: `computeObservedHr`'s `max` over that day alone. Null when
+ *  the day has fewer readings than corroboration needs. */
+export interface DailyHrPeak { date: string; peak: number | null }
+
+/** Only the readings the k-th highest can be: per day, from the top until `CORROBORATION` plausible
+ *  ones have been passed. That is all the kept entry needs to hold, a few rows a day. */
+function topCountsPerDay(counts: readonly HrCount[]): HrCount[] {
+  const passed = new Map<string, number>()
+  return counts
+    .filter(c => c[2] != null)
+    .sort((a, b) => b[0] - a[0])
+    .filter(([bpm, n, day]) => {
+      const before = passed.get(day!) ?? 0
+      if (before >= CORROBORATION) return false
+      if (bpm >= PLAUSIBLE_MIN_BPM && bpm <= PLAUSIBLE_MAX_BPM) passed.set(day!, before + n)
+      return true
+    })
+}
+
+/**
+ * Each finished local day's peak in [local midnight of `fromDay`, local midnight of `beforeDay`),
+ * over the same merged heart rate as the observed profile (#5279). A day with no heart rate at all
+ * has no entry, which is different from a `null` peak.
+ *
+ * The window ends at midnight, so no row of `beforeDay` or later decides anything in it, and the
+ * whole answer is kept in the observed profile's day cache (#3774): a later write to an earlier day
+ * drops it, today's readings do not.
+ */
+export async function getDailyHrPeaks(
+  db: Db, userId: string, fromDay: string, beforeDay: string, tz: string,
+): Promise<DailyHrPeak[]> {
+  const from = dateStrMidnightInTz(fromDay, tz)
+  const midnight = dateStrMidnightInTz(beforeDay, tz)
+  if (!(from.getTime() < midnight.getTime())) return []
+  // Every reading is given its day: the "expected maximum" here is only what switches that on.
+  const fill = async () => topCountsPerDay(await getMergedHrCounts(
+    db, userId, { from, to: new Date(midnight.getTime() - 1) }, { from, before: midnight }, { expectedMax: 0, tz },
+  ))
+  const counts = observedHrDayCacheEnabled()
+    ? await closedObservedCounts(userId, from, { localDate: beforeDay, closedEnd: midnight, midnight }, fill, undefined, `day-peaks|${tz}`)
+    : await fill()
+  const byDay = new Map<string, HrCount[]>()
+  for (const c of counts) {
+    const day = byDay.get(c[2]!)
+    if (day) day.push(c)
+    else byDay.set(c[2]!, [c])
   }
-  const avg = Math.round(Number(r.avg_bpm))
-  const isReliable = sampleCount >= MIN_RELIABLE_SAMPLES
-  // Fewer readings than the corroboration depth: there is no k-th highest, so the profile reports
-  // the mean only — the same refusal `computeObservedHr` makes rather than falling back to a bare max.
-  if (sampleCount < k) {
-    return { min: null, max: null, avg, sampleCount, isReliable, outOfBandRejected, highestPlausible: null }
-  }
-  return {
-    min: Number(r.kth_min), max: Number(r.kth_max), avg, sampleCount, isReliable,
-    outOfBandRejected, highestPlausible: Number(r.highest),
-  }
+  return [...byDay]
+    .map(([date, day]) => ({ date, peak: observedHrFromCounts(day).max }))
+    .sort((a, b) => a.date.localeCompare(b.date))
 }
 
 // ── Time-in-HR-zone rollup cache (daily_zone_minutes, migration 129) ──────────────────────
@@ -3646,19 +3687,24 @@ export function readinessClearSet() {
 
 /**
  * #3079. Nulls a day's stored Sleep Score and/or readiness when the night they were scored from has
- * changed or gone (an Oura revision or delete). `upsertOuraDailyDerived` COALESCEs, so it can never
+ * changed or gone (an Oura revision or delete), and its Activity score when an import changes today's
+ * movement (#5247). `upsertOuraDailyDerived` COALESCEs, so it can never
  * clear a column; this is the one statement that does, and only the named pillar's columns.
  * `updated_at` moves so the delta pull carries the nulls to the device (its apply writes every column
  * as sent), as `deleteManualSleepNight` does. Returns whether a row was changed.
  */
 export async function clearNightDerivedScores(
-  db: Db, userId: string, day: string, pillars: { sleep: boolean; readiness: boolean },
+  db: Db, userId: string, day: string, pillars: { sleep: boolean; readiness: boolean; activity?: boolean },
 ): Promise<boolean> {
   const set: Partial<typeof s.ouraDailyDerived.$inferInsert> = {}
   const present: SQL[] = []
   if (pillars.sleep) {
     Object.assign(set, { sleepScore: null, sleepContributors: null })
     present.push(isNotNull(s.ouraDailyDerived.sleepScore), isNotNull(s.ouraDailyDerived.sleepContributors))
+  }
+  if (pillars.activity) {
+    set.activityScore = null
+    present.push(isNotNull(s.ouraDailyDerived.activityScore))
   }
   if (pillars.readiness) {
     // #3086: the illness radar's fields are stored beside readiness from the same night inputs, so

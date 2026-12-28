@@ -6,6 +6,32 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.559.0",
+    date: "2026-12-28",
+    changes: [
+      "Sleep Score: the heart-rate variability part now uses the app's own overnight figure instead of the one Oura averages. New nights can score up to a few points higher or lower than before. Scores already saved stay as they are, and Readiness and Body Battery do not change with it.",
+      "Heart rate: one day above the maximum expected for your age no longer sets your maximum. It takes a second day to confirm it. Your zones and the pace targets of guided walks can come down with it, so more minutes count as moderate or vigorous. Activity scores of finished days stay as they are.",
+      "Body Battery: the maximum heart rate it uses now comes from your whole day. Before, a workout done after the app was last opened could be missed, and the battery drained too fast. One day above the maximum expected for your age is left out until a second day confirms it. Days already saved stay as they are.",
+      "Food: a product scanned by barcode or found by name keeps the calories on its label. Before, drinks with alcohol were saved with too few. Foods you saved earlier are not changed. The Preview app needs its new build for this.",
+      "Food: a drink or other saved food that you put into a meal plan logs with its own calories. Choose it again in a plan you already have. Drinks scanned by photo or described in words are still too low. The Preview app needs its new build for this.",
+      "Food: products whose label gives energy only in kJ are now found by barcode and by name.",
+      "TrainingAi Preview, sleep: when last night is late from Oura, the app can ask for it instead of waiting for the daily read, and Sync now on Home does the same. New Preview build.",
+      "Two devices: a change to a food, supplement or activity that you deleted somewhere else is dropped, and the app says so. Before, it stayed on screen and got stuck in Sync health. The Preview app needs its new build for this.",
+      "Activities: one you log at the minute of an activity you deleted is now its own entry, so an old change can no longer overwrite it.",
+      "Meal plans: a planned meal can be skipped again after you undo a skip.",
+    ],
+  },
+  {
+    version: "1.558.0",
+    date: "2026-12-27",
+    changes: [
+      "Scores without an Oura ring: a finished day now keeps its readiness and Sleep Score. Before, the next morning's import from Apple Health or Health Connect removed them and nothing worked them out again. Days that already lost theirs stay as they are.",
+      "Today's scores: health data that arrives later in the day now clears a score only when it changes something that score uses. Before, an evening import could leave the day without scores if you didn't open the app again.",
+      "Sleep: a night you type in or correct for an earlier day now gets its score at once. When Oura moves a night to another day, its heart-rate variability and resting heart rate move with it.",
+      "Behind the scenes: errors in the server that used to go unrecorded are now recorded, without anything you typed. A request with a broken id gets a clear answer instead of a server error, and restoring a backup now works over a newer database.",
+    ],
+  },
+  {
     version: "1.557.0",
     date: "2026-12-26",
     changes: [

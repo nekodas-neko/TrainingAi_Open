@@ -9,6 +9,8 @@
  * a fit against an outcome.
  */
 
+import { DAYS_TO_VOUCH } from './observed-hr'
+
 /** Sane lower bound on HR reserve. A collapsed reserve would make ordinary heart rates read as
  *  maximal effort, so the resolved max can never sit closer than this to resting. */
 export const MIN_HR_RESERVE_BPM = 60
@@ -29,6 +31,30 @@ export interface BatteryHrMax {
 }
 
 /**
+ * The daily peaks the maximum for `day` is resolved from, one per day (#5279).
+ *
+ * A stored `hr_max_observed` is what had been recorded when the app was last read that day, mostly
+ * in the morning, so a finished day's peak is taken from its raw heart rate instead. The stored one
+ * stands where there is no raw answer: `day` itself, a day with no raw readings, a day old enough
+ * for the clean-up to have removed some or all of them (`prunedThrough` and before), and every day
+ * when the raw read failed (`raw` null).
+ */
+export function batteryDailyPeaks(
+  stored: readonly { date: string; hrMaxObserved: number | null }[],
+  raw: readonly { date: string; peak: number | null }[] | null,
+  day: string,
+  prunedThrough: string,
+): (number | null)[] {
+  const peaks = new Map(stored.map(r => [r.date, r.hrMaxObserved]))
+  for (const { date, peak } of raw ?? []) {
+    if (date >= day) continue
+    if (date <= prunedThrough && peaks.get(date) != null) continue
+    peaks.set(date, peak)
+  }
+  return [...peaks.values()]
+}
+
+/**
  * The top of the working HR range, for the *reserve* the battery drains against.
  *
  * This is deliberately NOT `resolveMaxHr` from `observed-hr.ts`. That one answers "what is the
@@ -38,10 +64,12 @@ export interface BatteryHrMax {
  * triggers. Measured on this user, `220 − age` gives 190 against a real 90-day peak of 168, and
  * the battery ended above 80 on 18 of 36 days with 14 of them pinned at the 100 ceiling.
  *
- * Each daily peak is already corroboration-gated where it is recorded (`computeObservedHr`
- * requires five readings), so the max across days means "the highest level reached repeatedly on
- * any day in the window" — not a single artefact. The rolling window is what lets it come back
- * down; without one it would ratchet up permanently on one bad reading.
+ * Each daily peak needs five readings (`computeObservedHr`), which stops a stray one but not a
+ * false run of a few seconds: that corroborates itself. So **a lone day above the age estimate is
+ * left out** (#5279, the rule of #5236). A second day above the estimate vouches for both. The day's
+ * peak goes whole: nothing lower from that day stands in, since a false run passes through those
+ * values too. The rolling window is what lets the maximum come back down; without one it would
+ * ratchet up permanently on one bad reading.
  *
  * **Q-57 specified the 95th percentile of daily peaks rather than the max. Backtested over the
  * same 36 days, p95 (157) over-corrected** — it floored the battery at zero on 4 days against 2
@@ -52,8 +80,13 @@ export function resolveBatteryHrMax(
   dailyPeaks: readonly (number | null | undefined)[],
   estimatedMax: number,
   restingHr: number,
+  /** The age estimate the two-day rule is judged against. It differs from `estimatedMax` only where a
+   *  Cooper test sets the fallback ceiling (#4260). Each entry of `dailyPeaks` must be its own day. */
+  ageMax: number = estimatedMax,
 ): BatteryHrMax {
-  const peaks = dailyPeaks.filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0)
+  const recorded = dailyPeaks.filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0)
+  const vouched = recorded.filter(p => p > ageMax).length >= DAYS_TO_VOUCH
+  const peaks = vouched ? recorded : recorded.filter(p => p <= ageMax)
   if (peaks.length < MIN_PEAK_DAYS) {
     return { hrMax: estimatedMax, source: 'estimated', observedPeak: peaks.length ? Math.max(...peaks) : null, peakDays: peaks.length }
   }

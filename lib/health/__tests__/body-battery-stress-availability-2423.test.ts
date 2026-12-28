@@ -31,6 +31,7 @@ function stubRepo(withModelInputs: boolean) {
     getOuraDailyDerived: async () => [],
     listBodyMetrics: async () => (withModelInputs ? [{ restingHeartRate: 58, hrvMs: 55 }] : []),
     listSleepSessions: async () => [],
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async () => hr,
     getUserById: async () => null,
     getOuraCloudSwitchDay: async () => null,

@@ -31,6 +31,7 @@ export const BODY_BATTERY_DAY_READS = [
   'listBodyMetrics',
   'listSleepSessions',
   'getHrForWindow',
+  'getDailyHrPeaks',
   'getUserById',
   'getOuraDaytimeSignals',
   'getBodyBatteryHistory',

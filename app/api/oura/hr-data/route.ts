@@ -5,13 +5,18 @@ import { computeWorkoutHr } from '@trainingai/shared/workout/compute-workout-hr'
 import { reportServerError } from '@/lib/observability'
 import { setHrMeasured, showSetHr } from '@trainingai/shared/workout/workout-hr-density'
 import { withNoStore } from '@/lib/api/no-store'
+import { rateLimit } from '@/lib/rate-limit'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 
 async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+  if (!rateLimit(`oura-hr-data:${session.user.id}`, 60, 60_000)) return tooManyRequests()
   const workoutSessionId = req.nextUrl.searchParams.get('sessionId')
   if (!workoutSessionId) return NextResponse.json({ error: 'Missing sessionId' }, { status: 400 })
+  const badId = invalidUuidResponse(workoutSessionId)
+  if (badId) return badId
 
   const repo = await getRepositoryAsync()
   const ws = await repo.getWorkoutSessionById(session.user.id, workoutSessionId)

@@ -57,16 +57,19 @@ async function getHandler() {
   // `observedFrom` counts in BOTH windows — as it did before.
   // #4547: each read that is caught and answered empty is named, so a lower figure is marked.
   const reads = lostReads({ userId, route: 'cardio-week', tz })
-  const [profile, observed, observedPrior] = await Promise.all([
-    resolveHrProfile(repo, userId, tz),
+  // #5236: a 30-day window leaves a day above the expected maximum out only when the profile's 90
+  // days did, so these two wait for the profile.
+  const profile = await resolveHrProfile(repo, userId, tz)
+  const expectedMax = profile.observed.aboveExpectedVouched ? undefined : profile.estimatedMax
+  const [observed, observedPrior] = await Promise.all([
     // Guarded, because they used to be: both windows came out of the profile's one row fetch,
     // which was itself `.catch`ed, so a database fault left the card painting with an empty heart
     // section rather than 500ing the whole week.
     // #3774: with `tz`, each window's part before its last local midnight is kept for the day. The
     // three windows start at different instants, and a window's first rows are merged against its
     // own bounds, so they keep three parts rather than share the profile's one.
-    reads.settle(READ.observedHeartRate, repo.getObservedHrProfile(userId, observedFrom, observedTo, tz), EMPTY_OBSERVED_HR),
-    reads.settle(READ.observedHeartRate, repo.getObservedHrProfile(userId, priorFrom, priorTo, tz), EMPTY_OBSERVED_HR),
+    reads.settle(READ.observedHeartRate, repo.getObservedHrProfile(userId, observedFrom, observedTo, tz, expectedMax), EMPTY_OBSERVED_HR),
+    reads.settle(READ.observedHeartRate, repo.getObservedHrProfile(userId, priorFrom, priorTo, tz, expectedMax), EMPTY_OBSERVED_HR),
   ])
 
   // The four body-metric windows: the week, the 28 days weight is resolved over (weight isn't logged

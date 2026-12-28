@@ -67,6 +67,7 @@ function buildRepo(dates: string[]) {
     getOuraDailyDerived: async () => [],
     listBodyMetrics: async () => [{ restingHeartRate: 58, hrvMs: 50 }],
     listSleepSessions: async () => [],
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async (_u: string, from: Date, to: Date) => {
       const all = [...hr.values()].flat()
       return all.filter(r => r.timestamp >= from && r.timestamp < to)
@@ -114,7 +115,7 @@ describe('Body Battery waking-rest offset and its re-derive (issue 2235)', () =>
   it('stamps the 9 bpm offset in the model version (v7, carried into v8 and v9)', async () => {
     const { BODY_BATTERY_MODEL_VERSION, WAKING_REST_OFFSET_BPM } = await import('@/lib/health/body-battery-day')
     expect(WAKING_REST_OFFSET_BPM).toBe(9)
-    expect(BODY_BATTERY_MODEL_VERSION).toBe('v9:rest+9bpm:chg0.12:drn0.08:str0.02:hrmax-observed:oura-rule:oura-stress:exw0.5:exs0.45:cap1.5:pm0.8:algv')
+    expect(BODY_BATTERY_MODEL_VERSION).toBe('v9:rest+9bpm:chg0.12:drn0.08:str0.02:hrmax-observed-raw:oura-rule:oura-stress:exw0.5:exs0.45:cap1.5:pm0.8:algv')
   })
 
   it('moves exactly the days the offset reaches, by the pinned amounts', async () => {

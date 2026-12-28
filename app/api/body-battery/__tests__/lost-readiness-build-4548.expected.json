@@ -277,6 +277,6 @@
     "hr_max": 190,
     "hr_max_observed": 88,
     "hr_sample_count": 48,
-    "model_version": "v9:rest+9bpm:chg0.12:drn0.08:str0.02:hrmax-observed:oura-rule:oura-stress:exw0.5:exs0.45:cap1.5:pm0.8:algv"
+    "model_version": "v9:rest+9bpm:chg0.12:drn0.08:str0.02:hrmax-observed-raw:oura-rule:oura-stress:exw0.5:exs0.45:cap1.5:pm0.8:algv"
   }
 }

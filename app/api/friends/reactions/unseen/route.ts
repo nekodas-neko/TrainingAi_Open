@@ -1,4 +1,4 @@
-import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -11,6 +11,7 @@ import { ReactionSinceSchema } from '@trainingai/shared/validation/friend-reacti
 async function handleGet(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
   if (!rateLimit(`friend-reactions-unseen:${session.user.id}`, 60, 60 * 1000)) {
     return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }

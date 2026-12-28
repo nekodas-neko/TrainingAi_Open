@@ -13,6 +13,7 @@ import { getLocalStore } from "@/lib/local-store";
 import { pushThenRevalidate } from "@/lib/local-store/push-then-revalidate";
 import { invalidateSupplements } from "@/lib/cache-groups";
 import { cancelSupplementReminder } from "@/lib/supplement-reminders";
+import { announceDroppedSupplements } from "@/lib/local-store/deleted-elsewhere-signal";
 import { todayInTz } from "@trainingai/shared/date-utils";
 import { definitionDose, hasFreeTextBesideAmount } from "@/components/nutrition/definition-dose";
 
@@ -136,7 +137,12 @@ export function ManageSupplementsSheet({ open, onOpenChange, supplements, onChan
         }),
       })
       if (!res.ok) throw new Error()
-      const saved: Supplement = await res.json()
+      const saved: Supplement & { deleted?: boolean } = await res.json()
+      if (saved.deleted) {
+        dropDeleted(saved.id)
+        setEditTarget(null)
+        return
+      }
       if (isNew) {
         onChanged([...supplements, { ...saved, loggedToday: false }])
       } else {
@@ -151,6 +157,12 @@ export function ManageSupplementsSheet({ open, onOpenChange, supplements, onChan
     } finally {
       setSaving(false)
     }
+  }
+
+  // #5255: deleted elsewhere since this sheet opened; the server wrote nothing.
+  function dropDeleted(id: string) {
+    announceDroppedSupplements(new Set([id]), true)
+    onChanged(supplements.filter(s => s.id !== id))
   }
 
   async function handleDelete(id: string) {
@@ -229,7 +241,11 @@ export function ManageSupplementsSheet({ open, onOpenChange, supplements, onChan
         body: JSON.stringify({ active: !s.active }),
       })
       if (!res.ok) throw new Error()
-      const saved: Supplement = await res.json()
+      const saved: Supplement & { deleted?: boolean } = await res.json()
+      if (saved.deleted) {
+        dropDeleted(saved.id)
+        return
+      }
       onChanged(supplements.map(x => x.id === saved.id ? { ...saved, loggedToday: x.loggedToday } : x))
       if (s.active) cancelSupplementReminder(s.id).catch(() => {})
       invalidateSupplements().catch(() => {})

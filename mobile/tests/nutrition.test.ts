@@ -1793,3 +1793,387 @@ test('a saved-meal edit the server skipped for a deleted meal leaves the list an
   assert.equal(snapshot.operations.length, 0, 'nothing left queued or dead-lettered');
   assert.equal(store.view(date).meals.length, 0, 'the deleted meal is not back in the library');
 });
+
+// #5255: another phone or the web deleted a food this phone then changed. The server writes nothing
+// and says so; the change is settled, the food leaves the day and its total, and the person is told once.
+const FOOD_GONE_NOTICE = 'A food you changed had been deleted, so the change was not saved.';
+function deletedElsewhere(f: ReturnType<typeof fixture>) {
+  const gone = new Set<string>();
+  const post = f.connection.post;
+  let refuseBatches = false;
+  f.connection.post = async (path: string, body: unknown) => {
+    if (!path.endsWith('sync/push')) return post(path, body);
+    const mutations = (body as { mutations: typeof f.sent }).mutations;
+    if (refuseBatches && mutations.length > 1) {
+      const refusal = new ApiError(400);
+      refusal.validation = true;
+      throw refusal;
+    }
+    const skipped = mutations.filter(
+      (op) => op.domain === 'food_logs' && !op.payload.deleted && gone.has(String(op.payload.id)),
+    );
+    const answer = (await post(path, {
+      mutations: mutations.filter((op) => !skipped.includes(op)),
+    })) as { processed: number; errors: unknown[] };
+    return {
+      ...answer,
+      processed: answer.processed + skipped.length,
+      ...(skipped.length
+        ? { warnings: skipped.map((op) => ({ id: op.id, warning: 'skipped: the food log was deleted' })) }
+        : {}),
+    } as never;
+  };
+  return {
+    delete: (logId: string) => {
+      gone.add(logId);
+      const at = f.logs.findIndex((log) => log.id === logId);
+      if (at >= 0) f.logs.splice(at, 1);
+    },
+    refuseBatches: () => {
+      refuseBatches = true;
+    },
+  };
+}
+async function onTwoPhones(count = 1) {
+  const f = fixture();
+  f.foods.push(oats);
+  const server = deletedElsewhere(f);
+  const store = await ready(f);
+  await store.logFoods(
+    [food, oats].slice(0, count).map((item) => ({ ...item, quantityMultiplier: 1 })),
+    date,
+    mealType.id,
+  );
+  await store.sync();
+  return { f, server, store, logs: store.view(date).logs };
+}
+function assertDropped(store: NutritionStore, logId: string, notices = [FOOD_GONE_NOTICE]) {
+  assert.equal(store.getSnapshot().operations.length, 0, 'nothing left queued');
+  assert.equal(store.failed().length, 0, 'nothing in Sync health');
+  assert.equal(store.view(date).logs.some((log) => log.id === logId), false, 'gone from the day');
+  assert.deepEqual(store.getSnapshot().setAside, notices);
+}
+
+test('an edit to a food deleted elsewhere is dropped, leaves the total and is told once (#5255)', async () => {
+  const { server, store, logs: [log] } = await onTwoPhones();
+  server.delete(log.id);
+  await store.editLog(log, 3);
+  await syncTimes(store, 1);
+  assertDropped(store, log.id);
+  assert.equal(store.view(date).totals?.calories, 0);
+  await store.acknowledgeSetAside();
+  await syncTimes(store, 1);
+  assert.deepEqual(store.getSnapshot().setAside, [], 'not told again');
+});
+
+test('the change beside it in the same upload is stored (#5255)', async () => {
+  const { f, server, store, logs: [first, second] } = await onTwoPhones(2);
+  server.delete(first.id);
+  f.online(false);
+  await store.editLog(first, 3);
+  await store.editLog(second, 2);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 1, f);
+  assertDropped(store, first.id);
+  assert.equal(store.view(date).logs.find((log) => log.id === second.id)?.quantityMultiplier, 2);
+});
+
+test('two queued edits of a deleted food are both dropped with one notice (#5255)', async () => {
+  const { f, server, store, logs: [log] } = await onTwoPhones();
+  server.delete(log.id);
+  f.online(false);
+  await store.editLog(log, 2);
+  await store.editLog(log, 3);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 2, f);
+  assertDropped(store, log.id);
+});
+
+test('an edit sent on its own, after a batch was refused, is dropped too (#5255)', async () => {
+  const { f, server, store, logs: [first, second] } = await onTwoPhones(2);
+  server.delete(first.id);
+  server.refuseBatches();
+  f.online(false);
+  await store.editLog(first, 3);
+  await store.editLog(second, 2);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 2, f);
+  assertDropped(store, first.id);
+});
+
+test('this phone deleting the food after its edit is told nothing (#5255)', async () => {
+  const { f, server, store, logs: [log] } = await onTwoPhones();
+  server.delete(log.id);
+  f.online(false);
+  await store.editLog(log, 3);
+  await store.removeLogs([log]);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 2, f);
+  assertDropped(store, log.id, []);
+});
+
+test('Undo after that delete adds the food again, and it takes an edit (#5255)', async () => {
+  const { server, store, logs: [log] } = await onTwoPhones();
+  server.delete(log.id);
+  await store.editLog(log, 3);
+  await syncTimes(store, 1);
+  await store.restoreLogs([{ ...log, id: id(900) }]);
+  await syncTimes(store, 1);
+  await store.editLog(store.view(date).logs[0], 2);
+  await syncTimes(store, 1);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.deepEqual(store.view(date).logs.map((row) => [row.id, row.quantityMultiplier]), [[id(900), 2]]);
+});
+
+test('an edit whose answer was lost is dropped when it is sent again (#5255)', async () => {
+  const { f, server, store, logs: [log] } = await onTwoPhones();
+  f.lost();
+  await store.editLog(log, 3);
+  await store.sync();
+  server.delete(log.id);
+  await syncTimes(store, 1, f);
+  assertDropped(store, log.id);
+});
+
+test('an edit already set aside in Sync health is dropped by Retry (#5255)', async () => {
+  const { f, server, store, logs: [log] } = await onTwoPhones();
+  f.refused.add(log.id);
+  await store.editLog(log, 3);
+  await syncTimes(store, 8, f);
+  assert.equal(store.failed().length, 1, 'stuck in Sync health');
+  f.refused.delete(log.id);
+  server.delete(log.id);
+  await store.retryRejected(store.failed()[0].id);
+  assertDropped(store, log.id);
+});
+
+// The same for a supplement's own details (#5255).
+test('an edit to a supplement deleted elsewhere is dropped and leaves the list (#5255)', async () => {
+  const f = fixture();
+  const supplement = supplementSchema.parse({
+    id: id(160), name: 'Test tablet', sortOrder: 0, active: true, reminderEnabled: false,
+    reminderTime: null, loggedToday: false,
+  });
+  f.supplements.push(supplement);
+  const post = f.connection.post;
+  f.connection.post = async (path: string, body: unknown) => {
+    const [op] = (body as { mutations: typeof f.sent }).mutations ?? [];
+    if (op?.domain !== 'supplements') return post(path, body);
+    return { processed: 1, errors: [], warnings: [{ id: op.id, warning: 'skipped: the supplement was deleted' }] } as never;
+  };
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  assert.equal(store.view(date).supplements.length, 1);
+  f.supplements.length = 0;
+  await store.enqueue([{ domain: 'supplements', date, payload: { id: supplement.id, name: 'Renamed tablet' } }]);
+  await syncTimes(store, 1);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(store.view(date).supplements.length, 0);
+  assert.deepEqual(store.getSnapshot().setAside, [
+    'A supplement you changed had been deleted, so the change was not saved.',
+  ]);
+});
+
+// #5257: another phone or the web deleted a supplement this phone then ticks. The server stores the
+// dose; the list no longer names the supplement, so the accepted tick is settled and nothing is said.
+async function tickedDeletedElsewhere() {
+  const f = fixture();
+  f.supplements.push(
+    supplementSchema.parse({
+      id: id(150),
+      name: 'Test tablet',
+      dose: null,
+      defaultAmount: 1,
+      unit: 'mg',
+      active: true,
+      sortOrder: 0,
+      reminderEnabled: false,
+      reminderTime: null,
+      loggedToday: false,
+    }),
+  );
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  const [tablet] = store.view(date).supplements;
+  return { f, store, tablet };
+}
+function assertSettled(store: NutritionStore) {
+  assert.equal(store.getSnapshot().operations.length, 0, 'nothing left queued');
+  assert.equal(store.failed().length, 0, 'nothing in Sync health');
+  assert.deepEqual(store.getSnapshot().setAside, [], 'nothing was lost, so nothing is said');
+  assert.deepEqual(store.view(date).supplements, []);
+}
+
+test('a tick of a supplement deleted elsewhere is stored and settled (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  f.supplements.splice(0);
+  await store.logSupplement(tablet, date);
+  await syncTimes(store, 1);
+  assertSettled(store);
+  assert.equal(f.sent.filter((op) => op.domain === 'supplement_logs').length, 1);
+});
+
+test('a tick and an untick queued for it both settle (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  f.supplements.splice(0);
+  f.online(false);
+  await store.logSupplement(tablet, date);
+  await store.logSupplement(store.view(date).supplements[0], date);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 3, f);
+  assertSettled(store);
+});
+
+test('a tick whose answer was lost settles when it is sent again (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  f.supplements.splice(0);
+  f.lost();
+  await store.logSupplement(tablet, date);
+  await syncTimes(store, 3, f);
+  assertSettled(store);
+});
+
+test('a tick already in Sync health clears on Retry (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  // Listed but not showing the tick, until the app has given up on it.
+  const listed = f.supplements[0];
+  const post = f.connection.post;
+  f.connection.post = async (path: string, body: unknown) => {
+    const answer = await post(path, body);
+    listed.loggedToday = false;
+    return answer;
+  };
+  await store.logSupplement(tablet, date);
+  await syncTimes(store, 6, f);
+  assert.equal(store.failed().length, 1);
+  f.supplements.splice(0);
+  await store.retryRejected(store.failed()[0].id);
+  await syncTimes(store, 1, f);
+  assertSettled(store);
+});
+
+test('the phone\'s own queued delete still goes after its tick (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  f.supplements.splice(0);
+  f.online(false);
+  await store.logSupplement(tablet, date);
+  await store.enqueue([{ domain: 'supplements', date, payload: { id: tablet.id, deleted: true } }]);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 3, f);
+  assertSettled(store);
+  assert.equal(f.sent.some((op) => op.domain === 'supplements' && op.payload.deleted === true), true);
+});
+
+test('a tick answered after an account switch stays queued (#5257)', async () => {
+  const { f, store, tablet } = await tickedDeletedElsewhere();
+  f.supplements.splice(0);
+  const post = f.connection.post;
+  f.connection.post = async (path: string, body: unknown) => {
+    const answer = await post(path, body);
+    store.cancel();
+    return answer;
+  };
+  await store.logSupplement(tablet, date);
+  await store.sync();
+  const reopened = f.make();
+  f.connection.post = async () => {
+    throw new Error('offline');
+  };
+  await reopened.initialize();
+  assert.equal(reopened.getSnapshot().operations.length, 1);
+});
+
+// #5260. The server took this phone's change, and the same row was changed again before the phone
+// read it back. `meanwhile` is what the other phone or the web did in between.
+async function changedBeforeReadBack(
+  change: (store: NutritionStore, log: ReturnType<NutritionStore['view']>['logs'][number]) => Promise<unknown>,
+  meanwhile: (row: ReturnType<typeof scaledLog>) => void,
+) {
+  const f = fixture();
+  const store = await ready(f);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await store.sync();
+  const log = store.view(date).logs[0];
+  const post = f.connection.post;
+  let once = true;
+  f.connection.post = async (path: string, body: unknown) => {
+    const answer = await post(path, body);
+    if (once && path.endsWith('sync/push')) {
+      once = false;
+      meanwhile(f.logs[0]);
+    }
+    return answer;
+  };
+  f.online(false);
+  await change(store, log);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 6, f);
+  return { f, store };
+}
+function assertNewerShown(store: NutritionStore, quantity: number) {
+  assert.deepEqual(store.failed(), [], 'nothing in Sync health');
+  assert.equal(store.getSnapshot().operations.length, 0, 'nothing left queued');
+  assert.equal(store.view(date).logs[0].quantityMultiplier, quantity, 'the newer value is shown');
+}
+
+test('an accepted edit that a newer one overtook before the read-back is settled (#5260)', async () => {
+  const { store } = await changedBeforeReadBack(
+    (store, log) => store.editLog(log, 2),
+    (row) => (row.quantityMultiplier = 4),
+  );
+  assertNewerShown(store, 4);
+});
+test('an accepted new food changed elsewhere before the read-back is settled (#5260)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  const post = f.connection.post;
+  f.connection.post = async (path: string, body: unknown) => {
+    const answer = await post(path, body);
+    if (f.logs[0]) f.logs[0].quantityMultiplier = 4;
+    return answer;
+  };
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await syncTimes(store, 6, f);
+  assertNewerShown(store, 4);
+});
+test('an accepted edit the read-back still shows as before is not settled (#5260)', async () => {
+  const { store } = await changedBeforeReadBack(
+    (store, log) => store.editLog(log, 2),
+    (row) => (row.quantityMultiplier = 1),
+  );
+  assert.deepEqual(
+    store.failed().map((item) => item.error),
+    ['Readback not confirmed.'],
+  );
+});
+test('an accepted edit whose read-back failed is not settled (#5260)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await store.sync();
+  f.failRead(true);
+  await store.editLog(store.view(date).logs[0], 2);
+  await syncTimes(store, 6, f);
+  assert.equal(store.getSnapshot().operations.length, 1, 'still waiting for its read-back');
+  f.logs[0].quantityMultiplier = 4;
+  f.failRead(false);
+  await syncTimes(store, 1, f);
+  assertNewerShown(store, 4);
+});
+test('an undone delete changed elsewhere before the read-back is settled (#5260)', async () => {
+  const { store } = await changedBeforeReadBack(
+    async (store, log) => {
+      await store.removeLogs([log]);
+      await store.restoreLogs([{ ...log, id: id(900) }]);
+    },
+    (row) => (row.quantityMultiplier = 4),
+  );
+  assertNewerShown(store, 4);
+});

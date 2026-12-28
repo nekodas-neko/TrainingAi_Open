@@ -131,3 +131,24 @@ describe('batteryConfidence', () => {
     })
   })
 })
+
+describe('a lone day above the age estimate (#5279)', () => {
+  it('leaves the whole day out of the maximum', () => {
+    const r = resolveBatteryHrMax([...peaks(20, 150), 196], 180, 60)
+    expect(r).toMatchObject({ hrMax: 150, source: 'observed', observedPeak: 150, peakDays: 20 })
+  })
+
+  it('counts both once a second day is above it', () => {
+    const r = resolveBatteryHrMax([...peaks(20, 150), 196, 188], 180, 60)
+    expect(r).toMatchObject({ hrMax: 196, peakDays: 22 })
+  })
+
+  it('keeps a peak equal to the estimate', () => {
+    expect(resolveBatteryHrMax([...peaks(20, 150), 180], 180, 60).hrMax).toBe(180)
+  })
+
+  it('judges against the age estimate, not a higher fallback ceiling', () => {
+    const r = resolveBatteryHrMax([...peaks(3, 150), 185], 188, 60, 180)
+    expect(r).toMatchObject({ hrMax: 188, source: 'estimated', observedPeak: 150, peakDays: 3 })
+  })
+})

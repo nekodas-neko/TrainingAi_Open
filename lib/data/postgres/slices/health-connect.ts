@@ -1,3 +1,4 @@
+import type { OweImportDay } from '../../repository';
 import { and, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils';
 import type { AcceptedHealthConnectBatch } from '@trainingai/shared/validation/health-connect-import';
@@ -77,7 +78,6 @@ export async function applyHealthConnectBatch(
         start: row.start,
         end: row.end,
         sleep: row.type === 'SleepSession',
-        unscored: row.type === 'OxygenSaturation' || row.type === 'RespiratoryRate',
         nextDay: row.type === 'RespiratoryRate' || row.type === 'HeartRateVariabilityRmssd',
       })),
       timezone,
@@ -85,7 +85,9 @@ export async function applyHealthConnectBatch(
   });
   return { accepted: batch.records.length, deleted: batch.deleted.length };
 }
-export async function rebuildHealthConnect(db: Db, userId: string, timezone: string) {
+export async function rebuildHealthConnect(
+  db: Db, userId: string, timezone: string, owe?: OweImportDay,
+) {
   const result = await rebuildNativeHealth(
     db,
     userId,
@@ -104,6 +106,7 @@ export async function rebuildHealthConnect(db: Db, userId: string, timezone: str
         timezone,
       );
     },
+    owe,
   );
   return {
     ...result,

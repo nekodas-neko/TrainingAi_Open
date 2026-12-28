@@ -78,6 +78,7 @@ function fixtureRepo(upsert = vi.fn(async (_u: string, _r: BodyBatteryDailyRow) 
     getOuraDailyDerived: async () => [{ day: DATE, readinessScore: 82, modelVersions: { readiness: V18 } }],
     listBodyMetrics: async () => bodyMetrics(),
     listSleepSessions: async () => [],
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async (_u: string, from: Date, to: Date) => hr.filter(r => r.timestamp >= from && r.timestamp < to),
     getUserById: async () => ({ id: 'u', email: 'not-kept@example.invalid', dateOfBirth: '1990-01-01', activityLevel: 'moderate' }),
     getOuraCloudSwitchDay: async () => null,

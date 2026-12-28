@@ -35,6 +35,7 @@ const Context = createContext<{ status: OuraHandoffStatus; syncNow: () => void }
   syncNow: () => {},
 });
 const connectionSchema = z.object({ connected: z.boolean() });
+const refreshSchema = z.object({ status: z.string() });
 // A manual retry gives Oura longer in front than the automatic morning hand-off.
 const MANUAL_HAND_BACK_MS = 5_000;
 
@@ -90,13 +91,20 @@ export function OuraHandoffProvider({ children }: PropsWithChildren) {
         handoff.openAppBriefly(OURA_PACKAGE, manual ? MANUAL_HAND_BACK_MS : HAND_BACK_MS),
       stayedBehind: (day) =>
         platform.configure({ ouraMorningSync: false, ouraHandoffStrandedDay: day }),
-      wait: (day) =>
+      wait: (day, timeoutMs) =>
         waitForNight({
+          timeoutMs,
           landed: () => nightIn(health, day),
           cancelled: () => !mounted.current,
           sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
           now: Date.now,
         }),
+      askServer: async () => {
+        if (!resources) return false;
+        const answer = await resources.connection.post('/api/oura/refresh', {});
+        const status = refreshSchema.safeParse(answer).data?.status;
+        return status === 'started' || status === 'running';
+      },
       // #3667: the readiness score, the verdict, the timeline and Energy were read without the night.
       nightLanded: () => {
         expireInBackground(resources, nightLandedPaths);

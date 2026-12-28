@@ -1,4 +1,4 @@
-import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { nameFaultPerson, withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson, noStoreEmpty } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal, invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -17,6 +17,7 @@ const MAX_BODY_BYTES = 4 * 1024
 async function handlePatch(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
   if (!rateLimit(`${session.user.id}:friends-write`, 30, 60_000)) return noStore(tooManyRequests())
   const { id } = await params
   const badId = invalidUuidResponse(id)
@@ -50,6 +51,7 @@ async function handlePatch(req: Request, { params }: { params: Promise<{ id: str
 async function handleDelete(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  nameFaultPerson(session.user.id)
   if (!rateLimit(`${session.user.id}:friends-write`, 30, 60_000)) return noStore(tooManyRequests())
   const { id } = await params
   const badId = invalidUuidResponse(id)

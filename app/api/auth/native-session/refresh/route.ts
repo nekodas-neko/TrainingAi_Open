@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { rateLimit } from '@/lib/rate-limit';
+import { reportServerError } from '@/lib/observability';
 import { readJsonLimited } from '@trainingai/shared/http/request-guards';
 import { clientIp } from '@trainingai/shared/http/client-ip';
 import { REFRESH_TOKEN_RE } from '@/lib/auth/refresh-token-hash';
@@ -31,13 +32,16 @@ export async function POST(req: NextRequest) {
   }
   const parsed = Body.safeParse(read.body);
   if (!parsed.success) return json({ error: 'Invalid request' }, 400);
+  // Named by the stored token's row, once the rotation has read it.
+  let userId: string | undefined;
   try {
-    const result = await rotateNativeSession(parsed.data.refreshToken);
+    const result = await rotateNativeSession(parsed.data.refreshToken, (id) => { userId = id; });
     if (!result.ok) return json({ error: 'invalid_refresh_token' }, 401);
     return json(result.body);
   } catch {
     // Fail closed without the error object: a driver error can quote the statement's parameters.
     console.error('[native-session/refresh] refresh failed');
+    reportServerError(new Error('[native-session/refresh] refresh failed'), { userId, url: '/api/auth/native-session/refresh' });
     return json({ error: 'Session refresh is temporarily unavailable' }, 503);
   }
 }

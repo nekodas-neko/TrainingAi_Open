@@ -41,8 +41,8 @@ describe('a lookup hit with calories and no macros', () => {
   it('keeps its calories', () => {
     expect(lookupHitSource(hit)).toBe('manual')
     expect(stored(lookupHitSource(hit), asStored)).toBe(250)
-    // The old fixed 'text' zeroed it.
-    expect(stored('text', asStored)).toBe(0)
+    // A server from before #5261 zeroes it under 'text', so the hit still goes as 'manual'.
+    expect(stored('text', asStored)).toBe(250)
   })
   it('a hit with macros is still a lookup and still repaired', () => {
     expect(lookupHitSource({ calories: 250, proteinG: 10, carbsG: 30, fatG: 5 })).toBe('text')

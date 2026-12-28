@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { withFaultAnswers } from "@/lib/api/fault-answers";
+import { nameFaultPerson, withFaultAnswers } from "@/lib/api/fault-answers";
 import { noStoreJson, withNoStore } from "@/lib/api/no-store";
 import { rateLimit } from "@/lib/rate-limit";
 import { auth } from "@/auth";
@@ -21,6 +21,7 @@ const querySchema = z.object({
 async function handleGet(req: Request) {
   const session = await auth();
   if (!session?.user?.id) return noStoreJson({ error: "Unauthorized" }, { status: 401 });
+  nameFaultPerson(session.user.id);
   if (!rateLimit(`${session.user.id}:sleep-sessions`, 60, 60_000)) {
     return noStoreJson({ error: "Too many requests" }, { status: 429 });
   }
@@ -110,6 +111,8 @@ async function handleGet(req: Request) {
     ...r,
     // A merged row without an end is not a night whose end can still move — `mergeByDate` only
     // drops the field when no cluster survived, and there is nothing to badge.
+    // #3374: in this response `overnightHrvMs` is the date's `body_metrics.hrv_ms` (the HRV card's
+    // number), replacing `SleepSession.overnightHrvMs`, which is the night row's own series column.
     overnightHrvMs: nightHrvByDate.get(r.date) ?? null,
     provisional: ringDates.has(r.date) && r.sleepEnd != null && isNightProvisional(new Date(r.sleepEnd).getTime(), coverageEndMs),
   }));

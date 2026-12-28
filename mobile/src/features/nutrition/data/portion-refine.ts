@@ -38,6 +38,7 @@ export function portionRefine(
   correction: string,
   fields: Fields,
   ingredients: NutritionIngredient[],
+  total: (resized: NutritionIngredient[]) => Record<string, number> = sumIngredients,
 ): { fields: Fields; ingredients: NutritionIngredient[] } | null {
   const portion = parsePortionCorrection(correction);
   if (!portion) return null;
@@ -57,7 +58,7 @@ export function portionRefine(
     ...ingredient,
     weightG: Math.round(ingredient.weightG * factor * 10) / 10,
   }));
-  const figures = resized.length ? { ...next, ...sumIngredients(resized) } : next;
+  const figures = resized.length ? { ...next, ...total(resized) } : next;
   return {
     fields: {
       ...fields,
@@ -73,13 +74,18 @@ export function portionRefine(
  * for a portion.
  */
 export function refineEstimate(
-  input: { correction: string; fields: Fields; ingredients: NutritionIngredient[] },
+  input: {
+    correction: string;
+    fields: Fields;
+    ingredients: NutritionIngredient[];
+    total?: (resized: NutritionIngredient[]) => Record<string, number>;
+  },
   actions: {
     applyLocal: (result: { fields: Fields; ingredients: NutritionIngredient[] }) => void;
     askModel: () => void;
   },
 ): 'local' | 'model' {
-  const local = portionRefine(input.correction, input.fields, input.ingredients);
+  const local = portionRefine(input.correction, input.fields, input.ingredients, input.total);
   if (local) {
     actions.applyLocal(local);
     return 'local';

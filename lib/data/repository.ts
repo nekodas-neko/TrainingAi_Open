@@ -406,6 +406,20 @@ export interface PushResult {
   filed?: Array<{ id: string; rowId: string }>;
 }
 
+/** #5235: hashes of a day's inputs when it was last scored, kept while it waits to be scored again.
+ *  `'*'` equals no input, so that kind is scored whatever the day holds by then. A kind that is
+ *  absent is owed nothing: today keeps only the kinds whose score an import cleared. */
+export interface OwedImportDay {
+  night?: string | null
+  vitals?: string | null
+  movement?: string | null
+  /** An import changed the day's heart rate, which the hashes do not cover. */
+  heart: boolean
+}
+
+/** What a rebuild stores on a day it rewrites; undefined for a day no score is owed on. */
+export type OweImportDay = (day: string, heartChanged: boolean, stored: OwedImportDay | undefined) => OwedImportDay | undefined
+
 export interface UserGoals {
   stepsGoal: number | null
   stepsGoalType: 'daily' | 'weekly' | null
@@ -641,6 +655,11 @@ export const NO_PHASE_STATE: ProgramPhaseState = { phases: [], sessionCounts: ne
 
 export interface WorkoutRepository {
   applyHealthConnectBatch(userId:string,batch:import('@trainingai/shared/validation/health-connect-import').AcceptedHealthConnectBatch,timezone?:string):Promise<{accepted:number;deleted:number}>;
+  /** Every day, from any import source, still owed a re-score (#5235). One day can appear twice. */
+  listOwedImportDays(userId: string): Promise<{ day: string; owed: OwedImportDay }[]>
+  clearOwedImportDay(userId: string, day: string): Promise<void>
+  /** Replaces what a day already owed is owed; null owes nothing. */
+  setOwedImportDay(userId: string, day: string, owed: OwedImportDay | null): Promise<void>
   rebuildHealthConnect(userId:string,timezone:string):Promise<{measurements:number;nights:number;days:number;heartRate:number;completedAt:string;hrv:{method:'RMSSD';value:number;at:string;source:string}|null}>;
   applyAppleHealthBatch(userId:string,batch:import('@trainingai/shared/validation/apple-health-import').AppleImportBatch,timezone?:string):Promise<{accepted:number;deleted:number}>;
   rebuildAppleHealth(userId:string,timezone:string):Promise<{measurements:number;nights:number;days:number;heartRate:number;completedAt:string;hrv:{method:'SDNN';value:number;at:string;source:string}|null}>;
@@ -1788,11 +1807,17 @@ export interface WorkoutRepository {
   upsertOuraSleep(userId: string, sessions: OuraSleepUpsertRow[], source: HealthSource): Promise<void>
   /** #2859: Oura Cloud sleep periods (`oura_cloud`), keyed by Oura's id; a period another row already
    *  covers is skipped, never duplicated. */
-  upsertOuraCloudSleep(userId: string, sessions: OuraSleepUpsertRow[]): Promise<{ written: number; skippedOverlap: number; yielded?: number }>
+  upsertOuraCloudSleep(userId: string, sessions: OuraSleepUpsertRow[]): Promise<{ written: number; skippedOverlap: number; yielded?: number; movedFrom?: string[] }>
   /** #2859: tombstones Cloud sleep periods Oura reports deleted. Never a manual or ring night. */
   tombstoneOuraCloudSleep(userId: string, ouraIds: string[], opts?: { keepPeriodType?: boolean }): Promise<number>
   /** #3080: sets each touched day's HRV and resting HR from its main Oura period, or clears Oura's. */
-  syncOuraMainSleepBodyMetrics(userId: string, touched: { days: string[]; ouraIds: string[] }): Promise<{ written: number; cleared: number }>
+  /** `overnightHrv: false` (#3374) stores no new overnight figure on the touched days: a figure that still
+   *  matches its series stays, a stale one goes, and a recent day left without one may be owed a Sleep Score (`markOvernightHrvOwed`). */
+  syncOuraMainSleepBodyMetrics(userId: string, touched: { days: string[]; ouraIds: string[] }, opts?: { overnightHrv?: boolean }): Promise<{ written: number; cleared: number }>
+  /** #3374: stores our overnight HRV for every past night that has a series and none yet, before a sync
+   *  writes or scores a night, then scores the days an earlier failure left owed. The caller holds
+   *  `withOuraSleepWriteLock`. False when the fill failed: the sync then stores no new figure. */
+  fillOvernightHrv(userId: string): Promise<boolean>
   /** #3099: wake dates that hold a tombstoned Oura Cloud night (a night window in `tz`, never a nap). */
   listDeletedOuraCloudSleepDates(userId: string, from: string, to: string, tz: string): Promise<string[]>
   /** #3079: runs `run` as the only Oura sleep write (and its night re-score) for this user, across
@@ -1874,8 +1899,14 @@ export interface WorkoutRepository {
    *  same answer as `computeObservedHr` over `getHrForWindow`'s rows, without materialising them
    *  (RV-181). With `tz`, the same answer with the part of the window before the user's local
    *  midnight worked out once a day rather than on every call (#3774); pass it whenever the window
-   *  ends at "now" or is fixed for the day. */
-  getObservedHrProfile(userId: string, from: Date, to: Date, tz?: string): Promise<ObservedHrProfile>
+   *  ends at "now" or is fixed for the day.
+   *  With `expectedMax`, `max` follows the two-day rule instead (#5236): readings above it count only
+   *  when two local days in the window each have enough of them (`observedHrFromCounts`). */
+  getObservedHrProfile(userId: string, from: Date, to: Date, tz?: string, expectedMax?: number): Promise<ObservedHrProfile>
+  /** Each finished local day's fifth-highest reading from `fromDay` up to, not including,
+   *  `beforeDay`, over the merged series `getObservedHrProfile` reads (#5279). No entry for a day
+   *  with no heart rate. */
+  getDailyHrPeaks(userId: string, fromDay: string, beforeDay: string, tz: string): Promise<{ date: string; peak: number | null }[]>
   /** Per-day time-in-HR-zone (seconds per zone) over a local-date range, reconcile-on-read cached
    *  in daily_zone_minutes. `today` is always recomputed (partial day). Server-derived, not synced. */
   getZoneMinutesRange(
@@ -1957,7 +1988,7 @@ export interface WorkoutRepository {
   // recompute never nulls an existing good value. Read by range for the readiness/health routes.
   upsertOuraDailyDerived(userId: string, day: string, patch: OuraDailyDerivedPatch): Promise<void>
   /** #3079: nulls a day's stored sleep and/or readiness scores when their night changed or went. */
-  clearNightDerivedScores(userId: string, day: string, pillars: { sleep: boolean; readiness: boolean }): Promise<boolean>
+  clearNightDerivedScores(userId: string, day: string, pillars: { sleep: boolean; readiness: boolean; activity?: boolean }): Promise<boolean>
   getOuraStorageStats(): Promise<OuraStorageStats>
   vacuumOuraRawSamples(): Promise<{ beforeBytes: number; afterBytes: number; reclaimedBytes: number; ms: number }>
   /** Q-315 — `VACUUM FULL` on an allowlisted table. The name is interpolated into the statement
