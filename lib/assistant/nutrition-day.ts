@@ -56,19 +56,33 @@ function remaining(targets: NutritionFigures, totals: NutritionFigures): Nutriti
   }
 }
 
+/** The reads an answer lost: each name, with the error where this file caught it. */
+export type LostNutritionReads = Map<string, unknown>
+
+/**
+ * One fault for each lost read, without the error's message. **Call it outside `runReadOnly`**: the
+ * report's insert inherits the scope it is started in, is refused there, and is swallowed.
+ */
+export function reportLostReads(userId: string, lost: LostNutritionReads): void {
+  for (const [name, err] of lost) {
+    reportServerError(redactedFault(`nutrition day ${name} read failed`, err), { userId, url: NUTRITION_DAY_PATH })
+  }
+}
+
 export async function readNutritionDay(
   repo: WorkoutRepository, userId: string, tz: string, date: string,
+  /** Filled as reads fail, so the caller has them even when this throws. */
+  failed: LostNutritionReads = new Map(),
 ): Promise<NutritionDayAnswer> {
-  const failed = new Set<string>()
-  const onReadFailure = (read: string) => { failed.add(read) }
-  /** A read made here: a failure is named in the answer and recorded without its message. */
+  // The app's readers give a name alone; it must not replace an error already held.
+  const onReadFailure = (read: string) => { if (!failed.has(read)) failed.set(read, undefined) }
+  /** A read made here: a failure is named in the answer. */
   async function read<T>(name: string, run: () => Promise<T>): Promise<T | null> {
     try {
       return await run()
     } catch (err) {
-      failed.add(name)
+      failed.set(name, err)
       logError('[nutrition-day] read failed', err)
-      reportServerError(redactedFault('nutrition day read failed', err), { userId, url: NUTRITION_DAY_PATH })
       return null
     }
   }
@@ -106,7 +120,7 @@ export async function readNutritionDay(
   // Logged workouts and activities only. Steps are not exercise here.
   const exercise = energy ? whole(energy.activeBreakdown.workoutKcal + energy.activeBreakdown.activityKcal) : null
 
-  const degraded = [...failed].sort()
+  const degraded = [...failed.keys()].sort()
   return {
     date,
     timezone: tz,

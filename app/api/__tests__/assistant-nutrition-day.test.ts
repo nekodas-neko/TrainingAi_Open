@@ -272,6 +272,37 @@ describe.skipIf(!canRun)('the nutrition-day read (#5287)', () => {
     expect(res.headers.get('Cache-Control')).toBe('private, no-store')
   })
 
+  it('records one fault for each failed read, outside the read-only scope, and none for a good answer', async () => {
+    const { getRepository } = await import('@/lib/data')
+    const { flushPendingReports } = await import('@/lib/observability')
+    const repo = await getRepository()
+    const PATH = '/api/assistant/nutrition/day'
+    const recorded = async () => {
+      await flushPendingReports()
+      const { rows } = await raw(`SELECT message, stack FROM error_events WHERE url = $1 AND user_id = $2 ORDER BY message`, [PATH, USER])
+      return rows as { message: string; stack: string | null }[]
+    }
+    await raw(`DELETE FROM error_events WHERE url = $1 AND user_id = $2`, [PATH, USER])
+    const { key } = await totalsKey()
+    expect((await get(bearer(key))).status).toBe(200)
+    expect(await recorded()).toEqual([])
+
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const broken = async () => { throw new Error('Failed query: select 1 params: made-up-secret') }
+    // One read made by the route, and one the energy balance softens itself and only names.
+    vi.spyOn(repo, 'getLatestFoodLogChange').mockImplementation(broken)
+    vi.spyOn(repo, 'getBodyFatCalibration').mockImplementation(broken)
+    const res = await get(bearer(key))
+    expect((await res.json()).degraded).toEqual(['body fat', 'food changes'])
+    const rows = await recorded()
+    expect(rows.map(r => r.message)).toEqual([
+      'nutrition day body fat read failed: non-error',
+      'nutrition day food changes read failed: Error',
+    ])
+    expect(JSON.stringify(rows)).not.toContain('made-up-secret')
+    await raw(`DELETE FROM error_events WHERE url = $1 AND user_id = $2`, [PATH, USER])
+  })
+
   it('reads in a read-only scope', async () => {
     const { key } = await totalsKey()
     const { getRepository } = await import('@/lib/data')

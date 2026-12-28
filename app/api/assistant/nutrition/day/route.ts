@@ -4,7 +4,7 @@ import { runReadOnly } from '@/lib/data/postgres/client'
 import { DEFAULT_TZ, todayInTz, normalizeDateParamIso } from '@trainingai/shared/date-utils'
 import { isTotalsOnlyKey } from '@trainingai/shared/assistant/key'
 import { throughAssistantDoor } from '@/lib/api/assistant-door'
-import { NUTRITION_DAY_PATH, readNutritionDay } from '@/lib/assistant/nutrition-day'
+import { NUTRITION_DAY_PATH, readNutritionDay, reportLostReads, type LostNutritionReads } from '@/lib/assistant/nutrition-day'
 
 /**
  * #5287. One day's nutrition totals, targets and what is left, for a key that may read only that.
@@ -36,9 +36,15 @@ async function getHandler(req: NextRequest): Promise<Response> {
       if (!date) return NextResponse.json({ error: 'The date must be a real day, written YYYY-MM-DD.' }, { status: 400 })
       if (date > today) return NextResponse.json({ error: 'That date is after today. Ask for today or an earlier day.' }, { status: 400 })
 
-      const answer = await runReadOnly(() => readNutritionDay(repo, key.userId, tz, date))
-      ok = true
-      return NextResponse.json(answer)
+      const lost: LostNutritionReads = new Map()
+      try {
+        const answer = await runReadOnly(() => readNutritionDay(repo, key.userId, tz, date, lost))
+        ok = true
+        return NextResponse.json(answer)
+      } finally {
+        // Out here, where the report can be written.
+        reportLostReads(key.userId, lost)
+      }
     } finally {
       // Never the date asked for, nor a value.
       console.info(`[assistant] at=${new Date().toISOString()} tool=nutrition_day key=${key.id} ms=${Date.now() - started} ok=${ok}`)

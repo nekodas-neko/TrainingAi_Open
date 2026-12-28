@@ -6,7 +6,7 @@ import type { WorkoutRepository } from '@/lib/data/repository'
 const reported = vi.hoisted(() => [] as string[])
 vi.mock('@/lib/observability', () => ({ reportServerError: (e: Error) => { reported.push(e.message) } }))
 
-import { readNutritionDay, type NutritionDayAnswer } from '../nutrition-day'
+import { readNutritionDay, reportLostReads, type LostNutritionReads, type NutritionDayAnswer } from '../nutrition-day'
 
 const DAY = '2026-03-10'
 const TOP = ['date', 'extra', 'remaining', 'targets', 'timezone', 'totals', 'updated_at']
@@ -97,16 +97,19 @@ describe('the nutrition-day answer (#5287)', () => {
   })
 
   it('keeps the other figures and names the read for any other failure, once each, sorted', async () => {
-    const a = await read({
+    const lost: LostNutritionReads = new Map()
+    const a = await readNutritionDay(stub({
       listFoodLogsSummary: summary(900, 40, 90, 30),
       listBodyMetrics: fails, getLatestFoodLogChange: fails, nutrientDaysAndSlots: fails, getNutritionTargets: fails,
-    })
+    }), 'u', 'Australia/Brisbane', DAY, lost)
     expectShape(a, ['degraded'])
     expect(a.degraded).toEqual(['body metrics', 'fibre', 'food changes', 'targets'])
     expect(a.totals).toEqual({ calories_kcal: 900, protein_g: 40, carbs_g: 90, fat_g: 30, fibre_g: null })
     expect(a.updated_at).toBeNull()
-    // Recorded without the error's own words, which can hold what was asked.
-    expect(reported.length).toBeGreaterThan(0)
+    // Nothing is recorded from inside the read; the caller records it, without the error's own words.
+    expect(reported).toEqual([])
+    reportLostReads('u', lost)
+    expect(reported).toHaveLength(a.degraded!.length)
     expect(reported.join(' ')).not.toContain('made-up-secret')
   })
 

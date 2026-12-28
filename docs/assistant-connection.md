@@ -135,17 +135,21 @@ The numbers here are made up:
   holding only such an estimate, protein, carbs and fat are 0, as in the app. `fibre_g` adds up the
   logged foods that have a fibre figure.
 - `targets`: the calorie figure is the day's budget, as the app shows it, so it grows with movement.
-  So do protein, carbs and fat. Fibre is your stored target.
+  So do protein, carbs and fat. Fibre is your stored target. If you set your own calorie target, the
+  targets do not grow with movement.
 - `remaining`: target minus total. **Negative means over.**
 - **`null` means unknown or not set, never zero.** A day with nothing logged has all five totals and
   all five remaining `null`. Without a height, date of birth, sex and weight there is no calorie
   budget.
-- `extra.exercise_kcal`: logged workouts and activities. **Steps are not counted in it.**
+- A day with every meal marked skipped, or with only water, answers `null` totals, where the app
+  shows 0 eaten.
+- `extra.exercise_kcal`: logged workouts and activities. **Steps are not counted in it.** It is also
+  `null` when there was no exercise, so here `null` can mean none.
 - `updated_at`: when that day's logged food last changed on the server, a deletion included, or
   `null` if it never held any. A food moved to another date updates the new date only.
 - `degraded`: present only when something could not be read, with the names of what failed. When
-  `food` or `meal estimates` is in it, totals and remaining are `null`. Otherwise the figures are
-  given, and one may be short of what the named read would have added. Ask again later.
+  `food` or `meal estimates` is in it, totals and remaining are `null`. Other figures can then be
+  `null` or wrong, too high or too low. Keep your last good answer and ask again later.
 
 **Limits:** 10 a minute per key and 30 a minute per address (**429**). A key that does not work is
 **401**. **503** means try again.
