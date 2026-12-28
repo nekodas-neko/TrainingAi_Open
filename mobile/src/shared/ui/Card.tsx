@@ -90,7 +90,7 @@ export function Card({
           )}
         </View>
       )}
-      <OnAccentContext.Provider value={tinted}>{children}</OnAccentContext.Provider>
+      <OnAccentContext.Provider value={tinted && color}>{children}</OnAccentContext.Provider>
     </View>
   );
 }
