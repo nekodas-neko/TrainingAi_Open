@@ -49,6 +49,7 @@ function stubRepo(bodyMetrics: unknown[], sleepSessions: unknown[]) {
     getOuraDailyDerived: async () => [],
     listBodyMetrics: async () => bodyMetrics,
     listSleepSessions: async () => sleepSessions,
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async () => [],
     getUserById: async () => null,
     getOuraCloudSwitchDay: async () => null,

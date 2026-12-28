@@ -49,6 +49,7 @@ function stubRepo(f: Fixture) {
     getOuraDailyDerived: async () => [],
     listBodyMetrics: async () => [{ date: DATE, restingHeartRate: 55, hrvMs: 55, steps: f.steps ?? null }],
     listSleepSessions: async () => [],
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async (_u: string, from: Date, to: Date) => f.hr.filter(r => r.timestamp >= from && r.timestamp < to),
     getUserById: async () => null,
     getOuraCloudSwitchDay: async () => null,

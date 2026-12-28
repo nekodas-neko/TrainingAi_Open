@@ -4,6 +4,7 @@ import { resolveClaudeRoOwner } from '../claude-ro-owner'
 import { judgeProtectedTarget, sameUserId } from '@/lib/admin-owner'
 import { userWriteLockKey } from '../user-write-barrier'
 import { dropUserReadMemos } from '../user-read-memo'
+import { dropObservedHrDay } from '../observed-hr-day-cache'
 import { lockWait } from '@/lib/coach/lock-wait'
 import { BusyError } from '@trainingai/shared/errors'
 import { isBoundedLockTimeout } from '@/lib/api/route-errors'
@@ -321,6 +322,8 @@ async function erase(db: Db, userId: string, opts: EraseOpts): Promise<AccountDe
   }
   // #3793: after the commit, so a read between the erase and here cannot refill from the old rows.
   dropUserReadMemos(userId)
+  // #5279: a reset keeps the user id, so the kept heart-rate counts would answer for the erased rows.
+  dropObservedHrDay(userId)
   return result
 }
 

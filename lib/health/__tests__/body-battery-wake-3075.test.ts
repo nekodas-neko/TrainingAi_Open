@@ -30,6 +30,7 @@ function run(over: Record<string, unknown>) {
       id: 's1', userId: 'u', date: DATE, sleepStart: BED_START, sleepEnd: BED_END, durationHours: 7.2, createdAt: BED_END,
       ouraId: 'sl-1', ...over,
     }],
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async () => hr, getUserById: async () => null, getOuraCloudSwitchDay: async () => '2026-10-17',
     getOuraDaytimeSignals: async () => ({ temp: [], met: [] }), getBodyBatteryHistory: async () => [],
     getDaytimeHrvModel: async () => ({ fitted: true }),

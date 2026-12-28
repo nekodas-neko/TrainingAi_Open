@@ -1,6 +1,6 @@
 import type { WorkoutRepository, BodyBatteryDailyRow } from '@/lib/data/repository'
 import { READ } from '@trainingai/shared/health/read-names'
-import { shiftDateStr, ageFromDob, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
+import { shiftDateStr, ageFromDob, dateStrMidnightInTz, todayInTz } from '@trainingai/shared/date-utils'
 import { reportServerError } from '@/lib/observability'
 import { tryEnsureServerOuraConstants } from '@/lib/oura-models/constants-inject'
 import { hrMaxFromAge, hrReserve, zoneMaxFromTests } from '@trainingai/shared/health/hr-zones'
@@ -8,7 +8,7 @@ import { meanRestingHr } from '@trainingai/shared/health/resting-hr-mean'
 import { perDeviceNormal, normalOrCarriedOver, nightAlgorithmVersion } from '@trainingai/shared/health/per-device-normal'
 import { BASELINE_MIN_NIGHTS } from '@trainingai/shared/health/readiness-composite'
 import { computeObservedHr } from '@trainingai/shared/health/observed-hr'
-import { resolveBatteryHrMax, batteryConfidence, HR_PEAK_WINDOW_DAYS, type BatteryConfidence } from '@trainingai/shared/health/body-battery-inputs'
+import { resolveBatteryHrMax, batteryDailyPeaks, batteryConfidence, HR_PEAK_WINDOW_DAYS, type BatteryConfidence } from '@trainingai/shared/health/body-battery-inputs'
 import { computeSleepScore, sleepScoreBaselines, onSourceAverageHrv } from '@trainingai/shared/health/sleep-score'
 import { bodyBatteryLabelFor, type BodyBatteryLabel } from '@trainingai/shared/health/body-battery-band'
 import { nightSessions, nightWokenFrom } from '@trainingai/shared/health/sleep-night'
@@ -26,6 +26,7 @@ import {
   exerciseDrain, levelWithExerciseDrain, shownBatteryTotals,
   WORKOUT_DRAIN_SHARE, STEP_DRAIN_SHARE, GOAL_RATIO_CAP, PER_MINUTE_COVERAGE_MIN,
 } from '@trainingai/shared/health/body-battery-exercise'
+import { HR_RETENTION_DAYS } from '@trainingai/shared/devices/hr-sample-limits'
 import { logError } from '@/lib/observability/log-error'
 import { lostReads } from '@/lib/degraded-reads'
 import { readIndoorSteps, TREADMILL_STEPS_READ } from '@/lib/health/indoor-steps'
@@ -158,11 +159,14 @@ const STRESS_DRAIN_RATE = 0.020 // battery points per minute at a full (100%) be
 // against the step goal, wherever a per-minute heart-rate series does not cover them. `exw`/`exs`
 // are the workout and step shares of the morning level, `cap` the goal-ratio cap, `pm` the per-minute
 // coverage the walk needs to see a span. The walk's own constants are v7's.
+// `hrmax-observed-raw` (#5279): finished days' peaks come from the raw series, not the stored
+// morning snapshots, and a lone day above the age estimate is left out. The token changes and the
+// generation stays v9: the walk is unchanged, and a new prefix would split the tuning checks' window.
 // v9 (#3601, approved with #3075 stage 5): the resting-HR mean and the daytime-HRV baseline are keyed
 // by (source, the source's algorithm version), so a source that changes its algorithm restarts them
 // and the previous version's normal carries over meanwhile. `algv` marks the keying. No day moves
 // until a source sends a second version; v8 rows stay as written.
-export const BODY_BATTERY_MODEL_VERSION = `v9:rest+${WAKING_REST_OFFSET_BPM}bpm:chg${CHARGE_RATE}:drn${DRAIN_RATE}:str${STRESS_DRAIN_RATE}:hrmax-observed:oura-rule:oura-stress:exw${WORKOUT_DRAIN_SHARE}:exs${STEP_DRAIN_SHARE}:cap${GOAL_RATIO_CAP}:pm${PER_MINUTE_COVERAGE_MIN}:algv`
+export const BODY_BATTERY_MODEL_VERSION = `v9:rest+${WAKING_REST_OFFSET_BPM}bpm:chg${CHARGE_RATE}:drn${DRAIN_RATE}:str${STRESS_DRAIN_RATE}:hrmax-observed-raw:oura-rule:oura-stress:exw${WORKOUT_DRAIN_SHARE}:exs${STEP_DRAIN_SHARE}:cap${GOAL_RATIO_CAP}:pm${PER_MINUTE_COVERAGE_MIN}:algv`
 
 export interface BodyBatteryDayInput {
   repo: WorkoutRepository
@@ -198,7 +202,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   const fromPeakWindowIso = shiftDateStr(date, -HR_PEAK_WINDOW_DAYS)
   const reads = lostReads()
 
-  const [ouraRows, derivedRows, bodyMetrics, sleepSessions, hrRows, user, daytimeSignals, snapshotHistory, ouraCloudFrom, daySessions, userGoals, indoorSteps] = await Promise.all([
+  const [ouraRows, derivedRows, bodyMetrics, sleepSessions, hrRows, user, daytimeSignals, snapshotHistory, ouraCloudFrom, daySessions, userGoals, indoorSteps, rawPeaks] = await Promise.all([
     repo.getOuraDaily(userId, date, date),
     repo.getOuraDailyDerived(userId, date, date),
     repo.listBodyMetrics(userId, from28dIso, date),
@@ -207,7 +211,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
     repo.getUserById(userId),
     repo.getOuraDaytimeSignals(userId, dayMid, now),
     // Widened from today-only to the peak window: the same rows carry today's persisted anchor
-    // AND the daily HR peaks the reserve is now resolved from.
+    // AND the daily HR peaks used where raw heart rate has none (below).
     repo.getBodyBatteryHistory(userId, fromPeakWindowIso, date),
     repo.getOuraCloudSwitchDay(userId),
     // #3495: the exercise drain's inputs. A failed read costs that input only, so the day falls back
@@ -216,6 +220,9 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
     reads.settle(READ.workouts, async () => repo.getWorkoutSessionsFrom(userId, dayMid), []),
     reads.settle(READ.goals, async () => repo.getUserGoals(userId), null),
     readIndoorSteps(repo, userId, date, date),
+    // #5279: finished days' peaks from the whole day's heart rate, kept per local day. Lost, the
+    // stored peaks answer and the day is marked, so no row is stored from that maximum (#4548).
+    reads.settle(READ.observedHeartRate, async () => repo.getDailyHrPeaks(userId, fromPeakWindowIso, date, tz), null),
   ])
   const dayActivityLogs = indoorSteps.logs
   if (!indoorSteps.ok) reads.lost(TREADMILL_STEPS_READ)
@@ -237,7 +244,10 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   // data the estimate reads 190 against a real 90-day peak of 168, and an inflated ceiling makes
   // every heart rate a smaller fraction of reserve — which is why drain almost never triggered.
   // See resolveBatteryHrMax for why this is NOT resolveMaxHr from observed-hr.ts.
-  const dailyPeaks = snapshotHistory.map(r => r.hrMaxObserved)
+  // The newest day the clean-up can have reached: it cuts at an instant, so a day either side of it
+  // is part-deleted.
+  const prunedThrough = shiftDateStr(todayInTz(tz), -(HR_RETENTION_DAYS - 1))
+  const dailyPeaks = batteryDailyPeaks(snapshotHistory, rawPeaks, date, prunedThrough)
   const ageMax = hrMaxFromAge(age)
   let hrMaxResolved = resolveBatteryHrMax(dailyPeaks, ageMax, restingHr)
   // #4260: with too few days of peaks to trust, the fallback is the zones' ceiling, so a Cooper test
@@ -245,7 +255,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   // and bounded to `date` so a re-derive never uses a test done after the day.
   if (hrMaxResolved.source === 'estimated') {
     const tests = await reads.settle(READ.fitnessTests, async () => repo.listFitnessTests(userId, '2000-01-01', date), [])
-    hrMaxResolved = resolveBatteryHrMax(dailyPeaks, zoneMaxFromTests(ageMax, tests).maxHr, restingHr)
+    hrMaxResolved = resolveBatteryHrMax(dailyPeaks, zoneMaxFromTests(ageMax, tests).maxHr, restingHr, ageMax)
   }
   const hrMax = hrMaxResolved.hrMax
   const reserve = hrReserve(hrMax, restingHr)

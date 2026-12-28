@@ -48,6 +48,7 @@ function fixture(lostWorkoutsFor: string | null) {
     listBodyMetrics: async (_u: string, from: string, to: string) => Array.from({ length: 28 }, (_, i) => shiftDateStr(to, -27 + i))
       .filter(d => d >= from).map(date => ({ date, restingHeartRate: 56, restingHeartRateSource: 'device_b', hrvMs: 58, hrvSource: 'device_b', steps: 6000 })),
     listSleepSessions: async () => [],
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async (_u: string, from: Date, to: Date) => hr.filter(r => r.timestamp >= from && r.timestamp < to),
     getUserById: async () => ({ id: 'u', dateOfBirth: '1990-01-01', activityLevel: 'moderate' }),
     getOuraCloudSwitchDay: async () => null,

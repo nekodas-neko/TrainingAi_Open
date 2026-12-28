@@ -42,6 +42,7 @@ function repo(withOurs: boolean) {
     listSleepSessions: async () => nights(withOurs),
     listBodyMetrics: async () => body,
     getUserById: async () => ({ timezone: TZ, dateOfBirth: '1990-01-01', sex: 'male', heightCm: 180 }),
+    getDailyHrPeaks: async () => [],
     getHrForWindow: async () => Array.from({ length: 6 }, (_, i) => ({ timestamp: new Date(firstHr + i * 600_000), bpm: 60 })),
     getObservedHrProfile: async () => ({ min: null, max: null, avg: null, sampleCount: 0, isReliable: false, outOfBandRejected: 0, highestPlausible: null }),
     getOuraDaytimeSignals: async () => ({ temp: [], met: [] }),
