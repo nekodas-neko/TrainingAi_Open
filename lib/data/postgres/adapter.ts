@@ -2825,7 +2825,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const ouraCloudFrom = source === 'oura_cloud' || source === 'oura_ble' ? await this.getOuraCloudSwitchDay(userId) : null
     // #5238: steps are not merged by the column ladder. The row is written without them and the count
     // then applied by `applyDaySteps`, both in one transaction.
-    const stepWrites = collapseOnConflict(metrics, m => m.date, keepLatestNonNull)
+    // In date order: the insert locks the days first, so two imports sharing some take them the same way round.
+    const days = collapseOnConflict(metrics, m => m.date, keepLatestNonNull).sort((a, b) => a.date.localeCompare(b.date))
+    const stepWrites = days
       .flatMap(m => m.steps == null ? [] : [{ date: m.date, steps: m.steps, deviceSeen: m.stepsDevice }])
     const timezone = stepWrites.length > 0 ? (await this.getUserById(userId))?.timezone : null
     const write = async (db: Pick<typeof this.db, 'insert' | 'select' | 'execute'>) => {
@@ -2836,7 +2838,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // Health Connect ingest and the sync push both send batches keyed only by `date`; one repeat
       // rejects every metric in the batch (21000). The rank arm keeps a stored value when the
       // incoming one is NULL and every row here shares `source`, so `keepLatestNonNull` is that arm.
-      .values(collapseOnConflict(metrics, m => m.date, keepLatestNonNull).map(m => {
+      .values(days.map(m => {
         const v = {
           userId, date: m.date,
           weightKg: m.weightKg ?? null, bodyFatPct: m.bodyFatPct ?? null,

@@ -193,4 +193,29 @@ describe.skipIf(!canRun)('a day\'s steps (#5238)', () => {
     expect(counts).toEqual({ 'first 1': 10, 'again 1': 9, 'first 30': 10, 'again 30': 9, 'first 365': 10, 'again 365': 9 })
     expect(await stored(shiftDateStr(today, -364))).toMatchObject({ steps: 4364, stepsSource: 'health_connect' })
   })
+
+  // Two imports sharing days must lock them the same way round, however each sent them. The insert locks
+  // first, so the days are sorted before it: while the earlier day is held, the later one is still free.
+  it('locks the days of an import in date order, whatever order they were sent in', async () => {
+    const yesterday = shiftDateStr(today, -1)
+    await send(1000, 'health_connect', yesterday)
+    await send(1000, 'health_connect')
+    const lock = `SELECT 1 FROM body_metrics WHERE user_id = $1 AND date = $2 FOR UPDATE`
+    const holder = await pool.connect()
+    let write: Promise<void> | undefined
+    try {
+      await holder.query('BEGIN')
+      await holder.query(lock, [USER, yesterday])
+      const { rows: [{ pid }] } = await holder.query('SELECT pg_backend_pid() AS pid')
+      write = repo.upsertBodyMetrics(USER, [{ date: today, steps: 2000 }, { date: yesterday, steps: 2000 }], 'health_connect')
+      await vi.waitUntil(async () => (await pool.query(
+        `SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`, [pid])).rowCount, { interval: 10 })
+      await holder.query(`${lock} NOWAIT`, [USER, today])
+    } finally {
+      await holder.query('ROLLBACK')
+      holder.release()
+      await write
+    }
+    expect((await stored()).steps).toBe(2000)
+  })
 })

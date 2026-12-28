@@ -14,8 +14,8 @@ async function changeDays(
 ) {
   if (dates.length === 0) return
   const body = s.bodyMetrics
-  // Locked, so two devices writing one day are applied one after the other; in date order, so two
-  // batches sharing days take them the same way round.
+  // Locked, so two devices writing one day are applied one after the other. In date order, the order
+  // `upsertBodyMetrics` inserts in, so two batches sharing days take them the same way round.
   const rows = await db.select({ date: body.date, steps: body.steps, sourceMap: body.sourceMap }).from(body)
     .where(and(eq(body.userId, userId), inArray(body.date, [...dates])))
     .orderBy(asc(body.date))
