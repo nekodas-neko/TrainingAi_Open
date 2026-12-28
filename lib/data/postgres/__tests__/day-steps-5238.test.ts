@@ -172,4 +172,25 @@ describe.skipIf(!canRun)('a day\'s steps (#5238)', () => {
       }
     }
   })
+
+  it('costs the same number of queries for 1, 30 and 365 days', async () => {
+    const { Client } = (await import('pg')).default
+    const days = (n: number) => Array.from({ length: n }, (_, i) => ({ date: shiftDateStr(today, -i), steps: 4000 + i }))
+    const queries = async (n: number) => {
+      const spy = vi.spyOn(Client.prototype, 'query')
+      await repo.upsertBodyMetrics(USER, days(n), 'health_connect')
+      const count = spy.mock.calls.length
+      spy.mockRestore()
+      return count
+    }
+    const counts: Record<string, number> = {}
+    for (const n of [1, 30, 365]) {
+      await pool.query(`DELETE FROM body_metrics WHERE user_id = $1`, [USER])
+      counts[`first ${n}`] = await queries(n)
+      counts[`again ${n}`] = await queries(n)
+    }
+    console.info(JSON.stringify(counts))
+    expect(counts).toEqual({ 'first 1': 6, 'again 1': 5, 'first 30': 6, 'again 30': 5, 'first 365': 6, 'again 365': 5 })
+    expect(await stored(shiftDateStr(today, -364))).toMatchObject({ steps: 4364, stepsSource: 'health_connect' })
+  })
 })
