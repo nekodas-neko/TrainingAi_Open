@@ -346,6 +346,11 @@ describe('the block after a break (#5136)', () => {
     expect(lines).toEqual(['Prescribed reps hit: 100%.'])
   })
 
+  it('a new phase with no log of its own says nothing about an older break', async () => {
+    const lines = await blockOn('2026-06-03', [], ['2026-05-01', '2026-05-27'])
+    expect(lines).toEqual(['Prescribed reps hit: no planned sets to compare.'])
+  })
+
   it('a workout of another kind inside the gap means no break', async () => {
     expect(await blockOn('2026-06-18', [missed('2026-06-02')], ['2026-06-02', '2026-06-09'])).toEqual(both('40%'))
   })

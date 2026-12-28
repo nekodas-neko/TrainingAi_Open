@@ -122,7 +122,7 @@ export interface PlanAdherence {
   weeks: PlanWeek[]
   /** Reps done ÷ reps the plan asked, over every planned set; null when no set carries a planned figure. */
   repsHitShare: number | null
-  /** #5136: true when `repsAndEffortAfterDay` was given and nothing of the program was logged after it. */
+  /** #5136: true when the phase has logs of the program and `repsAndEffortAfterDay` left all of them out. */
   nothingLoggedSinceBreak?: boolean
   /** Sets whose rest before them was a full rest (`REST_FULL_RATIO`) ÷ sets with a measured rest; null when none. */
   restKeptShare: number | null
@@ -359,7 +359,7 @@ export function planAdherence(
     thisWeek: { done: thisWeekDone, planned },
     weeks,
     repsHitShare: repCompletionFromSetLogs(allSets).rate,
-    ...(repsAndEffortAfterDay && evidenceLogs.length === 0 && { nothingLoggedSinceBreak: true }),
+    ...(programLogs.length > 0 && evidenceLogs.length === 0 && { nothingLoggedSinceBreak: true }),
     restKeptShare: restMeasured > 0 ? restKept / restMeasured : null,
     effortByWeek: [...byWeek.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart)),
   }
