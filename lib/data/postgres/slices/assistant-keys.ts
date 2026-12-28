@@ -7,7 +7,7 @@
 // **Every function but one is scoped to the caller's user.** The exception is
 // `findLiveAssistantKeyByHash`: a presented key is how the server learns who is asking.
 import { and, count, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
-import { MAX_LIVE_ASSISTANT_KEYS, type AssistantArea } from '@trainingai/shared/assistant/key'
+import { MAX_LIVE_ASSISTANT_KEYS, type AssistantKeyAreas } from '@trainingai/shared/assistant/key'
 import { UserFacingError, isUserFacingError } from '@trainingai/shared/errors'
 import type { getDb } from '../client'
 import * as s from '../schema'
@@ -26,7 +26,7 @@ export interface AssistantKey {
   userId: string
   name: string
   last4: string
-  areas: AssistantArea[]
+  areas: AssistantKeyAreas
   createdAt: Date
   lastUsedAt: Date | null
   expiresAt: Date | null
@@ -40,7 +40,7 @@ export interface CreateAssistantKeyInput {
   keyHash: AssistantKeyHash
   /** The raw key's last four characters. */
   last4: string
-  areas: AssistantArea[]
+  areas: AssistantKeyAreas
   /** Null or absent: the key does not expire. */
   expiresAt?: Date | null
   /** The creating session's `signedInAt`, re-checked against the account's cut-offs inside the
@@ -111,7 +111,7 @@ export async function createAssistantKey(db: Db, input: CreateAssistantKeyInput)
         name: input.name.trim(),
         keyHash: input.keyHash,
         last4: input.last4,
-        areas: [...new Set(input.areas)],
+        areas: [...new Set<string>(input.areas)],
         expiresAt: input.expiresAt ?? null,
       })
       .returning(COLUMNS)

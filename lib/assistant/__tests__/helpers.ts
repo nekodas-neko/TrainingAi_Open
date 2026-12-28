@@ -3,7 +3,7 @@
 import { NextRequest } from 'next/server'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { ASSISTANT_AREAS, type AssistantArea } from '@trainingai/shared/assistant/key'
+import { ASSISTANT_AREAS, type AssistantKeyAreas } from '@trainingai/shared/assistant/key'
 import { hashAssistantKey, newAssistantKey } from '@/lib/auth/assistant-key-hash'
 import { getPool } from '@/lib/data/postgres/client'
 import { getRepository } from '@/lib/data'
@@ -21,7 +21,7 @@ export async function makeAccount(id: string) {
   )
 }
 
-export async function makeKey(userId: string, areas: AssistantArea[] = [...ASSISTANT_AREAS]) {
+export async function makeKey(userId: string, areas: AssistantKeyAreas = [...ASSISTANT_AREAS]) {
   const repo = await getRepository()
   const key = newAssistantKey()
   const row = await repo.createAssistantKey({ userId, name: 'Test', areas, keyHash: hashAssistantKey(key)!, last4: key.slice(-4) })
