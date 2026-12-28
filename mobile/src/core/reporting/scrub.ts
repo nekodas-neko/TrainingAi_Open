@@ -108,6 +108,8 @@ export function isExpectedFailure(error: unknown): boolean {
   const status = statusOf(error);
   if (status !== null && [401, 403, 404, 409, 429].includes(status)) return true;
   if (codeOf(error) === 'ai_paused') return true;
+  // #5263: the phone's date is wrong, which the person is told.
+  if (error instanceof Error && error.name === 'ClockError') return true;
   return error instanceof Error && /^(Sign in before|The account changed)/.test(error.message);
 }
 
