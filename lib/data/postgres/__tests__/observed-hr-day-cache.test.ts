@@ -18,7 +18,7 @@ import { dateStrMidnightInTz, shiftDateStr, toAestDay, todayInTz } from '@traini
 import { OBSERVED_WINDOW_DAYS } from '@trainingai/shared/health/hr-profile'
 import { AGGREGATOR_COVER_MS } from '@trainingai/shared/health/hr-window-merge'
 import {
-  MAX_AGE_MS, MAX_ENTRIES, MERGE_SEAM_MS, closedObservedCounts, dropObservedHrDay, observedHrDayCacheEnabled,
+  type BpmCounts, MAX_AGE_MS, MAX_ENTRIES, MERGE_SEAM_MS, closedObservedCounts, dropObservedHrDay, observedHrDayCacheEnabled,
   observedHrDayCacheSize, observedHrQueryCounts, setObservedHrDayCacheEnabled, splitObservedWindow,
 } from '@/lib/data/postgres/observed-hr-day-cache'
 
@@ -268,7 +268,7 @@ describe.skipIf(!canRun)('getObservedHrProfileForDay — the kept day part gives
 
 describe('the kept-day cache itself', () => {
   const split = (from: Date, to: Date) => splitObservedWindow(from, to, TZ)!
-  const counts = async () => new Map([[70, 1]])
+  const counts = async (): Promise<BpmCounts> => [[70, 1]]
   beforeEach(() => setObservedHrDayCacheEnabled(true))
   afterAll(() => setObservedHrDayCacheEnabled(null))
 

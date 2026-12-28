@@ -6,6 +6,9 @@
 // and to express live effort as a % of.
 
 export interface ObservedHrProfile {
+  /** Set only when two local days in the window went above the expected maximum, so nothing was left
+   *  out of `max`. A shorter window inside this one must not leave anything out either (#5236). */
+  aboveExpectedVouched?: true
   /** Corroboration-gated observed min (bpm), or null if too little data. */
   min: number | null
   /** Corroboration-gated observed max (bpm) — a few stray high readings can't set it. */
@@ -43,6 +46,8 @@ export const PLAUSIBLE_MAX_BPM = 220
 // The max must have been reached at least this many times — tolerates up to
 // (CORROBORATION − 1) false-positive spikes without inflating the max.
 export const CORROBORATION = 5
+// #5236: this many local days must go above the expected maximum before any reading above it counts.
+export const DAYS_TO_VOUCH = 2
 // Below this many plausible readings the profile is shown but flagged not-yet-reliable.
 export const MIN_RELIABLE_SAMPLES = 60
 
@@ -118,6 +123,15 @@ export function computeObservedHr(bpms: readonly number[], opts?: ObservedHrOpti
   }
 }
 
+/** How many readings had one bpm value. `day` is the user's local date, needed only on entries above
+ *  `expectedMax`; the same bpm may appear in several entries. */
+export type HrCount = readonly [bpm: number, count: number, day?: string | null]
+
+export interface ObservedHrCountOptions extends ObservedHrOptions {
+  /** The age-estimated maximum. When given, the two-day rule below applies to `max`. */
+  expectedMax?: number
+}
+
 /**
  * The same profile as `computeObservedHr`, read off a count per bpm instead of the readings (#3774).
  *
@@ -129,9 +143,15 @@ export function computeObservedHr(bpms: readonly number[], opts?: ObservedHrOpti
  *
  * `counts` may hold out-of-band values; they are counted as rejected, as the readings would be.
  * Held to `computeObservedHr` by `observed-hr-histogram.test.ts`.
+ *
+ * **The one rule #5236 adds, only here.** A reading above `expectedMax` counts towards `max` only
+ * when at least `DAYS_TO_VOUCH` local days each have the corroboration count of readings above it: a
+ * false run of a few minutes corroborates itself, but not on a second day. Otherwise every reading
+ * above it is left out of `max`, and of `max` alone: the count, the mean, the min and
+ * `highestPlausible` are what was recorded.
  */
 export function observedHrFromCounts(
-  counts: Iterable<readonly [bpm: number, count: number]>, opts?: ObservedHrOptions,
+  counts: Iterable<HrCount>, opts?: ObservedHrCountOptions,
 ): ObservedHrProfile {
   const k = Math.max(1, opts?.corroboration ?? CORROBORATION)
   const minSamples = opts?.minReliableSamples ?? MIN_RELIABLE_SAMPLES
@@ -140,13 +160,16 @@ export function observedHrFromCounts(
   let sampleCount = 0
   let sum = 0
   const plausible: [number, number][] = []
-  for (const [bpm, count] of counts) {
+  const expectedMax = opts?.expectedMax ?? Infinity
+  const aboveByDay = new Map<string, number>()
+  for (const [bpm, count, day] of counts) {
     if (!(count > 0)) continue
     total += count
     if (!Number.isFinite(bpm) || bpm < PLAUSIBLE_MIN_BPM || bpm > PLAUSIBLE_MAX_BPM) continue
     sampleCount += count
     sum += bpm * count
     plausible.push([bpm, count])
+    if (bpm > expectedMax) aboveByDay.set(day ?? '', (aboveByDay.get(day ?? '') ?? 0) + count)
   }
   const outOfBandRejected = total - sampleCount
   if (sampleCount === 0) return { ...EMPTY_OBSERVED_HR, outOfBandRejected: total }
@@ -157,17 +180,23 @@ export function observedHrFromCounts(
   }
 
   plausible.sort((a, b) => a[0] - b[0])
-  const kthFrom = (start: number, step: 1 | -1): number => {
+  const vouched = [...aboveByDay.values()].filter((n) => n >= k).length >= DAYS_TO_VOUCH
+  // Sorted ascending, so what counts towards the max is everything up to `top`.
+  let top = plausible.length - 1
+  while (!vouched && top >= 0 && plausible[top][0] > expectedMax) top--
+  /** The k-th reading passed walking from `start`, or null when there are not k that way. */
+  const kthFrom = (start: number, step: 1 | -1): number | null => {
     let passed = 0
     for (let i = start; i >= 0 && i < plausible.length; i += step) {
       passed += plausible[i][1]
       if (passed >= k) return plausible[i][0]
     }
-    return plausible[start][0]
+    return null
   }
   return {
+    ...(vouched ? { aboveExpectedVouched: true as const } : {}),
     min: kthFrom(0, 1),
-    max: kthFrom(plausible.length - 1, -1),
+    max: kthFrom(top, -1),
     avg,
     sampleCount,
     isReliable: sampleCount >= minSamples,
