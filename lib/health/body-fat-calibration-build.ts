@@ -15,6 +15,21 @@ export interface CalibrationReading {
   source: string | null
   weightKg: number | null
   bmrKcal: number | null
+  fatFreeMassKg?: number | null
+}
+
+/** Below this, the recovered weight and the day's differ only by the stored figures' rounding (up to 0.224 kg). */
+const SAME_WEIGHT_KG = 0.3
+
+/**
+ * The weight a scale reading's composition was measured at. A day keeps its lowest weight, and its
+ * composition can come from a heavier reading (#5237); fat-free mass and body fat give that
+ * reading's weight back.
+ */
+function compositionWeightKg(r: CalibrationReading): number | null {
+  if (r.source !== 'scale_ble' || r.weightKg == null || r.fatFreeMassKg == null || r.bodyFatPct >= 100) return r.weightKg
+  const measured = r.fatFreeMassKg / (1 - r.bodyFatPct / 100)
+  return Math.abs(measured - r.weightKg) > SAME_WEIGHT_KG ? measured : r.weightKg
 }
 
 export function buildBodyFatCalibration(input: {
@@ -53,7 +68,7 @@ export function buildBodyFatCalibration(input: {
     const atCurrent = recomputeStoredBodyFatPctAtHeight({
       storedBodyFatPct: stored,
       storedBmrKcal: r.bmrKcal,
-      weightKg: r.weightKg as number,
+      weightKg: compositionWeightKg(r) as number,
       ageYears,
       sex: profile.sex,
       heightCm: profile.heightCm,

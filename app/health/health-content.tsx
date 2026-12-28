@@ -16,6 +16,7 @@ import { weightTrendWindowStart } from "@trainingai/shared/health/long-term-goal
 import { getLocalStore } from "@/lib/local-store";
 import { withIndoorSteps } from "@trainingai/shared/health/activity-steps";
 import { logSeedValue } from "@/components/health/log-seed-value";
+import { knownDeviceSteps } from "@trainingai/shared/health/day-steps";
 import { localSleepRowsAsNights } from "@/lib/sleep/merge-sessions";
 import { sleepReplyWithPending } from "@/lib/sleep/manual-night-view";
 import { pushMutations, pullDelta } from "@/lib/local-store/sync-engine";
@@ -590,7 +591,7 @@ export default function HealthContent({ userId, sex: sexProp, heightCm: heightCm
 
   const openLog = (field: LogField, label: string, unit: string, step: number) => {
     // #3095: seeds the device's own steps, not the treadmill-inclusive figure.
-    setLogState({ field, label, unit, step, value: logSeedValue(field, metaToday, metaRecent) });
+    setLogState({ field, label, unit, step, value: logSeedValue(field, metaToday, metaRecent), deviceSteps: knownDeviceSteps(metaToday) });
   };
 
   // Hoisted so the 6 metaRecent-derived HealthMetricSheets below don't each re-reverse the

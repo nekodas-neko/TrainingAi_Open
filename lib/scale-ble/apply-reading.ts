@@ -1,6 +1,7 @@
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { toAestDay } from '@trainingai/shared/date-utils'
-import type { ScaleComposition } from './composition'
+import type { ScaleComposition, ScaleCompositionInput } from './composition'
+import { chooseDayReading, dayReadingFromSample } from './day-reading'
 
 /**
  * Writes a confirmed weigh-in to `body_metrics`.
@@ -18,24 +19,22 @@ import type { ScaleComposition } from './composition'
  * **The day's LOWEST confirmed reading sets the trend** (Q-69, owner request). It used to be the
  * first, on the fasted-morning-weigh-in convention — but a first reading taken with clothes on was
  * then stuck as the day's value with no correction path short of a manual edit. Clothes only ever
- * add weight, so a later nude reading naturally comes in lower and should replace it. On an
- * ordinary day the fasted morning weigh-in is already the day's low point (food and water only add
- * weight afterwards), so this changes nothing for the common case — it fires only for the failure
- * mode it was designed for.
+ * add weight, so a later nude reading naturally comes in lower and should replace it.
  *
  * Averaging same-day readings was considered and rejected: it launders a clothed reading into the
  * trend instead of replacing it, and blending readings taken at different food/water states makes
  * the trend noisier rather than more accurate.
  *
- * Returns `trendUpdated` rather than the old "was there already a reading today". The two used to
- * be the same question; they are not any more, because a lower second reading now both follows an
- * existing one AND becomes the trend. The caller needs to know which actually happened — see the
- * note on `isAdditionalReadingForDay` in `app/api/scale-ble/samples/route.ts`.
+ * **Composition is chosen separately from weight** (#5237): the lightest reading can be the one
+ * taken without foot contact. The day is worked out afresh from all of its confirmed readings
+ * (`chooseDayReading`), so the order they arrive in does not matter. A day no new reading reaches
+ * is left as it is stored.
  *
- * Later readings still archive to `scale_raw_samples` unconditionally either way — nothing is lost
- * when a reading loses this comparison. A `manual` weight for the day is untouched by any of this:
- * the query behind the comparison filters on `source_map->>'weight_kg' = 'scale_ble'`, so a manual
- * entry reads as "no scale trend" and the rank merge (`lib/data/health-source.ts` mergeSet,
+ * `trendUpdated` says whether THIS reading set a new lowest weight, not whether anything was
+ * written — see the note on `isAdditionalReadingForDay` in `app/api/scale-ble/samples/route.ts`.
+ *
+ * Every reading archives to `scale_raw_samples` either way. A `manual` weight or composition for
+ * the day is untouched by any of this: the rank merge (`lib/data/health-source.ts` mergeSet,
  * manual(5) > scale_ble(4)) keeps owning it.
  */
 export async function applyScaleReadingToBodyMetrics(
@@ -46,32 +45,41 @@ export async function applyScaleReadingToBodyMetrics(
     tz: string
     weightKg: number
     composition: ScaleComposition | null
+    /** For an archived reading confirmed from the pending list, which holds no composition. */
+    profile: Pick<ScaleCompositionInput, 'heightCm' | 'ageYears' | 'sex'> | null
   },
 ): Promise<{ readingDay: string; trendUpdated: boolean }> {
-  const { measuredAt, tz, weightKg, composition } = args
+  const { measuredAt, tz, weightKg, composition, profile } = args
   const readingDay = toAestDay(measuredAt, tz)
-  const existing = await repo.getConfirmedScaleTrendForDate(userId, readingDay)
-  // Strictly lower: an equal reading is a no-op (matching the previous de-dup intent) and a higher
-  // one is discarded exactly as before.
-  if (existing !== null && weightKg >= existing.weightKg) {
-    return { readingDay, trendUpdated: false }
-  }
+  const [existing, samples] = await Promise.all([
+    repo.getConfirmedScaleTrendForDate(userId, readingDay),
+    repo.listConfirmedScaleSamplesForDate(userId, readingDay, tz),
+  ])
+  // This reading is counted whether or not the archive lists it: a re-sent one keeps whatever
+  // status its first copy was given.
+  const day = chooseDayReading([
+    { measuredAt, weightKg, composition },
+    // The stored weight stays a candidate, so a new reading never raises the day, even when the
+    // one that set it falls outside the day's window after a time-zone move.
+    ...(existing ? [{ measuredAt, weightKg: existing.weightKg, composition: null }] : []),
+    ...samples.flatMap(sample => dayReadingFromSample(sample, profile) ?? []),
+  ])!
 
   await repo.upsertBodyMetrics(userId, [{
     date: readingDay,
-    weightKg,
-    bodyFatPct: composition?.bodyFatPct,
-    skeletalMusclePct: composition?.skeletalMusclePct,
-    fatFreeMassKg: composition?.fatFreeMassKg,
-    subcutaneousFatPct: composition?.subcutaneousFatPct,
-    visceralFatIndex: composition?.visceralFatIndex,
-    bodyWaterPct: composition?.bodyWaterPct,
-    muscleMassKg: composition?.muscleMassKg,
-    boneMassKg: composition?.boneMassKg,
-    proteinPct: composition?.proteinPct,
-    bmrKcal: composition?.bmrKcal,
-    metabolicAge: composition?.metabolicAge,
+    weightKg: day.weightKg,
+    bodyFatPct: day.composition?.bodyFatPct,
+    skeletalMusclePct: day.composition?.skeletalMusclePct,
+    fatFreeMassKg: day.composition?.fatFreeMassKg,
+    subcutaneousFatPct: day.composition?.subcutaneousFatPct,
+    visceralFatIndex: day.composition?.visceralFatIndex,
+    bodyWaterPct: day.composition?.bodyWaterPct,
+    muscleMassKg: day.composition?.muscleMassKg,
+    boneMassKg: day.composition?.boneMassKg,
+    proteinPct: day.composition?.proteinPct,
+    bmrKcal: day.composition?.bmrKcal,
+    metabolicAge: day.composition?.metabolicAge,
   }], 'scale_ble')
 
-  return { readingDay, trendUpdated: true }
+  return { readingDay, trendUpdated: existing === null || weightKg < existing.weightKg }
 }
