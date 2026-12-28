@@ -53,6 +53,8 @@ const BUILT: Record<string, string[]> = {
   "lib/oura/cloud/report.ts `oura:${kind.split(':')[0]}`": [],
   // `kind` is handed down by callers in the webhook and backfill, all under those two prefixes.
   'lib/oura/cloud/ingest.ts kind': ['oura:webhook-heartrate', 'oura:connect-backfill'],
+  // The path of the route that opened the door with an assistant key (#5287).
+  'lib/api/assistant-door.ts door.url': ['/api/mcp', '/api/assistant/nutrition/day'],
   'app/api/oura/webhook/route.ts `webhook-signature:${verdict}`': ['oura:webhook-signature'],
   'lib/oura/cloud/backfill.ts `connect-backfill:${result.error}`': ['oura:connect-backfill'],
   'lib/oura/cloud/freshness.ts `freshness:${label}`': ['oura:freshness'],
