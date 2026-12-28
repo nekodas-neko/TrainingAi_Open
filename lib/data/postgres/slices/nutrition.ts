@@ -1135,6 +1135,19 @@ export async function deleteFoodLog(db: Db, id: string, userId: string): Promise
   return rows.length > 0
 }
 
+/**
+ * #5287. When this user's food for `date` last changed, by the server's clock: `updated_at` is its
+ * default on insert and the `set_updated_at` trigger on update, so a phone's late sync moves it.
+ * A deleted log counts. Null when the day never held one.
+ */
+export async function getLatestFoodLogChange(db: Db, userId: string, date: string): Promise<Date | null> {
+  const [row] = await db.select({ updatedAt: s.foodLogs.updatedAt }).from(s.foodLogs)
+    .where(and(eq(s.foodLogs.userId, userId), eq(s.foodLogs.date, date)))
+    .orderBy(desc(s.foodLogs.updatedAt))
+    .limit(1)
+  return row?.updatedAt ?? null
+}
+
 export async function listFoodLogsSummary(db: Db, userId: string, from: string, to: string): Promise<{ date: string; calories: number; proteinG: number; carbsG: number; fatG: number }[]> {
   // #4951. Round each log with `computeLogMacros` and then add, the way the diary and the day card
   // do, so a day's bar in the weekly summary equals that day's card. Summing the unrounded products

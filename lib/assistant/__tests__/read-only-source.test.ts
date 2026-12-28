@@ -22,6 +22,9 @@ const BANNED: [string, RegExp][] = [
 /** The one import from the database client: the wrapper every tool runs inside. */
 const CLIENT_IMPORT = "import { runReadOnly } from '@/lib/data/postgres/client'"
 
+/** Reads named otherwise: each is SELECTs alone. */
+const OTHER_READS = new Set(['nutrientDaysAndSlots'])
+
 /** A repository method not named `get…` or `list…` is a write, or has to be added here as a read. */
 const REPO_CALL = /\brepo\s*(?:\?\.|\.)\s*(\w+)/g
 
@@ -30,7 +33,7 @@ export function violations(source: string): string[] {
   const found = BANNED.filter(([, re]) => re.test(code)).map(([what]) => what)
   if (code.includes('data/postgres/client')) found.push('the database client')
   for (const [, method] of code.matchAll(REPO_CALL)) {
-    if (!/^(get|list)[A-Z0-9]/.test(method)) found.push(`repo.${method}`)
+    if (!/^(get|list)[A-Z0-9]/.test(method) && !OTHER_READS.has(method)) found.push(`repo.${method}`)
   }
   return found
 }

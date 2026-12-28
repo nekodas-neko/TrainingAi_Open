@@ -1285,6 +1285,8 @@ export interface WorkoutRepository {
   /** #4782. Per food item logged in the window: identity fields, fibre, summed quantity multiplier and live log count; plus the days with a live log. */
   /** #4913. Per local day the fibre, sugar, sodium and saturated-fat sums (NULL when no log had a value) with their value counts, and per day and meal slot the calories. Live logs of this user only. */
   nutrientDaysAndSlots(userId: string, from: string, to: string): Promise<{ days: DayNutrientRow[]; slots: SlotDayRow[] }>
+  /** #5287. The newest server `updated_at` of the user's food logs for `date`, deleted ones included; null when it never had one. */
+  getLatestFoodLogChange(userId: string, date: string): Promise<Date | null>
   foodItemTotals(userId: string, from: string, to: string, onlyDates?: readonly string[]): Promise<{ days: number; items: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; fiberG: number | null; quantity: number; logs: number }[] }>
   usualFoodLogs(userId: string, from: string, to: string, limit?: number): Promise<{ foods: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; quantities: number[] }[]; meals: { name: string; proteins: number[] }[] }>
   // Per-day count of distinct *required* meal types logged, for the nutrition
