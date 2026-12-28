@@ -2240,6 +2240,7 @@ CROSS JOIN (SELECT ARRAY[
   'apple-health',
   'apply',
   'assigned-to-me',
+  'assistant',
   'assistant-keys',
   'auth',
   'auth-mobile-bridge',
