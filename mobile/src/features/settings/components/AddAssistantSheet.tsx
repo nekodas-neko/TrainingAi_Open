@@ -198,9 +198,20 @@ export function AddAssistantSheet({
           />
           {mode === 'totals' ? (
             <>
-              <Card>
+              {/* A filled block, not the default outlined card: the sheet is that card's own colour. */}
+              <Card
+                style={{
+                  backgroundColor: theme.colors.raised,
+                  borderWidth: 0,
+                  borderRadius: theme.radii.control,
+                  padding: theme.spacing.md,
+                  gap: theme.spacing.xs,
+                }}
+              >
                 <AppText variant="subheading">{assistantCopy.totalsTitle}</AppText>
-                <AppText>{assistantCopy.totals}</AppText>
+                <AppText variant="caption" tone="muted">
+                  {assistantCopy.totals}
+                </AppText>
               </Card>
               <AppText variant="caption" tone="muted">
                 {assistantCopy.totalsLeftOut}

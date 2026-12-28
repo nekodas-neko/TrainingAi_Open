@@ -29,7 +29,9 @@ export const Sheet = ({ title, onClose, onBack, children, footer }: P) => {
   sheet.back = onBack;
   return h('div', { role: 'dialog', 'aria-label': title }, h('h2', null, title), children, footer);
 };
-export const useTheme = () => ({ theme: { sizes: { iconSmall: 16 } } });
+export const useTheme = () => ({
+  theme: { sizes: { iconSmall: 16 }, colors: { raised: '#123' }, radii: { control: 12 }, spacing: { xs: 4, md: 12 } },
+});
 export const clipboard = { copied: [] as string[], fails: false };
 export async function setStringAsync(text: string) {
   if (clipboard.fails) throw new Error(`refused ${text}`);
