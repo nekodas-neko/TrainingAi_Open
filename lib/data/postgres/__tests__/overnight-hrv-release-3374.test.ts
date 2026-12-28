@@ -247,7 +247,12 @@ describe.skipIf(!canRun)('releasing our overnight HRV onto a database 1.557.0 le
     const { workout } = await import('@/lib/oura/cloud/__tests__/fixtures')
     const { WorkoutDoc } = await import('@/lib/oura/cloud/documents')
     let release!: () => void
-    const held = repo.withOuraSleepWriteLock(USER, () => new Promise<void>(r => { release = r }))
+    let held!: Promise<void>
+    // The lock is taken in the database, so wait until it is held before writing against it.
+    await new Promise<void>((taken, failed) => {
+      held = repo.withOuraSleepWriteLock(USER, () => new Promise<void>(r => { release = r; taken() }))
+      held.catch(failed)
+    })
     try {
       const writes = mapOuraDocuments([{ type: 'workout', doc: WorkoutDoc.parse(workout) }])
       const done = writeOuraCloudData(repo, USER, writes, repo).then(() => 'written')
