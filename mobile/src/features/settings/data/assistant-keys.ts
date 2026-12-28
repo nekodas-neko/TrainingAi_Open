@@ -1,13 +1,21 @@
 // #5019 — what the screen reads from and says about `/api/assistant-keys`. Nothing here keeps,
 // logs or reports anything: a new key passes through `readNewKey` and stays with its caller.
-import { ASSISTANT_AREAS, ASSISTANT_KEY_RE, type AssistantArea } from '@trainingai/shared/assistant/key';
+import {
+  ASSISTANT_AREAS,
+  ASSISTANT_KEY_RE,
+  isTotalsOnlyKey,
+  NUTRITION_DAY_PATH,
+  type AssistantArea,
+  type AssistantKeyAreas,
+} from '@trainingai/shared/assistant/key';
 import { timeAgo } from '@trainingai/shared/format/time-ago';
 import { ApiError, isNothingToAnswer } from '../../account/api/client.ts';
 
 export const ASSISTANT_KEYS_PATH = '/api/assistant-keys';
 export const assistantKeyPath = (id: string) => `${ASSISTANT_KEYS_PATH}/${id}`;
-/** Where an assistant connects, on the server this app talks to. */
-export const assistantAddress = (origin: string) => new URL('/api/mcp', origin).toString();
+/** Where the holder of a key with these areas connects, on the server this app talks to. */
+export const assistantAddress = (origin: string, areas: AssistantKeyAreas) =>
+  new URL(isTotalsOnlyKey(areas) ? NUTRITION_DAY_PATH : '/api/mcp', origin).toString();
 
 export type AssistantKeyRow = {
   id: string;
@@ -69,6 +77,14 @@ export const assistantAreaRows: readonly { value: AssistantArea; title: string; 
     }[value],
   }));
 
+export type AssistantKeyMode = 'areas' | 'totals';
+export const assistantModes: readonly { value: AssistantKeyMode; label: string }[] = [
+  { value: 'areas', label: 'Choose areas' },
+  { value: 'totals', label: 'Nutrition totals only' },
+];
+
+const online = 'If your assistant uses an online AI, what it reads goes to that company.';
+
 export const assistantCopy = {
   title: 'Connect an AI assistant',
   caption: 'Let your own assistant read your history. It can never change anything.',
@@ -85,8 +101,13 @@ export const assistantCopy = {
     'Every assistant stops being able to read at once. This can’t be undone: make new keys instead.',
   volume:
     'Without Body, figures worked out from your weight are left out: bodyweight-lift volume, calories an activity burned and the walk-test VO2 max.',
-  never:
-    'Never shared: your sign-in, exact places, photos, Coach chats, or anyone else’s data. Notes and program names are shared as written. If your assistant uses an online AI, what it reads goes to that company.',
+  never: `Never shared: your sign-in, exact places, photos, Coach chats, or anyone else’s data. Notes and program names are shared as written. ${online}`,
+  reads: 'What it can read',
+  totalsTitle: 'One day at a time, read only',
+  totals:
+    'Calories, protein, carbs, fat, fibre, water and calories from exercise. Your targets for the day, and what is left.',
+  totalsLeftOut: 'Not included: the foods you ate, supplements, weight, age, workout details or sleep.',
+  online,
   shownOnce: 'Copy it into your assistant now. It isn’t shown again.',
   lost: 'Lost it? Switch it off and make another.',
   leave: 'You haven’t copied the key, and it isn’t shown again.',

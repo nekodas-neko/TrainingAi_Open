@@ -20,6 +20,9 @@ export type AssistantArea = (typeof ASSISTANT_AREAS)[number]
  */
 export const ASSISTANT_TOTALS_AREA = 'food_totals'
 
+/** Where a totals-only key reads. The server answers on it and the phone shows it with the key. */
+export const NUTRITION_DAY_PATH = '/api/assistant/nutrition/day'
+
 /** What a stored key holds: some of the areas, or the totals area alone. */
 export type AssistantKeyAreas = AssistantArea[] | [typeof ASSISTANT_TOTALS_AREA]
 

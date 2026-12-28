@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
-import { ASSISTANT_AREAS, MAX_ASSISTANT_KEY_NAME_LENGTH, type AssistantArea } from '@trainingai/shared/assistant/key';
+import {
+  ASSISTANT_AREAS,
+  ASSISTANT_TOTALS_AREA,
+  MAX_ASSISTANT_KEY_NAME_LENGTH,
+  type AssistantArea,
+  type AssistantKeyAreas,
+} from '@trainingai/shared/assistant/key';
 import {
   AppButton,
   AppText,
+  Card,
   ConfirmationCard,
   Icon,
   ListRow,
   Notice,
+  SegmentedControl,
   Sheet,
   Stack,
   TextField,
@@ -19,8 +27,10 @@ import {
   assistantAddress,
   assistantAreaRows,
   assistantCopy,
+  assistantModes,
   createFailure,
   readNewKey,
+  type AssistantKeyMode,
 } from '../data/assistant-keys';
 
 async function copyText(text: string) {
@@ -30,7 +40,7 @@ async function copyText(text: string) {
 }
 
 /**
- * Name an assistant, choose what it reads, and copy its key (#5019). The key is held in this
+ * Name an assistant, choose what it reads, and copy its key (#5019, #5287). The key is held in this
  * component's state and nowhere else: it is never stored, logged, reported or passed on, and it is
  * gone when the sheet is.
  */
@@ -48,10 +58,11 @@ export function AddAssistantSheet({
 }) {
   const { theme } = useTheme();
   const [name, setName] = useState('');
+  const [mode, setMode] = useState<AssistantKeyMode>('areas');
   const [areas, setAreas] = useState<AssistantArea[]>([...ASSISTANT_AREAS]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [made, setMade] = useState<{ key: string; id: string } | null>(null);
+  const [made, setMade] = useState<{ key: string; id: string; areas: AssistantKeyAreas } | null>(null);
   const [copied, setCopied] = useState<'key' | 'address' | null>(null);
   const [keyCopied, setKeyCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -63,17 +74,18 @@ export function AddAssistantSheet({
   }, [visible]);
   const sending = useRef(false);
   const uncopied = !!made && !keyCopied;
-  const address = reader ? assistantAddress(reader.origin) : '';
+  const asked: AssistantKeyAreas = mode === 'totals' ? [ASSISTANT_TOTALS_AREA] : areas;
+  const address = reader && made ? assistantAddress(reader.origin, made.areas) : '';
 
   async function make() {
     // The ref, not `busy`: a second tap can arrive before the button has redrawn.
-    if (sending.current || !reader || !name.trim() || !areas.length) return;
+    if (sending.current || !reader || !name.trim() || !asked.length) return;
     sending.current = true;
     setBusy(true);
     setError(null);
     try {
-      const answer = readNewKey(await reader.post(ASSISTANT_KEYS_PATH, { name: name.trim(), areas }));
-      setMade(answer);
+      const answer = readNewKey(await reader.post(ASSISTANT_KEYS_PATH, { name: name.trim(), areas: asked }));
+      setMade({ ...answer, areas: asked });
       onMade(answer.id);
     } catch (failure) {
       const reply = createFailure(failure);
@@ -127,7 +139,7 @@ export function AddAssistantSheet({
           <AppButton
             title="Make a key"
             busy={busy}
-            disabled={!reader || !name.trim() || !areas.length}
+            disabled={!reader || !name.trim() || !asked.length}
             onPress={() => void make()}
           />
         )
@@ -174,47 +186,73 @@ export function AddAssistantSheet({
             editable={!busy}
             onChangeText={setName}
           />
-          <AppText variant="label">What it can read</AppText>
-          <View>
-            {assistantAreaRows.map((row) => {
-              const ticked = areas.includes(row.value);
-              return (
-                <View key={row.value}>
-                  <ListRow
-                    title={row.title}
-                    subtitle={row.subtitle}
-                    density="compact"
-                    checked={ticked}
-                    disabled={busy}
-                    disabledHint=""
-                    onPress={() =>
-                      setAreas((old) =>
-                        ASSISTANT_AREAS.filter((area) => (area === row.value ? !ticked : old.includes(area))),
-                      )
-                    }
-                    trailing={
-                      <View style={{ width: theme.sizes.iconSmall }}>
-                        {ticked && <Icon name="check" tone="brand" size={theme.sizes.iconSmall} />}
-                      </View>
-                    }
-                  />
-                  {row.value === 'training' && !areas.includes('body') && (
-                    <AppText variant="caption" tone="muted">
-                      {assistantCopy.volume}
-                    </AppText>
-                  )}
-                </View>
-              );
-            })}
-          </View>
-          {!areas.length && (
-            <AppText variant="caption" tone="muted">
-              Tick at least one.
-            </AppText>
+          <AppText variant="label">{assistantCopy.reads}</AppText>
+          <SegmentedControl<AssistantKeyMode>
+            label={assistantCopy.reads}
+            options={assistantModes}
+            value={mode}
+            // The control has no disabled state, so a change is ignored while the key is being made.
+            onChange={(next) => {
+              if (!sending.current) setMode(next);
+            }}
+          />
+          {mode === 'totals' ? (
+            <>
+              <Card>
+                <AppText variant="subheading">{assistantCopy.totalsTitle}</AppText>
+                <AppText>{assistantCopy.totals}</AppText>
+              </Card>
+              <AppText variant="caption" tone="muted">
+                {assistantCopy.totalsLeftOut}
+              </AppText>
+              <AppText variant="caption" tone="muted">
+                {assistantCopy.online}
+              </AppText>
+            </>
+          ) : (
+            <>
+              <View>
+                {assistantAreaRows.map((row) => {
+                  const ticked = areas.includes(row.value);
+                  return (
+                    <View key={row.value}>
+                      <ListRow
+                        title={row.title}
+                        subtitle={row.subtitle}
+                        density="compact"
+                        checked={ticked}
+                        disabled={busy}
+                        disabledHint=""
+                        onPress={() =>
+                          setAreas((old) =>
+                            ASSISTANT_AREAS.filter((area) => (area === row.value ? !ticked : old.includes(area))),
+                          )
+                        }
+                        trailing={
+                          <View style={{ width: theme.sizes.iconSmall }}>
+                            {ticked && <Icon name="check" tone="brand" size={theme.sizes.iconSmall} />}
+                          </View>
+                        }
+                      />
+                      {row.value === 'training' && !areas.includes('body') && (
+                        <AppText variant="caption" tone="muted">
+                          {assistantCopy.volume}
+                        </AppText>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+              {!areas.length && (
+                <AppText variant="caption" tone="muted">
+                  Tick at least one.
+                </AppText>
+              )}
+              <AppText variant="caption" tone="muted">
+                {assistantCopy.never}
+              </AppText>
+            </>
           )}
-          <AppText variant="caption" tone="muted">
-            {assistantCopy.never}
-          </AppText>
           {error && <Notice error title="No key made" message={error} />}
         </>
       )}
