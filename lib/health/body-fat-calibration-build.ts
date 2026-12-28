@@ -18,8 +18,8 @@ export interface CalibrationReading {
   fatFreeMassKg?: number | null
 }
 
-/** Below this, the recovered weight and the day's differ only by the stored figures' rounding. */
-const SAME_WEIGHT_KG = 0.15
+/** Below this, the recovered weight and the day's differ only by the stored figures' rounding (up to 0.224 kg). */
+const SAME_WEIGHT_KG = 0.3
 
 /**
  * The weight a scale reading's composition was measured at. A day keeps its lowest weight, and its
