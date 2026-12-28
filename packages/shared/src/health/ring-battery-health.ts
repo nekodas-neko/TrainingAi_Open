@@ -32,6 +32,7 @@ export interface RingBatteryHealth {
   drainPerDayPct: number | null
   /** The level now divided by `drainPerDayPct`; `null` while charging or without a drain figure. */
   daysLeft: number | null
+  /** Both over the drain's 30 days, by the day a charge began; the gap needs two such charges. */
   daysBetweenCharges: number | null
   avgChargeSec: number | null
   lastChargedMs: number | null
@@ -43,7 +44,7 @@ export const MAX_DRAIN_GAP_MS = 8 * 3_600_000
 /** A day needs at least this much off-charger time between readings to give a drain figure. */
 export const MIN_DAY_COVERAGE_HOURS = 8
 export const MIN_DRAIN_DAYS = 3
-const DRAIN_WINDOW_DAYS = 30
+const WINDOW_DAYS = 30
 /** A rise must exceed this many points to open a charge session. */
 const CHARGE_NOISE_PCT = 2
 const DAY_MS = 86_400_000
@@ -107,12 +108,15 @@ export function summariseRingBattery(readings: readonly RingBatteryReading[], tz
     : null
 
   const series = dailyDrain(sorted, tz)
-  const recent = series.filter(d => d.day >= dayOf(now, tz, DRAIN_WINDOW_DAYS - 1))
+  const firstDay = dayOf(now, tz, WINDOW_DAYS - 1)
+  const recent = series.filter(d => d.day >= firstDay)
   const drainPerDayPct = recent.length >= MIN_DRAIN_DAYS ? mean(recent.map(d => d.drainPct)) : null
   const daysLeft = latest && !latest.charging && drainPerDayPct && drainPerDayPct > 0 ? latest.percent / drainPerDayPct : null
 
   const sessions = chargeSessions(sorted)
-  const starts = sessions.map(s => s.startMs)
+  // Found in every reading, so a charge that straddles the window's edge is not cut in two.
+  const recentSessions = sessions.filter(s => dayOf(s.startMs, tz) >= firstDay)
+  const starts = recentSessions.map(s => s.startMs)
   const gaps = starts.slice(1).map((s, i) => (s - starts[i]) / DAY_MS)
   const lastSession = sessions[sessions.length - 1]
   const lastCharging = [...sorted].reverse().find(r => r.charging)
@@ -123,7 +127,7 @@ export function summariseRingBattery(readings: readonly RingBatteryReading[], tz
     drainPerDayPct,
     daysLeft,
     daysBetweenCharges: mean(gaps),
-    avgChargeSec: mean(sessions.map(s => (s.endMs - s.startMs) / 1000)),
+    avgChargeSec: mean(recentSessions.map(s => (s.endMs - s.startMs) / 1000)),
     lastChargedMs,
     series,
   }

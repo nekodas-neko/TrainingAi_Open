@@ -69,3 +69,32 @@ describe('summariseRingBattery', () => {
     expect(summariseRingBattery(fall(0, 24, 100, 1), TZ, now).drainPerDayPct).toBeNull()
   })
 })
+
+describe('charges are read over the same 30 days as the drain', () => {
+  const at = (day: number, hour: number, percent: number): RingBatteryReading => ({ tsMs: D0 + (day * 24 + hour) * H, percent, charging: false })
+  /** A charge starting at 10:00 on `day` (days after 2026-10-10), lasting `hours`. */
+  const charge = (day: number, hours: number) => [at(day, 10, 20), at(day, 10 + hours, 90), at(day, 11 + hours, 89)]
+
+  it('leaves older charges out of the gap and the charge time, and keeps the last charge', () => {
+    // Weekly and 4 h long two months ago; daily and 1 h long now.
+    const readings = [...charge(-60, 4), ...charge(-53, 4), ...charge(-2, 1), ...charge(-1, 1), ...charge(0, 1)]
+    const s = summariseRingBattery(readings, TZ, D0 + 20 * H)
+    expect(s.daysBetweenCharges).toBeCloseTo(1, 5)
+    expect(s.avgChargeSec).toBe(3600)
+  })
+
+  it('counts a charge from the first local day of the window, and not the day before', () => {
+    const s = summariseRingBattery([...charge(-30, 3), ...charge(-29, 1), ...charge(0, 1)], TZ, D0 + 20 * H)
+    expect(s.daysBetweenCharges).toBeCloseTo(29, 5)
+    expect(s.avgChargeSec).toBe(3600)
+  })
+
+  it('has no gap with fewer than two charges in the window', () => {
+    const one = summariseRingBattery([...charge(-40, 1), ...charge(0, 1)], TZ, D0 + 20 * H)
+    expect(one.daysBetweenCharges).toBeNull()
+    expect(one.avgChargeSec).toBe(3600)
+    const none = summariseRingBattery(charge(-40, 1), TZ, D0 + 20 * H)
+    expect([none.daysBetweenCharges, none.avgChargeSec]).toEqual([null, null])
+    expect(none.lastChargedMs).not.toBeNull()
+  })
+})
