@@ -32,8 +32,9 @@ export function MetricLogSheet({
   const health = useHealthData();
   const todayLine = waterTodayLine(useHealthSelector(knownWaterMl));
   const [value, setValue] = useState(initial === null ? '' : String(initial));
-  // What the field was filled with, which a later read must not move under the person.
-  const [filled] = useState(initial);
+  // What the field was filled with, and the devices' count then: a later read must not move either
+  // under the person.
+  const [opened] = useState({ filled: initial, deviceSteps });
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +58,7 @@ export function MetricLogSheet({
       const entered = preset === undefined ? value : String(preset);
       const amount = metricAmount(entered);
       // #5238: saving the count the sheet was filled with is not typing one.
-      if (field === 'steps' && amount === filled) {
+      if (field === 'steps' && amount === opened.filled) {
         onClose();
         return;
       }
@@ -93,7 +94,7 @@ export function MetricLogSheet({
           return;
         }
       } else {
-        await health.store.logMetric(field, amount, health.today, deviceSteps);
+        await health.store.logMetric(field, amount, health.today, opened.deviceSteps);
       }
       onClose();
     } catch (error) {

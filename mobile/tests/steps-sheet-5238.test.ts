@@ -16,20 +16,24 @@ after(async () => dom.act(async () => dom.root.render(null)));
 
 let drawn = 0;
 let closed = 0;
-async function sheet() {
-  logged.length = 0;
-  closed = 0;
+async function draw(count: number) {
   await dom.act(async () =>
     dom.root.render(
       dom.h(MetricLogSheet, {
-        key: drawn++,
+        key: drawn,
         field: 'steps',
-        initial: 8_000,
-        deviceSteps: 8_000,
+        initial: count,
+        deviceSteps: count,
         onClose: () => closed++,
       }),
     ),
   );
+}
+async function sheet() {
+  logged.length = 0;
+  closed = 0;
+  drawn++;
+  await draw(8_000);
 }
 
 test('saving the filled-in count unchanged closes without storing it', async () => {
@@ -44,4 +48,17 @@ test('a changed count is stored with the devices\' count it was typed against', 
   await dom.act(async () => field.type('9500'));
   await dom.click('Save');
   assert.deepEqual(logged, [['steps', 9_500, '2026-11-08', 8_000]]);
+});
+
+test('a count refreshed behind the open sheet changes neither comparison', async () => {
+  await sheet();
+  await draw(9_000);
+  await dom.click('Save');
+  assert.deepEqual(logged, []);
+
+  await sheet();
+  await draw(9_000);
+  await dom.act(async () => field.type('8500'));
+  await dom.click('Save');
+  assert.deepEqual(logged, [['steps', 8_500, '2026-11-08', 8_000]]);
 });

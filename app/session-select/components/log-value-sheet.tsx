@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react"
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { useUserTimezone } from "@/components/shell/user-timezone-provider";
 import { toast } from "sonner"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -33,11 +33,15 @@ export function LogValueSheet({ widget, onClose, userId, metaToday, metaRecent, 
   const tz = useUserTimezone();
   const [logValue, setLogValue] = useState("")
   const [logSaving, setLogSaving] = useState(false)
+  // #5238: what the sheet opened on. The row can be refreshed behind an open sheet.
+  const opened = useRef<{ filled: string; deviceSteps: number | null }>({ filled: "", deviceSteps: null })
 
   useEffect(() => {
     if (!widget) return
     // #3095: seeds the device's own steps, not the treadmill-inclusive figure.
-    setLogValue(logSeedValue(widget.key, metaToday, metaRecent))
+    const filled = logSeedValue(widget.key, metaToday, metaRecent)
+    opened.current = { filled, deviceSteps: widget.key === 'steps' ? knownDeviceSteps(metaToday) : null }
+    setLogValue(filled)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [widget])
 
@@ -47,8 +51,8 @@ export function LogValueSheet({ widget, onClose, userId, metaToday, metaRecent, 
     // even the `> 0` its sibling carried — across seven fields.
     if (metricBoundError(widget.key, logValue)) return;
     // #5238: saving the count the sheet was filled with is not typing one.
-    if (widget.key === 'steps' && parseFloat(logValue) === parseFloat(logSeedValue(widget.key, metaToday, metaRecent))) return onClose();
-    const deviceSteps = widget.key === 'steps' ? knownDeviceSteps(metaToday) : null;
+    const { filled, deviceSteps } = opened.current;
+    if (widget.key === 'steps' && parseFloat(logValue) === parseFloat(filled)) return onClose();
     const typedAgainst: Record<string, number> = deviceSteps != null ? { stepsDevice: deviceSteps } : {};
     setLogSaving(true);
     try {
