@@ -1696,7 +1696,7 @@ export const assistantKeys = pgTable('assistant_keys', {
   check('assistant_keys_key_hash_check', sql`${t.keyHash} ~ '^[0-9a-f]{64}$'`),
   check('assistant_keys_last4_check', sql`${t.last4} ~ '^[A-Za-z0-9_-]{4}$'`),
   check('assistant_keys_name_check', sql`char_length(${t.name}) BETWEEN 1 AND 80 AND btrim(${t.name}) <> ''`),
-  check('assistant_keys_areas_check', sql`cardinality(${t.areas}) >= 1 AND ${t.areas} <@ ARRAY['body', 'training', 'cardio', 'sleep_recovery', 'food', 'injuries']::text[]`),
+  check('assistant_keys_areas_check', sql`cardinality(${t.areas}) >= 1 AND (${t.areas} <@ ARRAY['body', 'training', 'cardio', 'sleep_recovery', 'food', 'injuries']::text[] OR ${t.areas} = ARRAY['food_totals']::text[])`),
   check('assistant_keys_expiry_check', sql`${t.expiresAt} IS NULL OR ${t.expiresAt} > ${t.createdAt}`),
 ]))
 
