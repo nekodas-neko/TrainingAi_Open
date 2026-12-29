@@ -4,6 +4,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { failureLine } from '../../../core/sync/clock';
 import { assignable, ownPrograms } from '../../programs/send/assign-program';
 import { PickProgram, ProgramChanges, WhatIsSent } from '../../programs/send/SendParts';
+import { useSentRecorder } from '../../trials/data/useSentRecorder';
 import { useWorkoutResource, useTrainingSync } from '../../workouts/data/WorkoutDataProvider';
 import { programSpec } from '../../workouts/data/models';
 import { ProgramLinkActions, sentLine, unansweredLine } from '../data/ProgramLinkActions';
@@ -30,7 +31,13 @@ export function FriendSendProgramScreen({
   const received = useWorkoutResource(friendProgramsSpec);
   const sync = useTrainingSync();
   const resources = programs.resources;
-  const actions = useMemo(() => (resources ? new ProgramLinkActions(resources) : null), [resources]);
+  const resolve = sync.store?.resolveProgramId;
+  const actions = useMemo(
+    () => (resources ? new ProgramLinkActions(resources, undefined, resolve) : null),
+    [resources, resolve],
+  );
+  // A send to someone you train is kept in "what I sent", as one from Training others is.
+  const recordSent = useSentRecorder();
   useSyncExternalStore(actions?.subscribe ?? noSubscribe, actions?.version ?? (() => 0));
   useEffect(() => void actions?.hydrate(), [actions]);
   // A program that arrived from someone else is not yours to send on. Both lists are read afresh, the
@@ -58,9 +65,13 @@ export function FriendSendProgramScreen({
   const allowed = !!friendship && (standing?.state === 'accepted' || standing?.state === 'trainer');
   const mine =
     programs.data && received.data
-      ? ownPrograms(programs.data.programs, me, receivedProgramIds(received.data, sync.store?.resolveProgramId.bind(sync.store)))
+      ? ownPrograms(programs.data.programs, me, receivedProgramIds(received.data, resolve))
       : null;
-  const chosen = mine?.find((program) => program.id === chosenId) ?? null;
+  // It may have uploaded since it was picked.
+  const chosen =
+    mine?.find((program) => program.id === chosenId) ??
+    (chosenId && resolve ? mine?.find((program) => program.id === resolve(chosenId)) : undefined) ??
+    null;
   const ready = chosen ? assignable(chosen) : null;
   const mark = chosen && actions ? actions.mark(friendId, chosen.id!) : undefined;
 
@@ -76,9 +87,16 @@ export function FriendSendProgramScreen({
     setRefused(null);
     setAgain(false);
     const programId = chosen.id!;
-    void actions.send(friendId, name, programId, ready.body, repeat).catch((error: unknown) => {
-      setRefused({ programId, text: error instanceof Error ? error.message : 'Couldn’t send that. Try again.' });
-    });
+    const trainee = standing?.state === 'trainer' ? standing.relationship : null;
+    const sending = ready.body;
+    void actions.send(friendId, name, programId, sending, repeat).then(
+      (sent) => {
+        if (sent && trainee) recordSent(trainee, sending, programId);
+      },
+      (error: unknown) => {
+        setRefused({ programId: chosenId, text: error instanceof Error ? error.message : 'Couldn’t send that. Try again.' });
+      },
+    );
   };
   const retry = () => {
     friends.refresh();
@@ -124,7 +142,7 @@ export function FriendSendProgramScreen({
             again ? (
               <ConfirmationCard
                 title="Send it again?"
-                message={`If the first one arrived, ${name} gets a second copy.`}
+                message={mark === 'sent' ? `${name} gets a second copy.` : `If the first one arrived, ${name} gets a second copy.`}
                 confirmLabel={`Send again to ${name}`}
                 cancelLabel="Don’t send"
                 onConfirm={() => send(true)}

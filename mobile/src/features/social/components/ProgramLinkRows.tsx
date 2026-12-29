@@ -120,10 +120,9 @@ export function ProgramLinkRows({ friendId, name, openSend }: { friendId: string
           open({ kind: 'stop-receiving', link: from }),
         )}
       {problem && <Notice title="Programs" message={problem} />}
-      <Sheet visible={showing && words !== null} title="Programs" onClose={() => setShowing(false)}>
+      <Sheet visible={showing && words !== null} title={words?.title ?? ''} onClose={() => setShowing(false)}>
         {words && (
           <ConfirmationCard
-            title={words.title}
             message={words.message}
             confirmLabel={words.confirm}
             cancelLabel={words.cancel}

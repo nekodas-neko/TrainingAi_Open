@@ -56,6 +56,8 @@ export function linkRefusalText(error: unknown, act: LinkAct, name: string): str
   if (act === 'send') {
     if (status === 409) {
       if (said.includes('already exists')) return `${name} already has a program with that name. Rename yours, then send it. Nothing was sent.`;
+      // The trainer's limit is on what they still hold, so waiting does not lift it.
+      if (said.includes('delete one')) return `${name} can’t hold any more of your programs. Ask ${name} to delete one, then send it. Nothing was sent.`;
       return `You’ve sent ${name} as many programs as you can for now. Try again later. Nothing was sent.`;
     }
     if (status === 413) return 'That is too big to send. Nothing was sent.';
@@ -65,12 +67,26 @@ export function linkRefusalText(error: unknown, act: LinkAct, name: string): str
 }
 
 /**
- * What is in flight or already sent, per signed-in account: it outlives the screen that started it. The
- * sends that may have arrived are also kept on the phone, so a restart does not offer them as new.
+ * Why this program must not be sent on, or null. The list on screen may be a saved one, so what was sent to
+ * you is read again. The list stays on screen while it is read.
+ */
+export async function whyNotSendable(resources: WorkoutResources, programId: string): Promise<string | null> {
+  resources.invalidate([friendProgramsSpec.path], undefined, { background: true });
+  await resources.load(friendProgramsSpec);
+  const read = resources.state(friendProgramsSpec);
+  if (read.error || !read.data) return UNCHECKED_LINE;
+  return receivedProgramIds(read.data).includes(programId) ? NOT_YOURS_LINE : null;
+}
+
+/**
+ * What is in flight or already sent, per signed-in account: it outlives the screen that started it. It is
+ * also kept on the phone, so a restart does not offer as new what went or may have gone.
  */
 type Store = { running: boolean; sends: Map<string, SendMark>; listeners: Set<() => void>; version: number; loaded?: Promise<void> };
-const UNANSWERED_KEY = 'programs.unanswered-sends';
-const unansweredSchema = z.array(z.string());
+const SENDS_KEY = 'programs.sends';
+/** The newest sends kept on the phone; an older one is offered as new again. */
+export const SENDS_KEPT = 100;
+const sendsSchema = z.array(z.object({ key: z.string(), mark: z.enum(['sent', 'unanswered']) }));
 const stores = new WeakMap<WorkoutResources, Store>();
 function storeOf(resources: WorkoutResources): Store {
   let store = stores.get(resources);
@@ -86,6 +102,8 @@ export class ProgramLinkActions {
   constructor(
     private resources: WorkoutResources,
     private offline: () => boolean = () => connectivity.isOffline(),
+    /** A program made on the phone changes its id when it uploads. */
+    private resolve: (programId: string) => string = (id) => id,
   ) {}
 
   subscribe = (listener: () => void) => {
@@ -96,8 +114,18 @@ export class ProgramLinkActions {
 
   version = () => storeOf(this.resources).version;
 
+  /** The key this send is held under, which may carry the id the program had before it uploaded. */
+  private keyFor(friendId: string, programId: string): string {
+    const prefix = sendKey(friendId, '');
+    const want = this.resolve(programId);
+    for (const key of storeOf(this.resources).sends.keys()) {
+      if (key.startsWith(prefix) && this.resolve(key.slice(prefix.length)) === want) return key;
+    }
+    return sendKey(friendId, programId);
+  }
+
   mark(friendId: string, programId: string): SendMark | undefined {
-    return storeOf(this.resources).sends.get(sendKey(friendId, programId));
+    return storeOf(this.resources).sends.get(this.keyFor(friendId, programId));
   }
 
   private announce() {
@@ -106,12 +134,12 @@ export class ProgramLinkActions {
     store.listeners.forEach((listener) => listener());
   }
 
-  /** Reads the sends a restart left without an answer, once per account. */
+  /** Reads what a restart would otherwise forget, once per account. */
   hydrate(): Promise<void> {
     const store = storeOf(this.resources);
-    store.loaded ??= this.resources.draft(UNANSWERED_KEY, unansweredSchema).then(
-      (keys) => {
-        for (const key of keys ?? []) if (!store.sends.has(key)) store.sends.set(key, 'unanswered');
+    store.loaded ??= this.resources.draft(SENDS_KEY, sendsSchema).then(
+      (kept) => {
+        for (const { key, mark } of kept ?? []) if (!store.sends.has(key)) store.sends.set(key, mark);
         this.announce();
       },
       () => undefined,
@@ -121,8 +149,9 @@ export class ProgramLinkActions {
 
   private setMark(key: string, mark: SendMark | null) {
     const store = storeOf(this.resources);
+    store.sends.delete(key);
+    // Set again at the end, so the newest are the ones kept.
     if (mark) store.sends.set(key, mark);
-    else store.sends.delete(key);
     return this.keep();
   }
 
@@ -138,8 +167,8 @@ export class ProgramLinkActions {
     const store = storeOf(this.resources);
     this.announce();
     // A send still on its way counts as unanswered: the app may be closed before it is answered.
-    const open = [...store.sends].filter(([, held]) => held !== 'sent').map(([held]) => held);
-    await this.resources.saveDraft(UNANSWERED_KEY, open).catch(() => undefined);
+    const kept = [...store.sends].slice(-SENDS_KEPT).map(([key, held]) => ({ key, mark: held === 'sending' ? 'unanswered' : held }));
+    await this.resources.saveDraft(SENDS_KEY, kept).catch(() => undefined);
   }
 
   private async write(act: LinkAct, name: string, ...args: Parameters<WorkoutResources['write']>): Promise<unknown> {
@@ -203,31 +232,24 @@ export class ProgramLinkActions {
     });
   }
 
-  /** The list on screen may be a saved one, so what was sent to you is read again before anything goes. */
-  private async checkOwn(programId: string) {
-    this.resources.invalidate([friendProgramsSpec.path], undefined, { background: true });
-    await this.resources.load(friendProgramsSpec);
-    const read = this.resources.state(friendProgramsSpec);
-    if (read.error || !read.data) throw new Error(UNCHECKED_LINE);
-    if (receivedProgramIds(read.data).includes(programId)) throw new Error(NOT_YOURS_LINE);
-  }
-
   /**
    * Send your own program to a friend. A send that got no answer, or that already went, is repeated only
-   * with `again`: a second copy would arrive under a numbered name without a word to anyone.
+   * with `again`: a second copy would arrive under a numbered name without a word to anyone. True when
+   * the server said it went.
    */
-  async send(friendId: string, name: string, programId: string, body: AssignProgramBody, again = false): Promise<void> {
-    const key = sendKey(friendId, programId);
+  async send(friendId: string, name: string, programId: string, body: AssignProgramBody, again = false): Promise<boolean> {
     await this.hydrate();
+    const key = this.keyFor(friendId, programId);
     const before = this.mark(friendId, programId);
-    if (before === 'sending' || (before && !again)) return;
+    if (before === 'sending' || (before && !again)) return false;
     const checked = AssignProgramBodySchema.parse(body);
     if (this.offline()) throw new Error(OFFLINE.send);
     // Marked before the first wait, so a second tap finds it.
     const marked = this.setMark(key, 'sending');
     try {
       await marked;
-      await this.checkOwn(programId);
+      const problem = await whyNotSendable(this.resources, programId);
+      if (problem) throw new Error(problem);
     } catch (error) {
       await this.setMark(key, before ?? null);
       throw error;
@@ -236,10 +258,11 @@ export class ProgramLinkActions {
       const answer = await this.resources.write('POST', `/api/trainer/trainees/${z.uuid().parse(friendId)}/programs`, checked);
       z.object({ ok: z.literal(true), assignmentId: z.string() }).parse(answer);
       await this.setMark(key, 'sent');
+      return true;
     } catch (error) {
       const lost = unconfirmed(error) && !(error instanceof Error && NOT_SENT_MESSAGES[error.message]);
       await this.setMark(key, lost ? 'unanswered' : (before ?? null));
-      if (lost) return;
+      if (lost) return false;
       // Ended, or the friendship did: the row must stop offering it.
       await this.reread();
       throw new Error(linkRefusalText(error, 'send', name), { cause: error });

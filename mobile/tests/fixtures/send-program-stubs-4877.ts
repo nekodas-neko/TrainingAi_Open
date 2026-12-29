@@ -2,7 +2,7 @@
 import { createElement as h, type ReactNode } from 'react';
 
 type Props = Record<string, any>;
-export const control = { undo: [] as string[] };
+export const control = { undo: [] as string[], reader: null as null | { origin: string; userId: string } };
 
 const box = ({ children, accessible, accessibilityLabel }: Props) =>
   h('div', accessible ? { 'aria-label': accessibilityLabel } : null, children);
@@ -23,7 +23,8 @@ export const ListRow = ({ title, subtitle, onPress, disabled, accessibilityLabel
 export const Notice = ({ message }: Props) => h('p', { role: 'alert' }, message);
 export const StateCard = ({ title, message, action, onAction }: Props) =>
   h('div', null, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
-export const Sheet = ({ visible, children }: Props) => (visible ? h('section', { 'data-sheet': true }, children) : null);
+export const Sheet = ({ visible, title, children }: Props) =>
+  visible ? h('section', { 'data-sheet': true }, h('h2', null, title), children) : null;
 export const ConfirmationCard = ({ title, message, confirmLabel, cancelLabel, onConfirm, onCancel, busy }: Props) =>
   h(
     'div',
@@ -48,8 +49,17 @@ export const useTheme = () => ({
 });
 
 // The provider's own platform pieces.
-export const useAccountContext = () => ({ dataReader: null });
-export const useLocalStorage = () => ({});
+export const useAccountContext = () => ({ dataReader: control.reader });
+// What this account keeps outside the resource layer, where "what I sent" lives.
+export const kept = new Map<string, string>();
+const scoped = {
+  get: async (k: string) => kept.get(k) ?? null,
+  set: async (k: string, v: string) => void kept.set(k, v),
+  remove: async (k: string) => void kept.delete(k),
+  keys: async () => [...kept.keys()],
+};
+export const useLocalStorage = () => ({ account: () => scoped });
+export const useTrialGateQuiet = () => 'on';
 export const useWorkoutContext = () => ({ timezone: 'UTC', invalidate: () => {} });
 export const randomUUID = () => '00000000-0000-4000-8000-000000000000';
 export const onResume = () => ({ remove() {} });

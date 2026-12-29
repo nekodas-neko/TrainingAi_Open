@@ -71,6 +71,7 @@ const sharedResources = {
     return answer.current(path, body);
   },
   invalidate: () => undefined,
+  state: (spec: { path: string }) => ({ data: reads.get(spec.path)?.data ?? null, error: reads.get(spec.path)?.error ?? null }),
   load: (spec: { path: string }) => {
     loaded.push(spec.path);
     return Promise.resolve(undefined);

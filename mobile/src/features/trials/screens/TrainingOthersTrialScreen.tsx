@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, ConfirmationCard, Pressable, Skeleton, Stack, StateCard } from '../../../shared/ui';
+import { AppButton, AppText, Card, ConfirmationCard, Notice, Pressable, Skeleton, Stack, StateCard } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { programSpec, type SavedProgram } from '../../workouts/data/models';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
@@ -14,6 +14,7 @@ import { SaveFailedNote } from '../components/SaveFailedNote';
 import { ReviewAndSend } from '../components/SendProgram';
 import { PickProgram } from '../../programs/send/SendParts';
 import { friendProgramsSpec, receivedProgramIds } from '../../social/data/program-links';
+import { whyNotSendable } from '../../social/data/ProgramLinkActions';
 import { SentSinceCard } from '../components/SentSinceCard';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { TraineeReader, type TraineeAnswer, type TraineeReport } from '../components/TraineeReader';
@@ -174,6 +175,7 @@ export function TrainingOthersTrialScreen({
   // By program and name, for as long as the screen lives: picking another never forgets that a send got no answer.
   const [results, setResults] = useState<Record<string, Record<string, SendResult>>>({});
   const [sending, setSending] = useState(false);
+  const [notSent, setNotSent] = useState<string | null>(null);
   const busy = useRef(false);
   // The list as it stands now, for the person-by-person check made just before each send.
   const latest = useRef(accepted);
@@ -187,9 +189,16 @@ export function TrainingOthersTrialScreen({
     if (!actions || !body || !chosen || busy.current || recipients.length === 0) return;
     busy.current = true;
     setSending(true);
+    setNotSent(null);
     const key = resultKey;
     const programId = chosen.id!;
     try {
+      // A friend may have sent this very program since the list was read (#4877).
+      const problem = resources ? await whyNotSendable(resources, programId) : null;
+      if (problem) {
+        setNotSent(problem);
+        return;
+      }
       await sendToSeveral({
         actions,
         recipients,
@@ -223,6 +232,7 @@ export function TrainingOthersTrialScreen({
     if (tickedFor.current && tickedFor.current !== id) setTicked([]);
     tickedFor.current = id;
     setNothingToSend(null);
+    setNotSent(null);
     setChosenId(id);
   };
   /** Whether they already have this program: one of that name is in their account, or this screen sent it. */
@@ -498,19 +508,23 @@ export function TrainingOthersTrialScreen({
     >
       {() =>
         chosen ? (
-          <ReviewAndSend
-            program={chosen}
-            trainees={accepted}
-            ticked={ticked}
-            results={byId}
-            sending={sending}
-            canSend={!!actions}
-            onTick={tick}
-            onSend={(recipients) => void send(recipients)}
-            onBack={() => setChosenId(null)}
-          />
+          <>
+            {notSent ? <Notice title="Send a program" message={notSent} /> : null}
+            <ReviewAndSend
+              program={chosen}
+              trainees={accepted}
+              ticked={ticked}
+              results={byId}
+              sending={sending}
+              canSend={!!actions}
+              onTick={tick}
+              onSend={(recipients) => void send(recipients)}
+              onBack={() => setChosenId(null)}
+            />
+          </>
         ) : (
           <>
+            {notSent ? <Notice title="Send a program" message={notSent} /> : null}
             {nothingToSend ? <AppText accessibilityRole="alert">{nothingToSend}</AppText> : null}
             <PickProgram programs={mine!} onPick={pickProgram} openPrograms={openPrograms} />
           </>

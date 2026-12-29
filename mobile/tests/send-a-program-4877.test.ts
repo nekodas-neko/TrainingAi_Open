@@ -5,7 +5,7 @@ import { ApiError, createApiClient } from '../src/features/account/api/client.ts
 import type { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { ALEX, ME, SAM, connect, friendship, link, program, received, reset, server } from './fixtures/send-program-server-4877.ts';
-import { control } from './fixtures/send-program-stubs-4877.ts';
+import { control, kept } from './fixtures/send-program-stubs-4877.ts';
 
 // #4877: a person sends a program to a friend. The screens are the app's own, over its own data layer.
 const stubs = here('./send-program-stubs-4877.ts');
@@ -18,6 +18,7 @@ const dom = await loadDom([
   { from: src('social/components/ProgramLinkRows.tsx'), to: stubs, specifiers: [UI] },
   { from: src('social/screens/FriendSendProgramScreen.tsx'), to: stubs, specifiers: [UI, THEME] },
   { from: src('programs/send/SendParts.tsx'), to: stubs, specifiers: [UI, THEME] },
+  { from: src('trials/data/useSentRecorder.ts'), to: stubs, specifiers: ['../../../core/storage/StorageProvider', '../../account/AccountProvider', './useTrials'] },
   { from: src('social/components/WaitingCard.tsx'), to: stubs, specifiers: [UI, THEME, '../../trials/components/ChallengeCards'] },
   {
     from: src('programs/ProgramsScreen.tsx'),
@@ -33,7 +34,7 @@ const { WaitingCard } = await import('../src/features/social/components/WaitingC
 const { useWaiting } = await import('../src/features/social/data/useWaiting.ts');
 const { ProgramsScreen } = await import('../src/features/programs/ProgramsScreen.tsx');
 const { SocialActions } = await import('../src/features/social/data/SocialActions.ts');
-const { linkRefusalText, ProgramLinkActions } = await import('../src/features/social/data/ProgramLinkActions.ts');
+const { linkRefusalText, ProgramLinkActions, SENDS_KEPT } = await import('../src/features/social/data/ProgramLinkActions.ts');
 
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
@@ -92,6 +93,8 @@ beforeEach(async () => {
   reset();
   connectivity.reached();
   control.undo.length = 0;
+  control.reader = null;
+  kept.clear();
   opened = 0;
   resources = connect();
 });
@@ -126,6 +129,7 @@ test('the first time asks first, once, and says it is waiting', async () => {
   await profile();
   assert.match(text(), /Send a programSam is asked the first time/);
   await press(ASK_ROW);
+  assert.doesNotMatch(doc().querySelector('[data-sheet]')!.textContent!, /^Programs/);
   assert.match(text(), /Ask Sam first\?Sam has to say yes once before you can send programs\. After that you just pick one and send it\.Ask SamNot now/);
   await press('Not now');
   assert.deepEqual(writes(), []);
@@ -267,6 +271,81 @@ test('a restart does not forget a send that may have arrived', async () => {
   assert.match(text(), /it may have arrived/);
   assert.ok(!named('Send Upper Lower to Sam'));
   assert.equal(server.sent.length, 1);
+});
+
+const BODY = { program: { name: 'Upper Lower', sessions: [{ name: 'Day A', position: 0, exercises: [{ exerciseName: 'Squat', position: 0 }] }] } } as never;
+
+test('a restart does not forget a confirmed send', async () => {
+  own();
+  const disk = new Map<string, string>();
+  resources = connect(ME, disk);
+  await sendScreen();
+  await press('Choose Upper Lower');
+  await press('Send Upper Lower to Sam');
+  await leave();
+  resources = connect(ME, disk);
+  await sendScreen();
+  await press('Choose Upper Lower');
+  assert.match(text(), /Sent to Sam\. It arrives switched off\./);
+  assert.ok(!named('Send Upper Lower to Sam'));
+  await dom.act(async () => void (await new ProgramLinkActions(resources).send(SAM, 'Sam', program(1, '').id, BODY)));
+  assert.equal(server.sent.length, 1);
+  await press('Send Upper Lower to Sam again');
+  assert.match(text(), /Send it again\?Sam gets a second copy\./);
+  assert.doesNotMatch(text(), /If the first one/);
+});
+
+test('only the newest sends are kept', async () => {
+  own();
+  const disk = new Map<string, string>();
+  resources = connect(ME, disk);
+  await resources.saveDraft('programs.sends', Array.from({ length: SENDS_KEPT + 20 }, (_, n) => ({ key: `${SAM}\u0000old-${n}`, mark: 'sent' })));
+  await dom.act(async () => void (await new ProgramLinkActions(resources).send(SAM, 'Sam', program(1, '').id, BODY)));
+  const held = (await resources.draft('programs.sends', (await import('zod')).z.array((await import('zod')).z.object({ key: (await import('zod')).z.string() }))))!;
+  assert.equal(held.length, SENDS_KEPT);
+  assert.equal(held.at(-1)!.key, `${SAM}\u0000${program(1, '').id}`);
+});
+
+test('a program sent before it uploaded stays marked under its new id', async () => {
+  own();
+  const uploaded = new Map<string, string>();
+  const actions = new ProgramLinkActions(resources, () => false, (id) => uploaded.get(id) ?? id);
+  await dom.act(async () => void (await actions.send(SAM, 'Sam', 'local-1', BODY)));
+  uploaded.set('local-1', program(1, '').id);
+  assert.equal(actions.mark(SAM, program(1, '').id), 'sent');
+  await dom.act(async () => void (await actions.send(SAM, 'Sam', program(1, '').id, BODY)));
+  assert.equal(server.sent.length, 1);
+});
+
+test('a send to someone you train is kept in what you sent', async () => {
+  own();
+  server.links = [];
+  const relationship = '50000000-0000-4000-8000-000000000001';
+  server.trainers = [{ id: relationship, trainerId: ME, traineeId: SAM, status: 'accepted' }];
+  control.reader = { origin: 'https://example.com', userId: ME };
+  await sendScreen();
+  await press('Choose Upper Lower');
+  await press('Send Upper Lower to Sam');
+  await settle();
+  const record = JSON.parse(kept.get('trials.sent-record.v1') ?? '{}');
+  assert.equal(record[relationship]?.[0].body.program.name, 'Upper Lower');
+});
+
+test('a send to a friend you do not train is not kept there', async () => {
+  own();
+  control.reader = { origin: 'https://example.com', userId: ME };
+  await sendScreen();
+  await press('Choose Upper Lower');
+  await press('Send Upper Lower to Sam');
+  await settle();
+  assert.equal(kept.size, 0);
+});
+
+test('the two caps each say what lifts them', async () => {
+  const trainer = linkRefusalText(new ApiError(409, undefined, undefined, undefined, false, 'This person already has 10 of your programs. Ask them to delete one first.'), 'send', 'Sam');
+  assert.equal(trainer, 'Sam can’t hold any more of your programs. Ask Sam to delete one, then send it. Nothing was sent.');
+  const friend = linkRefusalText(new ApiError(409, undefined, undefined, undefined, false, 'You have sent this friend 10 programs in the last 30 days. Try again later.'), 'send', 'Sam');
+  assert.match(friend, /for now\. Try again later/);
 });
 
 test('what was remembered about a send goes with the friendship', async () => {

@@ -30,7 +30,7 @@ export type ProgramLink = z.infer<typeof programLinkSchema>;
 
 // Only what says who may send to whom: no name or picture of a trainer or trainee is kept by these views,
 // which the Trial's switch-off does not reach.
-const trainerStanding = z.object({ trainerId: z.string(), traineeId: z.string().nullable(), status: z.string() });
+const trainerStanding = z.object({ id: z.string(), trainerId: z.string(), traineeId: z.string().nullable(), status: z.string() });
 
 export const programLinksSpec = {
   path: '/api/trainer/relationships',
@@ -70,14 +70,16 @@ export const receivedProgramIds = (data: z.infer<typeof friendProgramsSpec.schem
   [...data.assignments, ...(data.fromFriends ?? [])].flatMap((row) => [row.programId, resolve(row.programId)]);
 
 /** `none`: not asked (or it ended). `trainer`: already allowed by a link that is not this one. */
-export type SendStanding = { state: 'none' | 'asked' | 'trainer' } | { state: 'accepted'; link: ProgramLink };
+export type SendStanding =
+  | { state: 'none' | 'asked' }
+  | { state: 'trainer'; relationship: { id: string; traineeId: string } }
+  | { state: 'accepted'; link: ProgramLink };
 
 /** Where you stand with sending this friend a program, or null when the server has no such thing. */
 export function sendStanding(data: ProgramLinksData | null, me: string | null, friendId: string): SendStanding | null {
   if (!data?.programLinks || !me) return null;
-  if (data.asTrainer.some((row) => row.trainerId === me && row.traineeId === friendId && row.status === 'accepted')) {
-    return { state: 'trainer' };
-  }
+  const training = data.asTrainer.find((row) => row.trainerId === me && row.traineeId === friendId && row.status === 'accepted');
+  if (training) return { state: 'trainer', relationship: { id: training.id, traineeId: friendId } };
   const link = data.programLinks.sending.find((row) => row.senderId === me && row.receiverId === friendId && row.status !== 'revoked');
   if (!link) return { state: 'none' };
   return link.status === 'accepted' ? { state: 'accepted', link } : { state: 'asked' };

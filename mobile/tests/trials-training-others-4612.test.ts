@@ -323,6 +323,22 @@ test('a saved friends’ list that could not be read again offers nothing (#4877
   assert.ok(!named('Choose Test Base'));
 });
 
+test('a program a friend sent while the list was up is not sent on (#4877)', async () => {
+  full();
+  await mount();
+  await click('Send a program');
+  await click('Choose Test Base');
+  await click('Aroha Test');
+  // It arrives now; the screen has not read it yet.
+  read(ASSIGNED, {
+    assignments: [],
+    fromFriends: [{ assignmentId: 'f', programId: pid(1), name: 'Test Base', isActive: false, assignedAt: '2026-12-17T01:00:00.000Z', sender: { id: null, displayName: null, name: null, avatar: null } }],
+  });
+  await click('Send to 1 person');
+  assert.deepEqual(writes, []);
+  assert.match(text(), /That program was sent to you/);
+});
+
 test('the list still loading or failed is never "nobody", and its Retry reads it again', async () => {
   reads.set(RELATIONSHIPS, { loading: true });
   await mount();
