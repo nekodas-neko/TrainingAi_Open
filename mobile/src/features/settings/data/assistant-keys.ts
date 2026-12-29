@@ -1,5 +1,6 @@
 // #5019 — what the screen reads from and says about `/api/assistant-keys`. Nothing here keeps,
 // logs or reports anything: a new key passes through `readNewKey` and stays with its caller.
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { ASSISTANT_AREAS, ASSISTANT_KEY_RE, type AssistantArea } from '@trainingai/shared/assistant/key';
 import { timeAgo } from '@trainingai/shared/format/time-ago';
 import { ApiError, isNothingToAnswer } from '../../account/api/client.ts';
@@ -97,11 +98,13 @@ const refused = (failure: unknown): failure is ApiError =>
   failure instanceof ApiError && failure.status >= 400 && failure.status < 500;
 
 export function listFailure(failure: unknown): string {
+  if (isClockFailure(failure)) return CLOCK_MESSAGE;
   if (failure instanceof ApiError && failure.status === 429) return 'Too many tries. Wait a minute and try again.';
   return 'Could not load your assistants. A connection is needed.';
 }
 
 export function createFailure(failure: unknown): { message: string; mayExist: boolean } {
+  if (isClockFailure(failure)) return { message: CLOCK_MESSAGE, mayExist: false };
   if (!refused(failure))
     return {
       message:
@@ -127,6 +130,7 @@ export const alreadyOff = (failure: unknown) => isNothingToAnswer(failure);
 export const keyTitle = (row: Pick<AssistantKeyRow, 'name' | 'last4'>) => `${row.name}, ending in ${row.last4}`;
 
 export function switchOffFailure(failure: unknown): string {
+  if (isClockFailure(failure)) return CLOCK_MESSAGE;
   if (failure instanceof ApiError && failure.status === 429) return 'Too many tries. Wait a minute and try again.';
   return 'Could not confirm it was switched off. A connection is needed; check the list and try again.';
 }

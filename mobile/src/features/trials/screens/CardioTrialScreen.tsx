@@ -98,7 +98,7 @@ export function CardioTrialScreen({ onBack }: { onBack: () => void }) {
       <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
     </Card>
   );
-  const failed = <ReadFailedCard title="Couldn’t load your activities" loading={logs.refreshing} onRetry={gate === 'failed' ? retry : logs.refresh} />;
+  const failed = <ReadFailedCard failure={logs.error} title="Couldn’t load your activities" loading={logs.refreshing} onRetry={gate === 'failed' ? retry : logs.refresh} />;
   return (
     <PageLayout
       title="Other cardio"

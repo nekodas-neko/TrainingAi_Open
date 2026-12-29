@@ -223,7 +223,7 @@ export function ChallengeCard({
         ) : board.data ? (
           <Rows rows={rows} metric={challenge.metric} />
         ) : board.error ? (
-          <InlineRetry message="Couldn’t load the scoreboard." onRetry={board.refresh} what="the scoreboard" />
+          <InlineRetry failure={board.error} message="Couldn’t load the scoreboard." onRetry={board.refresh} what="the scoreboard" />
         ) : (
           <Skeleton style={{ height: theme.sizes.touchTarget * 2 }} />
         )}

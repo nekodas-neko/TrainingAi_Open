@@ -35,7 +35,7 @@ export function YourCheersTab({
   }, [asOf, failed, markSeen, openedAt, seenAt]);
   if (!list.data) {
     return list.error ? (
-      <ReadFailedCard title="Couldn’t load your reactions" loading={list.refreshing} onRetry={list.refresh} />
+      <ReadFailedCard failure={list.error} title="Couldn’t load your reactions" loading={list.refreshing} onRetry={list.refresh} />
     ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -47,7 +47,7 @@ export function YourCheersTab({
   const isNew = (createdAt: string) => !openedAt.current || Date.parse(createdAt) > Date.parse(openedAt.current);
   return (
     <>
-      {list.error ? <InlineRetry message="Couldn’t update. This is the last copy." onRetry={list.refresh} what="your reactions" /> : null}
+      {list.error ? <InlineRetry failure={list.error} message="Couldn’t update. This is the last copy." onRetry={list.refresh} what="your reactions" /> : null}
       {rows.length === 0 ? (
         <StateCard title="No reactions yet" message="When a friend cheers a record or finished workout of yours, it shows here." />
       ) : (

@@ -1,3 +1,4 @@
+import { isClockFailure } from '../../../core/sync/clock.ts';
 import { z } from 'zod';
 import { ApiError } from '../../account/api/client';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources';
@@ -37,11 +38,13 @@ export async function confirmedCreate<T extends { id: string }>(
   try {
     await resources.connection.post(path, payload);
   } catch (cause) {
+    // #5303: a wrong date sends nothing, so there is nothing to confirm later.
     if (
-      cause instanceof ApiError &&
-      cause.status >= 400 &&
-      cause.status < 500 &&
-      cause.status !== 408
+      isClockFailure(cause) ||
+      (cause instanceof ApiError &&
+        cause.status >= 400 &&
+        cause.status < 500 &&
+        cause.status !== 408)
     ) {
       await resources.clearDraft(key);
     }

@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { z } from 'zod';
 import { reportError } from '../../../core/reporting/index.ts';
 import { ApiError } from '../../account/api/client.ts';
@@ -135,6 +136,7 @@ export class FriendMealLibraries {
 }
 
 function loadFailure(cause: unknown) {
+  if (isClockFailure(cause)) return CLOCK_MESSAGE;
   if (cause instanceof ApiError && cause.status === 429) {
     return 'Too many requests. Please wait a moment and try again.';
   }

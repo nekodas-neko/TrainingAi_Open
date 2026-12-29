@@ -63,7 +63,7 @@ export function LiftFactorsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !readiness || !times ? (
-            <ReadFailedCard title="Couldn’t load your sessions" loading={read.refreshing} onRetry={read.refresh} />
+            <ReadFailedCard failure={read.error} title="Couldn’t load your sessions" loading={read.refreshing} onRetry={read.refresh} />
           ) : (
             <>
               <SegmentedControl label="Group by" options={TABS} value={tab} onChange={setTab} />

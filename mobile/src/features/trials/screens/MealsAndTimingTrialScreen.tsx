@@ -40,7 +40,7 @@ export function MealsAndTimingTrialScreen({ onBack }: { onBack: () => void }) {
           {gate === 'off' ? (
             <TrialOff />
           ) : gate === 'failed' ? (
-            <ReadFailedCard title="Couldn’t load your meals" onRetry={retry} />
+            <ReadFailedCard failure={null} title="Couldn’t load your meals" onRetry={retry} />
           ) : (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

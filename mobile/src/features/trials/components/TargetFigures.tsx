@@ -34,7 +34,7 @@ export function TargetFigures({ today, refreshToken }: { today: string; refreshT
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
       </Card>
     ) : (
-      <ReadFailedCard title="Couldn’t load the figures" loading={board.refreshing} onRetry={refresh} />
+      <ReadFailedCard failure={[board, ...reads].map((read) => read.error)} title="Couldn’t load the figures" loading={board.refreshing} onRetry={refresh} />
     );
   }
   const sections = (['sessions', 'volume'] as const).map((metric) => sizerSection(metric, own as OwnWeek[], board.data!.entries));

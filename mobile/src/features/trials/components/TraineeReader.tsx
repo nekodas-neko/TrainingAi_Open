@@ -4,7 +4,7 @@ import type { TrialGate } from '../data/trial-state';
 import { useTrialResource } from '../data/useTrialResource';
 import type { TraineeRead } from '../data/training-others';
 
-export type TraineeAnswer = { read: TraineeRead; programs: readonly SentProgram[] | null; refreshing: boolean };
+export type TraineeAnswer = { read: TraineeRead; programs: readonly SentProgram[] | null; refreshing: boolean; failure?: string | null };
 export type TraineeReport = (traineeId: string, answer: TraineeAnswer | null, refresh: (() => void) | null) => void;
 
 /**
@@ -19,8 +19,8 @@ export function TraineeReader({ traineeId, gate, report }: { traineeId: string; 
   const state: TraineeRead = failed ? 'failed' : programs ? 'read' : 'reading';
   const refreshing = read.refreshing;
   useEffect(() => {
-    report(traineeId, { read: state, programs, refreshing }, refresh);
-  }, [traineeId, state, programs, refreshing, refresh, report]);
+    report(traineeId, { read: state, programs, refreshing, failure: read.error }, refresh);
+  }, [traineeId, state, programs, refreshing, read.error, refresh, report]);
   useEffect(() => () => report(traineeId, null, null), [traineeId, report]);
   return null;
 }

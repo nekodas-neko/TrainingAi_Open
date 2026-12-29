@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { z } from 'zod';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
@@ -93,7 +94,7 @@ export function YearReviewScreen({
             <StateCard
               error
               title="Couldn’t load your year"
-              message="Check your connection and try again."
+              message={failureLine(state.error, 'Check your connection and try again.')}
               action="Retry"
               loading={state.loading || state.refreshing}
               onAction={state.refresh}

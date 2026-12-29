@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock.ts';
 import { numberFromTyped } from '../../../shared/decimal-input';
 import { mealTypeSubtitle, movedMealIds } from '../data/meal-type-rows';
 import { targetsPayload } from '../data/targets-payload.ts';
@@ -80,9 +81,12 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
       setError(
         cause instanceof ApiError && cause.status === 409
           ? 'This group has food entries. Move them to another group before deleting it.'
-          : remove !== null
-            ? 'Could not delete this meal group. Check your connection and try again.'
-            : 'Could not save. Your draft is preserved; retry when connected.',
+          : failureLine(
+              cause,
+              remove !== null
+                ? 'Could not delete this meal group. Check your connection and try again.'
+                : 'Could not save. Your draft is preserved; retry when connected.',
+            ),
       );
     } finally {
       setBusy(false);

@@ -85,7 +85,7 @@ export function SessionTimingTrialScreen({ onBack }: { onBack: () => void }) {
               {catalog && sessions.length === 0 ? (
                 <AppText tone="muted">No program yet. Once your program has sessions, how long each one runs shows here.</AppText>
               ) : !lengths.data && lengths.error ? (
-                <ReadFailedCard title="Couldn’t load your session lengths" actionLabel="Retry session lengths" loading={lengths.refreshing} onRetry={lengths.refresh} />
+                <ReadFailedCard failure={lengths.error} title="Couldn’t load your session lengths" actionLabel="Retry session lengths" loading={lengths.refreshing} onRetry={lengths.refresh} />
               ) : !session || !length || !row ? (
                 waiting
               ) : (
@@ -115,7 +115,7 @@ export function SessionTimingTrialScreen({ onBack }: { onBack: () => void }) {
               )}
               {!timing.data ? (
                 timing.error ? (
-                  <ReadFailedCard title="Couldn’t load where the time went" actionLabel="Retry session time" loading={timing.refreshing} onRetry={timing.refresh} />
+                  <ReadFailedCard failure={timing.error} title="Couldn’t load where the time went" actionLabel="Retry session time" loading={timing.refreshing} onRetry={timing.refresh} />
                 ) : (
                   waiting
                 )

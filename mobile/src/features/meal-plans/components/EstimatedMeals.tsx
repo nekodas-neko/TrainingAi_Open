@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
 import { TouchSurface } from '../../../shared/ui/TouchSurface';
@@ -277,7 +278,7 @@ function Picker({
         </Card>
       ) : (
         <AppText tone="muted">
-          {usual.loading ? 'Loading…' : usual.error ? 'Could not load these.' : 'Nothing yet.'}
+          {usual.loading ? 'Loading…' : usual.error ? failureLine(usual.error, 'Could not load these.') : 'Nothing yet.'}
         </AppText>
       )}
       {fromPlan.length > 0 && (

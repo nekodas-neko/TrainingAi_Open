@@ -1,7 +1,7 @@
 import { AI_DAILY_LIMIT_MESSAGE, AI_PAUSED_CODE, AI_PAUSED_MESSAGE, aiPausedMessage } from '@trainingai/shared/ai-paused-notice';
 import { reportError } from '../../../core/reporting/index.ts';
 import { connectivity } from '../../../core/sync/Connectivity.ts';
-import { EXPIRED_LIMITS, isClockFarOff, type ClockLimits } from '../../../core/sync/clock.ts';
+import { EXPIRED_LIMITS, failureLine, isClockFarOff, type ClockLimits } from '../../../core/sync/clock.ts';
 import { isAllowedLocalHttp } from '../../../core/network/local-backend.ts';
 import { REFRESH_TOKEN_RE } from '@trainingai/shared/auth/refresh-token';
 import { APP_BUILD_HEADER, APP_VERSION_HEADER } from '@trainingai/shared/native-min-build';
@@ -142,7 +142,7 @@ export function aiFailureText(error: unknown, fallback: string): string {
   // A Coach reply that fails after the stream opened arrives as an error part holding the sentence.
   if (error instanceof Error && error.message === AI_DAILY_LIMIT_MESSAGE) return AI_DAILY_LIMIT_MESSAGE;
   if (error instanceof Error && error.message === AI_PAUSED_MESSAGE) return AI_PAUSED_MESSAGE;
-  return fallback;
+  return failureLine(error, fallback);
 }
 /**
  * #3724. This build's versionCode and versionName, read from the installed APK, sent on every call

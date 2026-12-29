@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../sync/clock.ts';
 import { ErrorReporter, type ReportContext } from './ErrorReporter.ts';
 import { failureReason, isNetworkFailure, looksRaw } from './scrub.ts';
 import { clock, jsStartedAt } from './start-clock.ts';
@@ -16,6 +17,7 @@ export function reportError(error: unknown, context?: ReportContext): void {
 /** A notice that keeps a short reason, so a screenshot says what failed; also reports the error. */
 export function failureNotice(notice: string, error: unknown, context?: ReportContext): string {
   reportError(error, context);
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   return `${notice} (${failureReason(error)})`;
 }
 
@@ -25,6 +27,7 @@ export function failureNotice(notice: string, error: unknown, context?: ReportCo
  * plus a short reason, never the raw text. Only the second kind is reported.
  */
 export function plainNotice(fallback: string, error: unknown, context?: ReportContext): string {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof Error && error.message && !isNetworkFailure(error) && !looksRaw(error.message)) {
     return error.message;
   }

@@ -60,8 +60,8 @@ export function AffectsMyNightTrialScreen({ onBack }: { onBack: () => void }) {
       <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
     </Card>
   );
-  const failed = (title: string) => <ReadFailedCard title={title} loading={refreshing} onRetry={refresh} />;
-  const noSleep = sleep.error && !sleep.data ? <InlineRetry message="Couldn’t load your sleep, so sleep hours are missing." onRetry={sleep.refresh} what="sleep hours" /> : null;
+  const failed = (title: string) => <ReadFailedCard failure={reads.map((read) => read.error)} title={title} loading={refreshing} onRetry={refresh} />;
+  const noSleep = sleep.error && !sleep.data ? <InlineRetry failure={sleep.error} message="Couldn’t load your sleep, so sleep hours are missing." onRetry={sleep.refresh} what="sleep hours" /> : null;
   const sleepWaiting = !sleep.data && !sleep.error ? <AppText variant="caption" tone="muted">Sleep hours are still loading.</AppText> : null;
   const lines = (items: readonly string[]) => items.map((line) => <AppText key={line} tone="muted">{line}</AppText>);
   const rowsCard = (rows: readonly NightRow[], heading: string) => (

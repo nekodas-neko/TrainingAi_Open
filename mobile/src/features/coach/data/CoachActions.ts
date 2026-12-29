@@ -1,3 +1,4 @@
+import { failureLine, isClockFailure } from '../../../core/sync/clock.ts';
 import { COACH_TARGET_GONE_TEXT } from '@trainingai/shared/coach/patch';
 import { z } from 'zod';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
@@ -38,6 +39,7 @@ const NOT_APPLIED_TEXT = 'This change was not applied. Tap Apply to try again.';
 /** The server may have written even though no clean answer came back: no response, a 5xx, a
  *  timeout, or a 200 the phone could not read. A 4xx is the server refusing before any write. */
 function outcomeUnknown(failure: unknown) {
+  if (isClockFailure(failure)) return false;
   if (!(failure instanceof ApiError)) return true;
   return failure.status === 0 || failure.status === 408 || failure.status >= 500;
 }
@@ -185,8 +187,8 @@ export class CoachActions {
     let preview;
     try {
       preview = await this.preview(patch);
-    } catch {
-      throw new CoachApplyOutcomeError('unknown', UNKNOWN_TEXT);
+    } catch (error) {
+      throw new CoachApplyOutcomeError('unknown', failureLine(error, UNKNOWN_TEXT));
     }
     // #5149: a deleted target measures nothing, so it says nothing about whether the write landed.
     if (preview.gone) throw new CoachApplyOutcomeError('unknown', UNKNOWN_TEXT);

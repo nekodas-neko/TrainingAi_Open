@@ -69,7 +69,7 @@ export function EatNextTrialScreen({ onBack }: { onBack: () => void }) {
       <Card>
         <AppText variant="heading">From foods you log</AppText>
         {!usual.data ? (
-          usual.error ? <InlineRetry message="Couldn’t load your foods." onRetry={usual.refresh} what="foods you log" /> : waiting
+          usual.error ? <InlineRetry failure={usual.error} message="Couldn’t load your foods." onRetry={usual.refresh} what="foods you log" /> : waiting
         ) : rows.length === 0 ? (
           <AppText tone="muted">No food or saved meal you have logged at least twice has protein in its usual portion yet.</AppText>
         ) : (
@@ -93,7 +93,7 @@ export function EatNextTrialScreen({ onBack }: { onBack: () => void }) {
         ) : !next ? (
           <AppText tone="muted">No session planned. When a program session is next, the foods you ate before its last workouts show here.</AppText>
         ) : !answer ? (
-          before.error ? <InlineRetry message="Couldn’t load what you ate before it." onRetry={before.refresh} what="food before your session" /> : waiting
+          before.error ? <InlineRetry failure={before.error} message="Couldn’t load what you ate before it." onRetry={before.refresh} what="food before your session" /> : waiting
         ) : answer.workouts === 0 ? (
           <AppText tone="muted">{PRE_SESSION_EMPTY(next.name)}</AppText>
         ) : (
@@ -130,7 +130,7 @@ export function EatNextTrialScreen({ onBack }: { onBack: () => void }) {
           {gate === 'off' ? (
             <TrialOff />
           ) : nothingRead ? (
-            <ReadFailedCard title="Couldn’t load your foods" loading={refreshing} onRetry={refresh} />
+            <ReadFailedCard failure={reads.map((read) => read.error)} title="Couldn’t load your foods" loading={refreshing} onRetry={refresh} />
           ) : (
             <>
               {/* One TalkBack stop, except when it holds the Retry, which has to be reached on its own. */}
@@ -138,7 +138,7 @@ export function EatNextTrialScreen({ onBack }: { onBack: () => void }) {
                 <Stack gap="xs">
                   <AppText variant="heading">Protein to go today</AppText>
                   {unopened ? (
-                    <InlineRetry message={protein} what="today’s food log" onRetry={() => void store?.refreshAll(today, true)} />
+                    <InlineRetry failure={Object.values(nutrition.errors)} message={protein} what="today’s food log" onRetry={() => void store?.refreshAll(today, true)} />
                   ) : (
                     <AppText style={{ fontVariant: ['tabular-nums'] }}>{protein}</AppText>
                   )}

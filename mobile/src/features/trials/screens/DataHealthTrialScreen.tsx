@@ -101,7 +101,7 @@ export function DataHealthTrialScreen({ onBack }: { onBack: () => void }) {
         ) : null;
       })}
       {failed.length > 0 ? (
-        <InlineRetry message="Some of these days could not be read." what="day counts" onRetry={() => new Set(failed.map((entry) => entry.read)).forEach((read) => read.refresh())} />
+        <InlineRetry failure={failed.map((entry) => entry.read.error)} message="Some of these days could not be read." what="day counts" onRetry={() => new Set(failed.map((entry) => entry.read)).forEach((read) => read.refresh())} />
       ) : null}
       <AppText variant="caption" tone="muted">
         {checkins.data && !checkins.data.coverage ? `${NOT_COUNTED} ${COVERAGE_NOTE}` : COVERAGE_NOTE}

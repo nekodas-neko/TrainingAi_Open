@@ -55,7 +55,7 @@ function useTraineeReads() {
       if (!answer) return id in held ? without(held, id) : held;
       const was = held[id];
       // The same answer again changes nothing, or reporting it would draw the screen for ever.
-      const same = was && was.read === answer.read && was.programs === answer.programs && was.refreshing === answer.refreshing;
+      const same = was && was.read === answer.read && was.programs === answer.programs && was.failure === answer.failure && was.refreshing === answer.refreshing;
       return same ? held : { ...held, [id]: answer };
     });
   });
@@ -356,6 +356,7 @@ export function TrainingOthersTrialScreen({
                   entries={record.value[open.id] ?? []}
                   programs={mine ?? undefined}
                   theirs={answer}
+                  programsFailure={[programs.error, received.error]}
                   timezone={zone}
                   // Which programs are your own takes both lists, so either one failing stops the comparison.
                   onRetryPrograms={
@@ -411,7 +412,7 @@ export function TrainingOthersTrialScreen({
                 </Pressable>
                 {answer?.read === 'failed' ? (
                   <Stack style={{ paddingHorizontal: theme.spacing.md, paddingBottom: theme.spacing.md }}>
-                    <InlineRetry
+                    <InlineRetry failure={answer.failure}
                       message={`Couldn’t load the programs sent to ${shown.name}. Check your connection and try again.`}
                       label={`Retry ${shown.name}`}
                       onRetry={() => trainees.refreshOne(row.traineeId!)}
@@ -453,13 +454,14 @@ export function TrainingOthersTrialScreen({
           timezone={timezone}
           openPrograms={openPrograms}
           action={switching}
+          failure={[programs.error, received.error]}
           onRetry={() => {
             if (resources) void refreshProgramViews(resources);
           }}
         />
       )}
       {received.error && !received.data ? (
-        <InlineRetry message="The programs sent to you could not be read." onRetry={received.refresh} what="programs sent to you" />
+        <InlineRetry failure={received.error} message="The programs sent to you could not be read." onRetry={received.refresh} what="programs sent to you" />
       ) : null}
       {/* An accepted person who is open already shows these; with nobody accepted this is the only way to them. */}
       {open?.status === 'accepted' && open.traineeId ? null : (

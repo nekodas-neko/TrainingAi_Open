@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { z } from 'zod';
 import { OUTSIDE_SOURCES_NOTICE } from '@trainingai/shared/admin-wipe-copy';
 import { plural } from '@trainingai/shared/format/plural';
@@ -217,6 +218,7 @@ export function wipeRequest(kind: WipeKind, user: AdminUser, typedEmail: string)
 
 /** Plain sentences chosen from the status alone; the response's own text is never shown. */
 export function wipeFailure(kind: WipeKind, failure: unknown): string {
+  if (isClockFailure(failure)) return CLOCK_MESSAGE;
   const status = (failure as { status?: unknown } | null)?.status;
   const nothing = 'Nothing was removed.';
   if (status === 403)

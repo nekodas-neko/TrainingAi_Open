@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { useEffect, useState } from 'react';
 import { AppButton, AppText, Card, ConfirmationCard, Stack } from '../../../shared/ui';
 import { useActivities } from '../../activities/data/ActivityProvider';
@@ -62,6 +63,7 @@ function useSetAsideQueues(): SetAsideQueue[] {
       save: (item) => activityStore.saveKeptRecording(item.id),
       state: (item) =>
         item.unreadable ? 'failing' : activityRetryState(activityStore.getSnapshot(), item),
+      failure: () => activityStore.getSnapshot().error,
     });
   }
   for (const store of [
@@ -81,6 +83,10 @@ function useSetAsideQueues(): SetAsideQueue[] {
             ? discardHistoryChange(history.queue, activityStore, item.id, item.unreadable)
             : store.discardRejected(item.id, item.unreadable),
         state: (item) => store.retryState(item.id),
+        failure: () => {
+          const snapshot: { error?: unknown; message?: unknown } = store.getSnapshot();
+          return [snapshot.error, snapshot.message];
+        },
       });
     }
   }
@@ -91,6 +97,7 @@ function useSetAsideQueues(): SetAsideQueue[] {
         retry: (item) => device.retryRejected(item.id),
         discard: (item) => device.discardRejected(item.id),
         state: (item) => device.retryState(item.id),
+        failure: () => device.lastFailure(),
       });
     }
   }
@@ -154,9 +161,14 @@ export function SyncHealthCard() {
       for (const { item, queue } of retried) {
         await withDeadline(Promise.resolve(queue.retry(item)), SYNC_STEP_LIMIT_MS, RETRY_SLOW);
       }
-      setNotice(retryNotice(retried.map(({ item, queue }) => queue.state(item))));
+      setNotice(
+        retryNotice(
+          retried.map(({ item, queue }) => queue.state(item)),
+          retried.map(({ queue }) => queue.failure?.()),
+        ),
+      );
     } catch (cause) {
-      setNotice(cause instanceof Error && cause.message === RETRY_SLOW ? RETRY_SLOW : 'Retry failed');
+      setNotice(cause instanceof Error && cause.message === RETRY_SLOW ? RETRY_SLOW : failureLine(cause, 'Retry failed'));
     } finally {
       setBusy(false);
     }

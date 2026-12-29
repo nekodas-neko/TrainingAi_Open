@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { useState } from 'react';
 import { z } from 'zod';
 import {
@@ -150,7 +151,7 @@ function ClinicalForm({
         setError('Check the highlighted fields.');
       } else {
         setError(
-          'Could not save. Your draft is still here; check your connection and try again.',
+          failureLine(cause, 'Could not save. Your draft is still here; check your connection and try again.'),
         );
       }
     } finally {
@@ -265,7 +266,7 @@ export function ClinicalScreen({ onBack }: { onBack: () => void }) {
           ) : (
             <AppText variant="caption" tone="muted">
               {rmr.error
-                ? 'Could not load your tests.'
+                ? failureLine(rmr.error, 'Could not load your tests.')
                 : 'No test stored — your calorie target is using a predicted rate.'}
             </AppText>
           )}
@@ -284,7 +285,7 @@ export function ClinicalScreen({ onBack }: { onBack: () => void }) {
           ) : (
             <AppText variant="caption" tone="muted">
               {dexa.error
-                ? 'Could not load your scans.'
+                ? failureLine(dexa.error, 'Could not load your scans.')
                 : 'No scan stored — nothing is calibrating your scale’s body-fat reading.'}
             </AppText>
           )}

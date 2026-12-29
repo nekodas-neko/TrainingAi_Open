@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { plural } from '@trainingai/shared/format/plural';
 import { formatCount, formatVolumeKg } from '@trainingai/shared/format/number';
 import { daysBetweenDateStrs, formatDateDisplay } from '@trainingai/shared/date-utils';
@@ -194,6 +195,7 @@ const NOT_SENT: Record<string, string> = {
  * refusal nothing did; a failure that cannot tell whether the server applied it says so instead.
  */
 export function challengeRefusalText(error: unknown, act: ChallengeAct): string {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof TrainerRefusal) return error.message;
   if (unconfirmed(error)) {
     return act === 'create'

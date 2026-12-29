@@ -16,7 +16,7 @@ export function CompareAchievementsTab({ friendId, friendName, refreshToken }: {
   if (!profile.data) {
     return profile.error ? (
       <Card>
-        <InlineRetry message={`Couldn’t load ${friendName}’s achievements.`} onRetry={profile.refresh} what="the achievements" />
+        <InlineRetry failure={profile.error} message={`Couldn’t load ${friendName}’s achievements.`} onRetry={profile.refresh} what="the achievements" />
       </Card>
     ) : (
       <Card>
