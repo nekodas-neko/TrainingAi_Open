@@ -138,7 +138,7 @@ export function EatNextTrialScreen({ onBack }: { onBack: () => void }) {
                 <Stack gap="xs">
                   <AppText variant="heading">Protein to go today</AppText>
                   {unopened ? (
-                    <InlineRetry failure={null} message={protein} what="today’s food log" onRetry={() => void store?.refreshAll(today, true)} />
+                    <InlineRetry failure={Object.values(nutrition.errors)} message={protein} what="today’s food log" onRetry={() => void store?.refreshAll(today, true)} />
                   ) : (
                     <AppText style={{ fontVariant: ['tabular-nums'] }}>{protein}</AppText>
                   )}

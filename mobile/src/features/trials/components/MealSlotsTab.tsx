@@ -49,7 +49,7 @@ export function useMealSlotsTab(gate: TrialGate): MealsTab {
   const [draft, setDraft] = useState('');
   const dates = weekDates(today);
   // The meal types and the seven days come from the nutrition store the phone already holds: no request.
-  const { mealTypes, days, readingDays, readingMeals, refresh, loading } = useProteinReads(dates, gate);
+  const { mealTypes, days, readingDays, readingMeals, refresh, loading, errors } = useProteinReads(dates, gate);
   const view = mealTypes ? proteinView(mealTypes, days, today, threshold.grams) : null;
   const todayLogs = days[days.length - 1].logs;
   const bars = (rows: SlotRow[]) =>
@@ -108,7 +108,7 @@ export function useMealSlotsTab(gate: TrialGate): MealsTab {
               <AppText variant="label">{reachedText(view.weekReached, threshold.grams)} this week</AppText>
             ) : null}
             {!proteinUnread && unreadDays > 0 ? (
-              <InlineRetry failure={null}
+              <InlineRetry failure={errors}
                 message={`${unreadDays === 1 ? '1 day' : `${unreadDays} days`} could not be read, so the week covers fewer days.`}
                 label={PROTEIN_RETRY.days}
                 onRetry={refresh}
@@ -116,7 +116,7 @@ export function useMealSlotsTab(gate: TrialGate): MealsTab {
             ) : reading ? (
               <AppText tone="muted">Protein is still loading.</AppText>
             ) : proteinUnread ? (
-              <InlineRetry failure={null} message="Couldn’t load your meals, so protein is missing." label={PROTEIN_RETRY.meals} onRetry={refresh} />
+              <InlineRetry failure={errors} message="Couldn’t load your meals, so protein is missing." label={PROTEIN_RETRY.meals} onRetry={refresh} />
             ) : null}
             {calories.data ? null : calories.error ? (
               <InlineRetry failure={calories.error} message="Couldn’t load your calories." onRetry={calories.refresh} what="calories" />
@@ -170,7 +170,7 @@ export function useMealSlotsTab(gate: TrialGate): MealsTab {
                 {!todayLogs && todayReading ? (
                   <AppText tone="muted">Today is still loading.</AppText>
                 ) : !todayLogs ? (
-                  <InlineRetry failure={null} message="Today could not be read." label={PROTEIN_RETRY.today} onRetry={refresh} />
+                  <InlineRetry failure={errors} message="Today could not be read." label={PROTEIN_RETRY.today} onRetry={refresh} />
                 ) : view.today.length === 0 ? (
                   <AppText tone="muted">Nothing logged today yet.</AppText>
                 ) : (
