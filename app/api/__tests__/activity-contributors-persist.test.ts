@@ -55,6 +55,8 @@ const repoStub = () => ({
     upsertOuraDailyDerived:   repo.upsertDerived,
     insertErrorEvent:         async () => {},
 })
+// #3925: the Body Battery settle runs behind this route on the real repository; its own tests cover it.
+vi.mock('@/lib/health/body-battery-settle', () => ({ settleBodyBatteryDaysSoon: () => undefined }))
 vi.mock('@/lib/data', () => ({
   getRepository: async () => repoStub(),
   getRepositoryAsync: async () => repoStub(),
