@@ -6,7 +6,9 @@ import { invalidateNutritionWrite } from '@/lib/cache-groups'
 import { resolveLocalEatenAt } from './local-eaten-at'
 import { normalizeMealGroupName } from './meal-group-name'
 import { DEFAULT_TZ } from '../date-utils'
-import { ingredientsToEntries, scannedFoodSource, type NewFoodEntry } from './food-source'
+import {
+  ingredientsToEntries, logsOneFoodPerIngredient, scannedFoodSource, type NewFoodEntry,
+} from './food-source'
 
 export * from './food-source'
 
@@ -18,8 +20,8 @@ function r1(n: number) { return Math.round(n * 10) / 10 }
  * single foods stay as one entry.
  */
 export function scanResultToEntries(result: NutritionScanResult, quantity: number): NewFoodEntry[] {
-  if (result.ingredients && result.ingredients.length > 1) {
-    return ingredientsToEntries(result.ingredients, quantity)
+  if (logsOneFoodPerIngredient(result.ingredients)) {
+    return ingredientsToEntries(result.ingredients!, quantity)
   }
   return [{
     name: result.name,

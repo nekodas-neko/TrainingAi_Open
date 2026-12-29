@@ -142,9 +142,20 @@ export function ingredientToEntry(ing: NutritionIngredient): NewFoodEntry {
 export function planMealTotals(ingredients: NutritionIngredient[]): {
   servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number
 } {
+  const totals = loggedEntriesTotals(splitLoggableIngredients(ingredients).kept.map(ingredientToEntry))
+  const servingSizeG = ingredients.reduce((sum, i) => sum + Math.max(0, Number(i.weightG) || 0), 0)
+  return { servingSizeG: Math.round(servingSizeG), ...totals }
+}
+
+/**
+ * #5294, #5331. What these entries will count as once saved: each repaired as the save repairs it
+ * (`sanitiseFoodItemNutrition`), each log row rounded as the diary rounds it, and the rows added.
+ */
+export function loggedEntriesTotals(entries: NewFoodEntry[]): {
+  calories: number; proteinG: number; carbsG: number; fatG: number
+} {
   let calories = 0, proteinG = 0, carbsG = 0, fatG = 0
-  for (const ing of splitLoggableIngredients(ingredients).kept) {
-    const entry = ingredientToEntry(ing)
+  for (const entry of entries) {
     const food = sanitiseFoodItemNutrition(entry, entry.source)
     const q = entry.quantityMultiplier
     calories += Math.round((food.calories ?? 0) * q)
@@ -152,8 +163,15 @@ export function planMealTotals(ingredients: NutritionIngredient[]): {
     carbsG = r1(carbsG + r1((food.carbsG ?? 0) * q))
     fatG = r1(fatG + r1((food.fatG ?? 0) * q))
   }
-  const servingSizeG = ingredients.reduce((sum, i) => sum + Math.max(0, Number(i.weightG) || 0), 0)
-  return { servingSizeG: Math.round(servingSizeG), calories, proteinG, carbsG, fatG }
+  return { calories, proteinG, carbsG, fatG }
+}
+
+/**
+ * #5331. Whether a scanned or described meal is logged as one food per ingredient rather than as one
+ * food. Every save path and every review that totals before logging asks here.
+ */
+export function logsOneFoodPerIngredient(ingredients: readonly unknown[] | undefined): boolean {
+  return (ingredients?.length ?? 0) > 1
 }
 
 /**

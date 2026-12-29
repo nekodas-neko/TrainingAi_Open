@@ -23,7 +23,7 @@ import { TrendRowCard } from '../../health/components/TrendRowCard';
 import { MealLoggingStatus } from './MealLoggingStatus';
 import { mealTypeIconName } from './meal-type-icon-names';
 import { aiFailureText } from '../../account/api/client';
-import { ingredientsToEntries, scannedFoodSource } from '@trainingai/shared/nutrition/food-source';
+import { ingredientsToEntries, logsOneFoodPerIngredient, scannedFoodSource } from '@trainingai/shared/nutrition/food-source';
 import { splitLoggableIngredients } from '@trainingai/shared/nutrition/quantity-bounds';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { formatKcal } from '@trainingai/shared/format/number';
@@ -98,7 +98,7 @@ export function MealBackfill({
       // is left out and named, and the rest are still logged.
       const { kept, dropped } = splitLoggableIngredients(ingredients);
       const entries =
-        ingredients.length > 1
+        logsOneFoodPerIngredient(ingredients)
           ? ingredientsToEntries(kept, 1, 'ai')
           : [{ ...scan, source: scannedFoodSource(scan, ingredients), quantityMultiplier: 1 }];
       if (!entries.length) {
@@ -108,7 +108,7 @@ export function MealBackfill({
       draft.setValue({ ...draft.value, [id]: '' });
       setError(null);
       setNotice(
-        dropped.length && ingredients.length > 1
+        dropped.length && logsOneFoodPerIngredient(ingredients)
           ? `Logged. Left out as too small to log: ${dropped.join(', ')}.`
           : null,
       );

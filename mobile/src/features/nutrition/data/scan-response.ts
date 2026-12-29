@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { ApiError } from '../../account/api/client';
 import {
   ingredientsToEntries,
+  loggedEntriesTotals,
+  logsOneFoodPerIngredient,
   lookupHitSource,
   scanOriginToSource,
   scannedFoodSource,
@@ -122,6 +124,64 @@ export function ingredientEntries(
   source: string,
 ) {
   return ingredientsToEntries(ingredients, quantity, source as NewFoodEntry['source']);
+}
+
+/** The parts of the logger's draft that decide what logging writes. */
+export type LoggedDraft = {
+  ingredients: NutritionIngredient[];
+  scanSource: string | null;
+  source: string;
+};
+
+/** What logging writes for a draft that is one food per ingredient; null for a single food. */
+export function perIngredientEntries(draft: LoggedDraft, quantity: number) {
+  return logsOneFoodPerIngredient(draft.ingredients)
+    ? ingredientEntries(draft.ingredients, quantity, draft.scanSource ?? draft.source)
+    : null;
+}
+
+type Fields = Record<string, string>;
+const totalled = ['calories', 'proteinG', 'carbsG', 'fatG'] as const;
+
+/**
+ * #5331. The review's figures. A meal logged as one food per ingredient shows what those rows will
+ * hold; anything else shows the draft's own. The draft is not changed: it keeps the pooled figures,
+ * which are what a meal saved as one food stores.
+ */
+export function shownFields(fields: Fields, draft: LoggedDraft): Fields {
+  const entries = perIngredientEntries(draft, 1);
+  if (!entries) return fields;
+  const totals = loggedEntriesTotals(entries);
+  return { ...fields, ...Object.fromEntries(totalled.map((key) => [key, String(totals[key])])) };
+}
+
+/**
+ * The figures to keep when the review's boxes send up an edit. A box holds what is shown, so a
+ * total the person did not touch goes back to the draft's own figure. `editedTotal` says a total
+ * was changed by hand, which ends the ingredient breakdown.
+ */
+export function editedFields(next: Fields, draftFields: Fields, draft: LoggedDraft) {
+  const shown = shownFields(draftFields, draft);
+  const fields = { ...next };
+  let editedTotal = false;
+  for (const key of totalled) {
+    if (next[key] !== shown[key]) editedTotal = true;
+    else if (draftFields[key] !== undefined) fields[key] = draftFields[key];
+    else delete fields[key];
+  }
+  return { fields, editedTotal };
+}
+
+/** What logging this quantity will add, and the portion `MacroLine` still has to apply to it. */
+export function shownAmount(
+  draft: LoggedDraft,
+  single: { calories: number; proteinG: number; carbsG: number; fatG: number },
+  quantity: number,
+) {
+  const entries = perIngredientEntries(draft, quantity);
+  if (!entries) return { value: single, portion: quantity || 1, calories: single.calories * quantity };
+  const value = loggedEntriesTotals(entries);
+  return { value, portion: 1, calories: value.calories };
 }
 
 /** A saved food with this barcode, so a re-scan needs no network (LB-158). */

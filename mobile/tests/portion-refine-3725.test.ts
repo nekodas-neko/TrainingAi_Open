@@ -108,7 +108,7 @@ test('the review form and the food-database rows warn when calories and macros d
   assert.equal(macroCalorieWarning({ calories: 0, proteinG: 10, carbsG: 10, fatG: 10 }), null);
   assert.equal(macroCalorieWarning({ calories: 50 }), null);
   const logger = read('features/nutrition/components/FoodLogger.tsx');
-  assert.match(logger, /<ReviewFields\s+value=\{d\.fields\}/);
+  assert.match(logger, /<ReviewFields\s+value=\{reviewFields\}/);
   assert.match(read('features/nutrition/components/FoodLoggerFields.tsx'), /<NutritionFieldsForm\s+value=\{fields\}\s+calorieCheck/);
   assert.match(read('features/nutrition/components/FoodSearchPanel.tsx'), /warning=\{\s*macroCalorieWarning\(scan\)/);
   const elements = read('features/nutrition/components/NutritionElements.tsx');
