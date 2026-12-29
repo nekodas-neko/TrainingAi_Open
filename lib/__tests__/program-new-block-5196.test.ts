@@ -16,6 +16,9 @@ const U = randomUUID()
 const STRANGER = randomUUID()
 holdClockAtMiddayOf(TODAY, TZ)
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: U, timezone: TZ } }) }))
+// Off: this file taps more often than the route's limit, and whether that tripped depended on the hour it ran
+// (the held clock against the database's own window).
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
 describe.skipIf(!canRun)('starting a new block (#5196)', () => {
   let pool: import('pg').Pool
