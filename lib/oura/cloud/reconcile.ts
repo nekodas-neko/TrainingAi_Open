@@ -19,7 +19,7 @@
 // hour, so a missed event used to be recovered only by a manual backfill. Oura also revises a night
 // after it first arrives, and heart rate lands in batches. This catches all three, and a workout or
 // session deleted in the Oura app whose delete event was missed: one gone from a day it re-read is
-// tombstoned (#3087, #3153). Every upsert is
+// tombstoned (#3087, #3153). A tag or rest period too (#3898), though never on an empty answer. Every upsert is
 // idempotent, so a day that did not change writes the same rows and re-scores nothing
 // (`rescore-nights.ts` acts only on a night whose fingerprint changed).
 //
@@ -86,6 +86,9 @@ export function reportReconcileGaps(userId: string, from: string, to: string, re
   if (report.forbidden.length > 0) {
     reportOuraCloudIssue('reconcile:forbidden', `Oura refused ${listRefusedTypes(report.forbidden, report.refusalReasons)} over ${from}..${to}`, daily)
   }
+  if (report.failed.length > 0) {
+    reportOuraCloudIssue('reconcile:entries-failed', `not stored over ${from}..${to}: ${report.failed.join(', ')}`, daily)
+  }
   const unexpected = report.refusedDespiteGrant.filter(t => !EXPECTED_REFUSED_DESPITE_GRANT.has(t))
   const expected = report.refusedDespiteGrant.filter(t => EXPECTED_REFUSED_DESPITE_GRANT.has(t))
   if (unexpected.length > 0) {
@@ -143,7 +146,7 @@ export async function reconcileOuraUser(
 }
 
 /**
- * One pass over every connected user, one at a time: each user is about a dozen Oura requests and a
+ * One pass over every connected user, one at a time: each user is under twenty Oura requests and a
  * few hundred upserts, and the pool is deliberately small. One user's failure never stops the next.
  */
 export async function reconcileOuraCloud(deps: ReconcileDeps): Promise<ReconcileUserOutcome[]> {

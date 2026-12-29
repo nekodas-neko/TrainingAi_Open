@@ -142,6 +142,7 @@ function HomeEnergyImpl({
       stroke={geometry.stroke}
       level={hero.hasData ? hero.level : null}
       morning={hero.hasData ? hero.morning : null}
+      crop={size === 'full'}
     >
       {bigNumber}
       {size === 'full' && (

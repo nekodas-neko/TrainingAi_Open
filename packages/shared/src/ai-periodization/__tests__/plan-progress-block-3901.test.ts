@@ -34,6 +34,7 @@ vi.mock('@/lib/ai/instrument', () => ({
   loggedGenerateObject: async (_meta: unknown, run: (signal?: AbortSignal) => Promise<unknown>) => run(undefined),
 }))
 const { generatePrescriptionForSession } = await import('../generate-prescription')
+const { loadPlanProgress } = await import('../plan-progress-load')
 
 const TZ = 'Australia/Brisbane'
 const at = (local: string) => new Date(`${local}+10:00`)
@@ -190,7 +191,7 @@ const genSignals = {
 
 let n = 0
 let logReads = 0
-async function generate(opts: { phases?: unknown[]; logsThrow?: boolean; heldDeload?: boolean } = {}) {
+async function generate(opts: { phases?: unknown[]; logsThrow?: boolean; heldDeload?: boolean; logs?: SessionReadLog[]; trained?: string[]; unfinished?: string[]; trainedThrows?: boolean } = {}) {
   logReads = 0
   const stored: AiPrescription[] = []
   const state = {
@@ -225,7 +226,15 @@ async function generate(opts: { phases?: unknown[]; logsThrow?: boolean; heldDel
     getSessionReadLogs: async () => {
       logReads++
       if (opts.logsThrow) throw new Error('db down')
-      return [log('2026-06-02', 'Bench', [set(1), set(2), set(3)])]
+      return opts.logs ?? [log('2026-06-02', 'Bench', [set(1), set(2), set(3)])]
+    },
+    getBudgetWorkoutsFrom: async () => {
+      if (opts.trainedThrows) throw new Error('db down')
+      // An unfinished one carries the id its log has (`log`), so its sets can be found.
+      return [
+        ...(opts.trained ?? []).map(day => ({ id: day, startedAt: at(`${day}T11:00:00`), completedAt: at(`${day}T12:00:00`) })),
+        ...(opts.unfinished ?? []).map(day => ({ id: `upper-${day}`, startedAt: at(`${day}T11:00:00`) })),
+      ]
     },
     getExerciseEquipment: async () => ({ Bench: ['barbell'] }),
     storePrescription: async (_u: string, _s: string, p: AiPrescription) => { stored.push(p) },
@@ -293,5 +302,101 @@ describe('generation writes the block, and changes nothing else', () => {
   it('the stored plan carries no tracking text: the block is context, never an output', async () => {
     const { stored } = await generate()
     expect(JSON.stringify(stored)).not.toMatch(/Block tracking|training week \d of/)
+  })
+})
+
+describe('the block after a break (#5136)', () => {
+  const MODEL_ANSWER = {
+    phase: 'accumulation', phase_action: 'stay', deload: false, confidence: 0.7, reasoning: 'Steady week.',
+    exercises: [{ session_exercise_id: 'a', name: 'Bench', sets: 3, reps: 5, pct: 75, rest_sec: 120 }],
+  }
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    mocks.signals = structuredClone(genSignals)
+    mocks.modelAnswer = MODEL_ANSWER
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  const tapped = { effortVsPlan: 1, effortSource: 'tapped' } as const
+  /** 2 of 5 reps on every set, and felt harder. */
+  const missed = (day: string) => log(day, 'Bench', [1, 2, 3].map(i => set(i, { reps: 2 })), tapped)
+  const full = (day: string) => log(day, 'Bench', [set(1), set(2), set(3)])
+  const blockOn = async (today: string, logs: SessionReadLog[], trained: string[], unfinished: string[] = []) => {
+    vi.setSystemTime(at(`${today}T10:00:00`))
+    const { call } = await generate({ logs, trained, unfinished })
+    return call.prompt.split('\n').filter(l => /^ {2}(Prescribed reps hit|Effort answers)/.test(l)).map(l => l.trim())
+  }
+  const both = (share: string) => [
+    `Prescribed reps hit: ${share}.`,
+    "Effort answers (the lifter's taps after a lift): week of 2026-06-01: 0 easier, 0 as expected, 1 harder.",
+  ]
+  const nothing = ['Prescribed reps hit: nothing logged since a break of 14 days or more.']
+
+  it('13 days since the last workout is no break: the old log counts', async () => {
+    expect(await blockOn('2026-06-15', [missed('2026-06-02')], ['2026-06-02'])).toEqual(both('40%'))
+  })
+
+  it('14 days since the last workout is a break: no share and no effort line', async () => {
+    expect(await blockOn('2026-06-16', [missed('2026-06-02')], ['2026-06-02'])).toEqual(nothing)
+  })
+
+  it('a gap of 13 days between workouts counts both sides', async () => {
+    const lines = await blockOn('2026-06-18', [missed('2026-06-02'), full('2026-06-15')], ['2026-06-02', '2026-06-15'])
+    expect(lines).toEqual(both('70%'))
+  })
+
+  it('a gap of 14 days between workouts counts only what came after it', async () => {
+    const lines = await blockOn('2026-06-18', [missed('2026-06-02'), full('2026-06-16')], ['2026-06-02', '2026-06-16'])
+    expect(lines).toEqual(['Prescribed reps hit: 100%.'])
+  })
+
+  it('a new phase with no log of its own says nothing about an older break', async () => {
+    const lines = await blockOn('2026-06-03', [], ['2026-05-01', '2026-05-27'])
+    expect(lines).toEqual(['Prescribed reps hit: no planned sets to compare.'])
+  })
+
+  it('a workout of another kind inside the gap means no break', async () => {
+    expect(await blockOn('2026-06-18', [missed('2026-06-02')], ['2026-06-02', '2026-06-09'])).toEqual(both('40%'))
+  })
+
+  it('changes no other line, and with no break the block is word for word the same', async () => {
+    const logs = [missed('2026-06-02'), full('2026-06-16')]
+    vi.setSystemTime(at('2026-06-18T10:00:00'))
+    const blockOf = async (opts: Parameters<typeof generate>[0]) =>
+      (await generate({ logs, ...opts })).call.prompt.match(/^Block tracking.*(\n {2}.*)+/m)![0]
+    // A workout list that cannot be read applies no break, so it is the block as it was.
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const before = await blockOf({ trainedThrows: true })
+    quiet.mockRestore()
+    expect(await blockOf({ trained: ['2026-06-02', '2026-06-09', '2026-06-16'] })).toBe(before)
+    const kept = (block: string) => block.split('\n').filter(l => !/(Prescribed reps hit|Effort answers)/.test(l))
+    expect(kept(await blockOf({ trained: ['2026-06-02', '2026-06-16'] }))).toEqual(kept(before))
+  })
+
+  it('a workout never finished is from before a break by the day it started (#5315)', async () => {
+    expect(await blockOn('2026-06-16', [missed('2026-06-02')], [], ['2026-06-02'])).toEqual(nothing)
+    const lines = await blockOn('2026-06-18', [missed('2026-06-02'), full('2026-06-16')], ['2026-06-16'], ['2026-06-02'])
+    expect(lines).toEqual(['Prescribed reps hit: 100%.'])
+  })
+
+  it('one with logged sets ends a break, one only opened does not (#5315)', async () => {
+    const logs = [missed('2026-06-02'), full('2026-06-09')]
+    expect(await blockOn('2026-06-18', logs, ['2026-06-02'], ['2026-06-09'])).toEqual(both('70%'))
+    expect(await blockOn('2026-06-18', [missed('2026-06-02')], ['2026-06-02'], ['2026-06-09'])).toEqual(nothing)
+  })
+
+  it('the Plan progress screen still counts the whole phase', async () => {
+    const now = at('2026-06-18T10:00:00')
+    const repo = {
+      getSessionReadLogs: async () => [missed('2026-06-02')],
+      getExerciseEquipment: async () => ({}),
+      listSessionPeriodizationForProgram: async () => [],
+      getBudgetWorkoutsFrom: async () => { throw new Error('the screen does not ask') },
+    } as unknown as WorkoutRepository
+    const program = { id: 'p', trainingGoal: 'strength', sessions: [{ id: 'upper', exercises: [{ exerciseName: 'Bench', exerciseRole: 'primary' }] }] }
+    const view = programPhaseView(rows('accumulation'), [], TZ, now, WINDOWS)
+    const progress = await loadPlanProgress(repo, 'u', program as never, view, TZ, now, { withNextBars: true })
+    expect(progress.adherence.repsHitShare).toBeCloseTo(0.4, 6)
+    expect(progress.adherence.effortByWeek).toHaveLength(1)
   })
 })

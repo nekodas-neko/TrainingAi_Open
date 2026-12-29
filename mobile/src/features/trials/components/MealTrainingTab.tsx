@@ -43,7 +43,7 @@ export function useMealTrainingTab(gate: TrialGate, counted: CountedRead): Meals
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <ReadFailedCard
+            <ReadFailedCard failure={[sessions.error, counted.error]}
               title="Couldn’t load your sessions"
               loading={sessions.refreshing || counted.refreshing}
               onRetry={refresh}

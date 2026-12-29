@@ -18,7 +18,7 @@ export function SexQuestion({
   if (phone.failed || (!!profile.error && !profile.data)) {
     return (
       <>
-        <ReadFailedCard
+        <ReadFailedCard failure={profile.error}
           title="Couldn’t read which table to use"
           message="Your profile or your saved answer could not be read, so no table is picked for you. Try again."
           loading={profile.refreshing}

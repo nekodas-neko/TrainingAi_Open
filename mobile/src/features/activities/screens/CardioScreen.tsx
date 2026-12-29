@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { useEffect, useRef, useState } from 'react';
 import { openAfterClose, type AfterClose } from '../data/open-after-close';
 import { pickActivity } from '../data/pick-activity';
@@ -417,7 +418,7 @@ export function CardioScreen({
             ) : (
               <StateCard
                 title="Your cardio week is unavailable"
-                message="Check your connection and retry."
+                message={failureLine(week.error, 'Check your connection and retry.')}
                 action="Retry"
                 onAction={week.refresh}
               />

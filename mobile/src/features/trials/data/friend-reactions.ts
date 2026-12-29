@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { timeAgo } from '@trainingai/shared/format/time-ago';
 import { AddReactionBodySchema, REACTION_KINDS, type ReactionEventKind } from '@trainingai/shared/validation/friend-reactions';
 import { z } from 'zod';
@@ -87,6 +88,7 @@ const NOT_SENT: Record<string, string> = {
  * refusal nothing did; a failure that cannot tell whether the server applied it says so instead.
  */
 export function reactionRefusalText(error: unknown, act: ReactionAct): string {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof TrainerRefusal) return error.message;
   if (unconfirmed(error)) return 'Couldn’t confirm that went through. Pull down to check before trying again.';
   const { status, busy } = error as ApiError;

@@ -78,7 +78,7 @@ export function CompareLiftsTab({ friendId, friendName, refreshToken }: { friend
   if (mineFailed || theirsFailed) {
     return (
       <Card>
-        <InlineRetry
+        <InlineRetry failure={[records.error, theirs.error]}
           message={theirsFailed ? `Couldn’t load ${friendName}’s lifts.` : 'Couldn’t load your records.'}
           onRetry={refresh}
           what="the lifts"
@@ -114,7 +114,7 @@ export function CompareLiftsTab({ friendId, friendName, refreshToken }: { friend
     <>
       {reader}
       {nextFailed ? (
-        <InlineRetry message={NEXT_FAILED} onRetry={refresh} what="your next session" />
+        <InlineRetry failure={[session.error, library.error]} message={NEXT_FAILED} onRetry={refresh} what="your next session" />
       ) : planned.length === 0 ? (
         <AppText variant="caption" tone="muted">{NO_SESSION_LINE}</AppText>
       ) : null}

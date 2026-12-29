@@ -79,7 +79,7 @@ export function BeforeRecordsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !rows ? (
-            <ReadFailedCard
+            <ReadFailedCard failure={[records.error, sleep.error, counted.error, vitals.error, lifts.error]}
               title="Couldn’t load your records"
               loading={records.refreshing}
               onRetry={refresh}

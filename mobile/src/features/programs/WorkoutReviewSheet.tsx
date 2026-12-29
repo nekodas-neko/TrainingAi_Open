@@ -28,6 +28,7 @@ import {
 import { failureNotice } from '../../core/reporting/index.ts';
 import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 import { resolveActiveProgram } from '@trainingai/shared/programs/active-program';
+import { isClockFailure } from '../../core/sync/clock';
 
 export function WorkoutReviewSheet({
   sessionId,
@@ -131,6 +132,8 @@ export function WorkoutReviewSheet({
         await resources.load(programSpec, true);
         onClose();
       } catch (failure) {
+        // The phone's date is wrong: nothing was sent, so it can be applied again.
+        if (isClockFailure(failure)) throw failure;
         setUncertain(true);
         throw new Error(
           failureNotice(

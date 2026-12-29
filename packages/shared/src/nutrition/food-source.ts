@@ -1,5 +1,6 @@
 import type { NutritionIngredient, ScanOrigin } from '@trainingai/shared/types/nutrition'
-import { sanitiseNutrition, sourceEveryServerKeeps } from './scan-totals'
+import { sanitiseNutrition, sourceEveryServerKeeps, sumIngredients, type RawNutrition } from './scan-totals'
+import { roundTo } from '../stats'
 
 // Pure, so the native app can import it: `log-food.ts` reaches the web local store and cannot be
 // loaded there. `log-food.ts` re-exports all of it, so web callers are unchanged.
@@ -57,6 +58,28 @@ export function lookupHitSource(food: {
   return food.calories > 0 && noMacros ? 'manual' : 'text'
 }
 
+type CheckedFigures = Pick<RawNutrition, 'servingSizeG' | 'calories' | 'proteinG' | 'carbsG' | 'fatG'>
+
+/**
+ * #5267. Whether a food stored 'ai' would total differently once it is in a saved meal or a plan.
+ * That total (`sumIngredients`) measures the 40% limit against the macros, not the stated figure as
+ * the save does, so a food between 1.4 and 1.67 times its macros passes one and is cut by the other.
+ */
+function cutInASavedMeal(food: CheckedFigures): boolean {
+  const serving = Number(food.servingSizeG)
+  if (!(serving > 0)) return false
+  // As `savedMealToIngredients` states it: per 100 g, to one decimal.
+  const per100 = (v: number | undefined) => roundTo(Math.max(0, Number(v) || 0) * 100 / serving, 1)
+  return sumIngredients([{
+    name: '',
+    weightG: serving,
+    caloriesPer100g: per100(food.calories),
+    proteinPer100g: per100(food.proteinG),
+    carbsPer100g: per100(food.carbsG),
+    fatPer100g: per100(food.fatG),
+  }]).calories !== Math.round(Number(food.calories) || 0)
+}
+
 /**
  * #5270. The `source` a plan ingredient is logged and saved under. A model's ingredient is 'ai' and
  * takes the model repair. One copied from a saved food keeps its calories: where the repair would
@@ -75,8 +98,20 @@ export function planIngredientSource(ing: NutritionIngredient): 'ai' | 'manual' 
   }
   const unrounded = sanitiseNutrition({ ...per100g, calories: ing.caloriesPer100g })
   return sourceEveryServerKeeps(per100g, 'barcode') === 'manual' || unrounded.calories !== per100g.calories
+    || cutInASavedMeal(per100g)
     ? 'manual'
     : 'ai'
+}
+
+/**
+ * #5267. The `source` an untouched scan result is stored under. 'ai' takes the model repair. A food
+ * with a drink in it whose calories that repair, or a saved meal's total, would cut to its macros goes
+ * as 'manual', which every server keeps as sent: there is no alcohol column for a later check to read.
+ * Its figures were checked on the server, which is what `statedEnergy` on an ingredient says.
+ */
+export function scannedFoodSource(food: CheckedFigures, ingredients?: NutritionIngredient[]): 'ai' | 'manual' {
+  if (!ingredients?.some(i => i.statedEnergy)) return 'ai'
+  return sanitiseNutrition(food).calories !== food.calories || cutInASavedMeal(food) ? 'manual' : 'ai'
 }
 
 /**
@@ -126,7 +161,7 @@ export function ingredientsToEntries(
 ): NewFoodEntry[] {
   return ings.map(ing => {
     const scale = ing.weightG / 100
-    return {
+    const entry = {
       name: ing.name,
       servingSizeG: Math.round(ing.weightG),
       calories: Math.round(ing.caloriesPer100g * scale),
@@ -136,6 +171,7 @@ export function ingredientsToEntries(
       source,
       quantityMultiplier: quantity,
     }
+    return source === 'ai' ? { ...entry, source: scannedFoodSource(entry, [ing]) } : entry
   })
 }
 

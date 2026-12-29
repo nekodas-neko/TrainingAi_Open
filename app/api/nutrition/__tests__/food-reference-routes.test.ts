@@ -3,7 +3,7 @@
 // make no Gemini call.
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 import { z } from 'zod'
-import { ModelIngredientSchema } from '@trainingai/shared/nutrition/ingredient-schema'
+import { ModelIngredientSchema, ScanIngredientSchema } from '@trainingai/shared/nutrition/ingredient-schema'
 import { referenceRowFor } from '@trainingai/shared/nutrition/food-reference/resolve'
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
 
@@ -100,7 +100,11 @@ describe('one ingredient schema in all four routes', () => {
     model.reply = scanReply([guess('banana', 120)])
     await scanText()
     const schema = model.calls[0].schema
-    expect(ingredientElement(schema, ['candidates', '[]', 'ingredients', '[]'])).toBe(ModelIngredientSchema)
+    // #5267: the scan alone adds the alcohol field; every other field is the shared schema's own.
+    const element = ingredientElement(schema, ['candidates', '[]', 'ingredients', '[]']) as z.ZodObject<z.ZodRawShape>
+    expect(element).toBe(ScanIngredientSchema)
+    const { alcoholPer100g: _extra, ...shared } = element.shape
+    expect(shared).toEqual(ModelIngredientSchema.shape)
     expect(Object.keys((ingredientElement(schema, ['candidates', '[]']) as z.ZodObject<z.ZodRawShape>).shape)).not.toContain('confidence')
   })
 

@@ -6,6 +6,8 @@ import {
   TIDE,
   angleAt,
   arcPath,
+  dialBoxHeight,
+  dialWordsBottom,
   energyHeroSize,
   notch,
   polar,
@@ -92,4 +94,32 @@ test('only Home’s Energy hero asks for the waiting state (#3502); the widget k
     /energyHero\(state\.data, \{ waitingForRing: true \}\)/,
   );
   assert.match(await read('../src/features/widgets/snapshot.ts'), /energyHero\(data\);/);
+});
+
+// The Full dial: 244 square, stroke 15. Its ends stop at y = 173.25, plus the 7.5 cap.
+test('the Full dial’s box ends under what is drawn, at any text size (#5298)', () => {
+  // Words that stop above the arc's ends ("No data yet"): the arc sets the height.
+  assert.equal(dialBoxHeight(244, 15, 178), 181);
+  // Words below the arc set it, and large text may take the box past the square.
+  assert.equal(dialBoxHeight(244, 15, 197.4), 198);
+  assert.equal(dialBoxHeight(244, 15, 262), 262);
+  // Not measured yet: the square, so nothing can overlap the scores.
+  assert.equal(dialBoxHeight(244, 15, null), 244);
+});
+
+test('only Home’s Full hero crops the gauge, by the words’ measured height (#5298)', async () => {
+  const read = (path: string) => readFile(new URL(path, import.meta.url), 'utf8');
+  assert.match(await read('../src/features/home/components/HomeEnergy.tsx'), /crop=\{size === 'full'\}/);
+  const gauge = await read('../src/features/home/components/EnergyGauge.tsx');
+  assert.match(gauge, /const cropped = crop && shape === 'dial';/);
+  // Before paint, not an effect later: the rendered test cannot tell the two apart.
+  assert.match(gauge, /useLayoutEffect\(measure\);/);
+  assert.match(gauge, /onLayout=\{measure\}/);
+});
+
+test('the words end where their box does, and an unlaid box says nothing (#5298)', () => {
+  assert.equal(dialWordsBottom(10, { offsetTop: 40, offsetHeight: 140 }), 190);
+  // Taller than the overlay that centres them: they start above it.
+  assert.equal(dialWordsBottom(10, { offsetTop: -20, offsetHeight: 274 }), 264);
+  assert.equal(dialWordsBottom(10, { offsetTop: 0, offsetHeight: 0 }), null);
 });

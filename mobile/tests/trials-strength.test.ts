@@ -137,7 +137,7 @@ test('the phone’s answer on sex is kept per account, survives a restart and is
 test('the screen reads through the gate, asks once, shows a failed read as a failure, and nothing else reads levels', () => {
   const dir = join(import.meta.dirname, '../src');
   const screen = readFileSync(join(dir, 'features/trials/screens/MainLiftsTrialScreen.tsx'), 'utf8');
-  assert.match(screen, /records\.error \? \(\s*<ReadFailedCard title="Couldn’t load your lifts"/, 'a failed read is not "no lifts"');
+  assert.match(screen, /records\.error \? \(\s*<ReadFailedCard failure=\{[^}]*\} title="Couldn’t load your lifts"/, 'a failed read is not "no lifts"');
   assert.match(screen, /!body\.data\s*\? 'Your body weight could not be read/, 'nor "no weigh-in"');
   assert.doesNotMatch(screen, /records\??\.data\??\.records \?\? \[\]/, 'a failed read is never read as no records');
   assert.match(readFileSync(join(dir, 'features/trials/components/SexQuestion.tsx'), 'utf8'), /Your answer stays on this phone/);

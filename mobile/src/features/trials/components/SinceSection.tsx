@@ -107,7 +107,7 @@ export function SinceSection({
       {stamp.failed ? (
         <StoredFailedCard onRetry={stamp.retry} onStartAgain={stamp.startAgain} />
       ) : failed ? (
-        <ReadFailedCard title="Couldn’t load what’s new" loading={reads.some((read) => read.refreshing)} onRetry={refresh} />
+        <ReadFailedCard failure={reads.map((read) => read.error)} title="Couldn’t load what’s new" loading={reads.some((read) => read.refreshing)} onRetry={refresh} />
       ) : !counts ? (
         <Card>
           <Skeleton style={{ height: theme.sizes.touchTarget }} />

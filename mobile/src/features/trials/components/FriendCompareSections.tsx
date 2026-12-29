@@ -25,10 +25,10 @@ const line = (label: string, names: readonly string[]) =>
     </AppText>
   ) : null;
 
-function CompareFailed({ onRetry }: { onRetry: () => void }) {
+function CompareFailed({ failure, onRetry }: { failure: unknown; onRetry: () => void }) {
   return (
     <Card>
-      <InlineRetry message={COMPARE_FAILED} onRetry={onRetry} what="the comparison" />
+      <InlineRetry failure={failure} message={COMPARE_FAILED} onRetry={onRetry} what="the comparison" />
     </Card>
   );
 }
@@ -64,7 +64,7 @@ export function CollectionCompare({
   useRefreshOn(refreshToken, () => { mine.refresh(); pins.refresh(); });
   if (!mine.data || !pins.data) {
     return mine.error || pins.error ? (
-      <CompareFailed onRetry={() => { mine.refresh(); pins.refresh(); }} />
+      <CompareFailed failure={[mine.error, pins.error]} onRetry={() => { mine.refresh(); pins.refresh(); }} />
     ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -119,7 +119,7 @@ export function TogetherDays({ userId, friendName, refreshToken }: { userId: str
   useRefreshOn(refreshToken, () => { feed.refresh(); mine.refresh(); });
   if (!feed.data || !mine.data) {
     return feed.error || mine.error ? (
-      <CompareFailed onRetry={() => { feed.refresh(); mine.refresh(); }} />
+      <CompareFailed failure={[feed.error, mine.error]} onRetry={() => { feed.refresh(); mine.refresh(); }} />
     ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

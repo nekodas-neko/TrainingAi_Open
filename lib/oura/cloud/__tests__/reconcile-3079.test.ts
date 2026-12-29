@@ -21,7 +21,7 @@ function okResult(stoppedEarly: string | null = null): OuraBackfillResult {
   return {
     ok: true,
     report: {
-      dryRun: false, from: '', to: '', documents: {}, dropped: 0, counts: NO_WRITES, workoutsTombstoned: 0, sessionsTombstoned: 0,
+      dryRun: false, from: '', to: '', documents: {}, dropped: 0, counts: NO_WRITES, workoutsTombstoned: 0, sessionsTombstoned: 0, dayTagsTombstoned: 0, restPeriodsTombstoned: 0, failed: [],
       forbidden: [], notShared: [], refusedDespiteGrant: [], stoppedEarly,
     },
   }

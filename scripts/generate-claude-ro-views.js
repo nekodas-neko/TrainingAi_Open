@@ -50,6 +50,8 @@ const DENY = {
   // `food_items` is a SYNCED domain, so an oversized image costs outbox and on-device bytes on every
   // device rather than server disk. The byte count is what makes that visible.
   food_items: ['image_data_uri'],
+  // #3898. What the person typed about their own day. Hidden until the owner answers #5307.
+  source_day_tags: ['comment', 'custom_name'],
   // All three together ARE the Web Push credential — holding them lets anyone push to the device.
 }
 

@@ -799,7 +799,8 @@ export interface WorkoutRepository {
   removeSessionExercise(userId: string, sessionExerciseId: string): Promise<boolean>
 
   // ── Scheduling ─────────────────────────────────────────────────────────────
-  getNextSession(userId: string, timezone?: string): Promise<NextSessionRecommendation>
+  /** `activeProgram`: the active program, when the caller has already read it. */
+  getNextSession(userId: string, timezone?: string, activeProgram?: Program): Promise<NextSessionRecommendation>
 
   // ── Progression Styles ─────────────────────────────────────────────────────
   listProgressionStyles(userId: string): Promise<ProgressionStyle[]>
@@ -838,7 +839,7 @@ export interface WorkoutRepository {
   }): Promise<void>
   countSessionsSinceStart(userId: string, programId: string): Promise<number>
   // Map is keyed by program-session id (workout_sessions.session_id), not session name (WK-15).
-  countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean }): Promise<Map<string, number>>
+  countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean; before?: Date }): Promise<Map<string, number>>
   /** #5202: a program by id with its phases, deleted or not, for a log that arrives late. */
   getProgramForLateLog(userId: string, programId: string): Promise<{ program: Program; phases: ProgramPhase[] } | null>
   autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void>
@@ -1855,6 +1856,19 @@ export interface WorkoutRepository {
   tombstoneOuraSessions(userId: string, ids: string[]): Promise<number>
   /** #3153: tombstones the sessions on `from`..`to` that Oura's full list for those days no longer has. */
   tombstoneOuraSessionsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }): Promise<number>
+  /** #3898: a source's day tags (connector guide §3i); a tag deleted at the source and sent again is live again.
+   *  A writer of a list read earlier passes `readStartedAt`: a row deleted since stays deleted. */
+  upsertSourceDayTags(userId: string, source: string, rows: import('./postgres/slices/source-notes').SourceDayTagRow[], generations: import('./postgres/slices/source-notes').TagGenerations, readStartedAt?: Date): Promise<number>
+  /** #3898: a source's rest periods (connector guide §3h). */
+  upsertSourceRestPeriods(userId: string, source: string, rows: import('./postgres/slices/source-notes').SourceRestPeriodRow[], readStartedAt?: Date): Promise<number>
+  /** #3898: tombstones tags the source deleted; never a hard delete. */
+  tombstoneSourceDayTags(userId: string, source: string, sourceRecordIds: string[]): Promise<number>
+  /** #3898: tombstones rest periods the source deleted; never a hard delete. */
+  tombstoneSourceRestPeriods(userId: string, source: string, sourceRecordIds: string[]): Promise<number>
+  /** #3898: tombstones tags the source's full list for those days no longer has. */
+  tombstoneSourceDayTagsAbsent(userId: string, source: string, range: import('./postgres/slices/source-notes').AbsentSourceRecords): Promise<number>
+  /** #3898: the same for rest periods. */
+  tombstoneSourceRestPeriodsAbsent(userId: string, source: string, range: import('./postgres/slices/source-notes').AbsentSourceRecords): Promise<number>
   /** #2895: the newest `oura_cloud` HR point at or after `since`; where the next Cloud HR read starts. */
   getLatestOuraCloudHeartrateAt(userId: string, since: Date): Promise<Date | null>
   /** #3069: the newest `oura_cloud` ring-battery reading at or after `since`; where the next Cloud read starts. */

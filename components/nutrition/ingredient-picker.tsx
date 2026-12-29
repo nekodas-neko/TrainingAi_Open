@@ -13,7 +13,7 @@ import { hostOf } from './recipe-url'
 import type { RecipeCandidate } from './recipe-candidates'
 import { runRecipeImport, offlineHint } from './recipe-import-run'
 import { useFoodDatabaseSearch, type ExternalFood } from '@/lib/hooks/use-food-database-search'
-import { lookupHitSource } from '@trainingai/shared/nutrition/log-food'
+import { lookupHitSource, scannedFoodSource } from '@trainingai/shared/nutrition/log-food'
 import { BarcodeScanner } from './barcode-scanner'
 import { useSheetBackDismiss } from '@/lib/hooks/use-sheet-back-dismiss'
 import { decodeMealLabelScan } from '@trainingai/shared/nutrition/label-payload'
@@ -274,7 +274,7 @@ export function IngredientPicker({
         toast.error(`Could not work out the macros for "${text}"`)
         return
       }
-      accept(await createFoodItem({
+      const food = {
         name: scan.name || text,
         brand: scan.brand,
         servingSizeG: Math.round(scan.servingSizeG ?? 100),
@@ -282,8 +282,8 @@ export function IngredientPicker({
         proteinG: Math.round((scan.proteinG ?? 0) * 10) / 10,
         carbsG: Math.round((scan.carbsG ?? 0) * 10) / 10,
         fatG: Math.round((scan.fatG ?? 0) * 10) / 10,
-        source: 'ai',
-      }, userId))
+      }
+      accept(await createFoodItem({ ...food, source: scannedFoodSource(food, scan.ingredients) }, userId))
     } catch {
       toast.error(offlineHint() ?? 'Could not add that food')
     } finally {

@@ -53,6 +53,7 @@ const recorded = recordingRepository(() => repo() as never, [
   'getActiveProgramWithStructureStamp', 'getCheckinSessionBudgetMin', 'listSessionPeriodizationForProgram', 'listProgramCompletions',
   'listProgramPhases', 'getSessionPeriodization', 'listExercisePreferences', 'getSessionReadLogs', 'getExerciseEquipment',
   'listCheckinHeldLifts', 'getLastExerciseLogsBatch', 'listPersonalRecords', 'getLastRealOneRmBatch', 'getExerciseEstimates',
+  'getBudgetWorkoutsFrom',
 ])
 vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 

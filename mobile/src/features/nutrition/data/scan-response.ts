@@ -1,9 +1,11 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { z } from 'zod';
 import { ApiError } from '../../account/api/client';
 import {
   ingredientsToEntries,
   lookupHitSource,
   scanOriginToSource,
+  scannedFoodSource,
   sourceAfterEdit,
   type NewFoodEntry,
 } from '@trainingai/shared/nutrition/food-source';
@@ -38,6 +40,7 @@ export function readRecipeScan(value: unknown) {
 
 /** The photo import's failure line: the paused notice and the other photo failures as food scanning. */
 export function recipePhotoError(error: unknown) {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof UnidentifiedFood) {
     return 'No recipe was found in this photo. Try a clearer photo of the whole recipe.';
   }
@@ -45,6 +48,7 @@ export function recipePhotoError(error: unknown) {
 }
 
 export function foodScanError(error: unknown) {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof UnidentifiedFood) {
     return 'No food was identified. Try another photo or describe what you ate.';
   }
@@ -94,15 +98,21 @@ export function scanBasis(scan: Scan): ScanBasis {
   return { calories, proteinG, carbsG, fatG, servingSizeG };
 }
 
-/** A scanned food the person edited is hand-entered, so the scan repair leaves their numbers alone. */
+/**
+ * A scanned food the person edited is hand-entered, so the scan repair leaves their numbers alone.
+ * So is an untouched one with a drink in it that the repair would cut (#5267): a meal of food and drink
+ * keeps its origin for its ingredients, and this is the answer for the meal saved as one food.
+ */
 export function savedSource(
   scanned: string | null,
   basis: ScanBasis | null,
   form: ScanBasis,
   fallback: string,
+  ingredients?: NutritionIngredient[],
 ): string {
   if (!scanned) return fallback;
-  return sourceAfterEdit(scanned as NewFoodEntry['source'], basis, form);
+  const source = sourceAfterEdit(scanned as NewFoodEntry['source'], basis, form);
+  return source === 'ai' ? scannedFoodSource(form, ingredients) : source;
 }
 
 /** One entry per ingredient, through the same shared split the current app logs. */
@@ -132,6 +142,7 @@ export async function lookupBarcodeScan(
 
 /** The current app's three barcode answers: not in the database, database down, or our failure. */
 export function barcodeError(error: unknown): string {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof ApiError && error.status === 404) {
     return 'No match found. This product isn’t in the database. Try a photo, description or manual entry.';
   }

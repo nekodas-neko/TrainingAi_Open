@@ -136,10 +136,11 @@ const MEASURED: Record<string, () => Promise<Sizes>> = {
 // Ceilings: the measured size (system prompt + prompt, characters) rounded up to the next 25, so growth is a
 // diff to this file and the rounding stays well inside the 5% floor. Measured on main at the time of #4502.
 const CEILING: Record<string, number> = {
-  'scan, photo': 2_450,
-  'scan, web page': 2_650,
-  // #4757: 2,760 now; the data note and the fenced text added ~310.
-  'scan, typed text': 2_775,
+  // #5267: the three scan figures grew ~270 with the line asking for each ingredient's alcohol.
+  'scan, photo': 2_750,
+  'scan, web page': 2_925,
+  // #4757: the data note and the fenced text added ~310.
+  'scan, typed text': 3_050,
   // #5065: 2,754 now; each meal's own targets and the fatty-cut rule added ~470.
   'meal plan': 2_775,
   'one meal': 2_075,

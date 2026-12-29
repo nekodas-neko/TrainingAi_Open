@@ -67,7 +67,7 @@ export function BedAndWakeTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !rows ? (
-            <ReadFailedCard title="Couldn’t load your sleep" loading={sleep.refreshing} onRetry={sleep.refresh} />
+            <ReadFailedCard failure={sleep.error} title="Couldn’t load your sleep" loading={sleep.refreshing} onRetry={sleep.refresh} />
           ) : (
             body(rows)
           )}

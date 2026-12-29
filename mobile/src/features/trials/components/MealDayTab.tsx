@@ -49,7 +49,7 @@ export function useMealDayTab(gate: TrialGate, counted: CountedRead): MealsTab {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <ReadFailedCard
+            <ReadFailedCard failure={error}
               title="Couldn’t load your meal times"
               loading={refreshing}
               onRetry={refresh}

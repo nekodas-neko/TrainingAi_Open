@@ -42,7 +42,7 @@ export function FeelScoreTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <ReadFailedCard
+            <ReadFailedCard failure={days.error}
               title="Couldn’t load your mornings"
               loading={days.refreshing}
               onRetry={days.refresh}

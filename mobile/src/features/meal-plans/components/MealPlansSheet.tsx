@@ -258,7 +258,7 @@ export function MealPlansSheet({
       await n.store.queueHttp('restrictions', n.today, { entries: f.restrictions });
       await n.store.sync();
       if (n.store.getSnapshot().http.some((op) => op.kind === 'restrictions')) {
-        throw new Error('Restrictions not confirmed.');
+        throw new Error('Restrictions not confirmed.', { cause: n.store.getSnapshot().error });
       }
       // Saving the restrictions and syncing come first and can outlast the sheet: a closed one
       // asks the model for nothing, and a plan that arrives after the close is dropped.

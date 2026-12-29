@@ -883,7 +883,7 @@ async function runPrescriptionGeneration(
   // reaches the model does no extra read. Context only: a failed read leaves the block out; it never stops a plan.
   if (programPhase.aligned && programPhase.phase != null) {
     try {
-      const progress = await loadPlanProgress(repo, userId, activeProgram, programPhase, tz, new Date())
+      const progress = await loadPlanProgress(repo, userId, activeProgram, programPhase, tz, new Date(), { sinceBreak: true })
       const block = renderTrackingBlock(progress, { sessionsOfThisType: state.sessionsInPhase })
       if (block) signals.trackingBlock = block
     } catch (err) {

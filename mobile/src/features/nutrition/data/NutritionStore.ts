@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { FOOD_LOG_DELETED_NOTICE, SUPPLEMENT_DELETED_NOTICE } from '@trainingai/shared/errors';
 import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
@@ -615,6 +616,7 @@ export function nutritionRefreshError(
   cause: unknown,
   olderThanKept = false,
 ) {
+  if (isClockFailure(cause)) return CLOCK_MESSAGE;
   const label = {
     mealTypes: 'meal groups',
     foods: 'your food library',

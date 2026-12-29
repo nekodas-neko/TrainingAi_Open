@@ -57,7 +57,7 @@ export function JoinedPage({
               {offExtra}
             </>
           ) : gate === 'failed' ? (
-            <ReadFailedCard title={`Couldn’t load ${title}`} onRetry={retrySwitch} />
+            <ReadFailedCard failure={null} title={`Couldn’t load ${title}`} onRetry={retrySwitch} />
           ) : (
             children
           )}

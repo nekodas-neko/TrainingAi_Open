@@ -263,6 +263,9 @@ export class StrapSession {
   retryState(id: string) {
     return this.outbox?.retryState(id) ?? 'synced';
   }
+  lastFailure() {
+    return this.outbox?.lastFailure() ?? null;
+  }
   async retryRejected(id: string) {
     const outbox = this.outbox;
     await outbox?.retryRejected(id);

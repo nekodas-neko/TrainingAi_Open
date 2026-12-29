@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock.ts';
 import { ACTIVITY_LEVELS } from '@trainingai/shared/types/user';
 import { activityLevelLabel } from '../../settings/data/goal-labels';
 import {
@@ -155,9 +156,10 @@ export function GoalRecommendation({
         );
       }
       const results = await Promise.allSettled(requests);
-      if (results.some((r) => r.status === 'rejected')) {
+      const failed = results.flatMap((r) => (r.status === 'rejected' ? [r.reason] : []));
+      if (failed.length) {
         throw new Error(
-          'Some selected goals could not be saved. Nothing was marked applied; retry to finish.',
+          failureLine(failed, 'Some selected goals could not be saved. Nothing was marked applied; retry to finish.'),
         );
       }
       await resources.write('PATCH', `/api/nutrition-goals/${rec.id}`, { status: 'applied' }, [

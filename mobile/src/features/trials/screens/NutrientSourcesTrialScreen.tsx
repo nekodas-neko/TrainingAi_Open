@@ -48,7 +48,7 @@ export function NutrientSourcesTrialScreen({ onBack }: { onBack: () => void }) {
 
   const unread = (read: { error?: string | null; refresh: () => unknown }, what: string) =>
     read.error ? (
-      <InlineRetry message={`Couldn’t load ${what}.`} onRetry={read.refresh} what={what} />
+      <InlineRetry failure={read.error} message={`Couldn’t load ${what}.`} onRetry={read.refresh} what={what} />
     ) : (
       <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
     );
@@ -147,7 +147,7 @@ export function NutrientSourcesTrialScreen({ onBack }: { onBack: () => void }) {
               <ChipPicker label="Nutrient" value={chip} options={CHIPS} onChange={(value) => value && setChip(value)} />
               <Stack key={chip} gap="lg">
                 {nothingRead ? (
-                  <ReadFailedCard title="Couldn’t load your foods" loading={refreshing} onRetry={refresh} />
+                  <ReadFailedCard failure={reads.map((read) => read.error)} title="Couldn’t load your foods" loading={refreshing} onRetry={refresh} />
                 ) : (
                   <>
                     {ranked ? topFoods(ranked) : null}

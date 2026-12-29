@@ -51,7 +51,7 @@ export function SupplementAdherenceTrialScreen({ onBack }: { onBack: () => void 
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <ReadFailedCard
+            <ReadFailedCard failure={supplements.error}
               title="Couldn’t load your supplements"
               loading={supplements.refreshing}
               onRetry={supplements.refresh}
@@ -106,7 +106,7 @@ function SupplementGrid({
       ) : logs.loading ? (
         <Skeleton style={{ height: theme.sizes.gridCell * 2 }} />
       ) : (
-        <InlineRetry message="Couldn’t load this supplement’s days." onRetry={logs.refresh} what="this supplement’s days" />
+        <InlineRetry failure={logs.error} message="Couldn’t load this supplement’s days." onRetry={logs.refresh} what="this supplement’s days" />
       )}
     </Card>
   );

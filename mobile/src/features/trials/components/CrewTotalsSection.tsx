@@ -41,7 +41,7 @@ function FriendReader({ friend, report, again }: { friend: Friend; report: (id: 
     readAgain();
   }, [again, readAgain]);
   if (!failed) return null;
-  return <InlineRetry message={`Couldn’t load ${friend.name}’s lifts.`} onRetry={lifts.refresh} what={`${friend.name}’s lifts`} />;
+  return <InlineRetry failure={lifts.error} message={`Couldn’t load ${friend.name}’s lifts.`} onRetry={lifts.refresh} what={`${friend.name}’s lifts`} />;
 }
 
 /**
@@ -86,7 +86,7 @@ export function CrewTotalsSection({ refreshToken }: { refreshToken: number }) {
   useRefreshOn(refreshToken, refresh);
   if (!haveOwn) {
     return failedOwn ? (
-      <ReadFailedCard title="Couldn’t load your lifts and friends" loading={records.refreshing} onRetry={refresh} />
+      <ReadFailedCard failure={[records.error, library.error, friends.error]} title="Couldn’t load your lifts and friends" loading={records.refreshing} onRetry={refresh} />
     ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -95,7 +95,7 @@ export function CrewTotalsSection({ refreshToken }: { refreshToken: number }) {
   }
   return (
     <Stack gap="md">
-      {records.error ? <InlineRetry message="Couldn’t update. This is the last copy." onRetry={refresh} what="crew totals" /> : null}
+      {records.error ? <InlineRetry failure={records.error} message="Couldn’t update. This is the last copy." onRetry={refresh} what="crew totals" /> : null}
               {mounted.map((friend) => (
                 <FriendReader key={friend.id} friend={friend} report={report} again={again} />
               ))}

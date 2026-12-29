@@ -287,6 +287,7 @@ export class HrOutbox {
     let sent = false;
     let dropped = false;
     let stopped = false;
+    this.failure = null;
     // Counted before this pass: a cut that lands during it belongs to the next one.
     const cutBefore = this.cut;
     const persist = () =>
@@ -303,6 +304,7 @@ export class HrOutbox {
         if (this.keepRefused(left)) dropped = true;
       } catch (error) {
         if (!isRefusal(error)) {
+          this.failure = error;
           stopped = true;
           break;
         }
@@ -324,6 +326,7 @@ export class HrOutbox {
         // samples behind it upload. It is kept, counted, and set aside for Sync health after
         // repeated refusals, never dropped silently (#4350, #4719).
         if (!isRefusal(error)) {
+          this.failure = error;
           stopped = true;
           break;
         }
@@ -351,6 +354,13 @@ export class HrOutbox {
       }
     }
     if (sent) this.onUploaded();
+  }
+
+  private failure: unknown = null;
+
+  /** What the last send stopped on, or null. */
+  lastFailure() {
+    return this.failure;
   }
 
   /** Batches the server refused again and again, for Sync health. */
@@ -393,12 +403,14 @@ export class HrOutbox {
   private async resend(entry: HeldBatch) {
     const samples = entry.samples;
     let sent = false;
+    let stoppedOn: unknown = null;
     for (let from = 0; from < samples.length; from += UPLOAD_BATCH) {
       const batch = samples.slice(from, from + UPLOAD_BATCH);
       let left: Record<Reason, StrapSample[]>;
       try {
         left = await this.send(batch, true);
-      } catch {
+      } catch (error) {
+        stoppedOn = error;
         break;
       }
       const refused = new Set([...left.old, ...left.ahead]);
@@ -412,6 +424,7 @@ export class HrOutbox {
     }
     if (sent) this.onUploaded();
     await this.sync();
+    if (stoppedOn) this.failure = stoppedOn;
   }
   /** Discard: the batch leaves the phone and counts as dropped. Nothing on the server is touched. */
   async discardRejected(id: string) {

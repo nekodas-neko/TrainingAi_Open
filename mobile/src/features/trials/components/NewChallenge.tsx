@@ -24,7 +24,7 @@ export function NewChallenge({ writes, onClose, onStarted }: { writes: ReturnTyp
     return (
       <>
         {friends.error ? (
-          <InlineRetry message="Couldn’t load your friends." onRetry={friends.refresh} what="your friends" />
+          <InlineRetry failure={friends.error} message="Couldn’t load your friends." onRetry={friends.refresh} what="your friends" />
         ) : (
           <Skeleton style={{ height: theme.sizes.touchTarget }} />
         )}

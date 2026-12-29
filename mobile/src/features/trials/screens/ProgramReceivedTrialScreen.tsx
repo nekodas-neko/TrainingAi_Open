@@ -34,7 +34,7 @@ export const RECEIVED_NOTE = `Exercises are matched by the exercise itself, not 
 
 /** An answer, a failed read, or nothing yet (still reading, or no longer read). */
 type IdsOutcome = ProgramExerciseIds | 'failed' | null;
-type IdsReport = (id: string, outcome: IdsOutcome, refresh: (() => void) | null) => void;
+type IdsReport = (id: string, outcome: IdsOutcome, refresh: (() => void) | null, error?: string | null) => void;
 
 /**
  * One program's exercise ids (#4835). It reports the answer (or a failed read) up to the screen and hands over its
@@ -46,8 +46,8 @@ function IdsReader({ programId, gate, report }: { programId: string; gate: Trial
   const outcome: IdsOutcome = failed ? 'failed' : (read.data ?? null);
   const { refresh } = read;
   useEffect(() => {
-    report(programId, outcome, refresh);
-  }, [programId, outcome, refresh, report]);
+    report(programId, outcome, refresh, read.error);
+  }, [programId, outcome, refresh, report, read.error]);
   useEffect(() => () => report(programId, null, null), [programId, report]);
   return null;
 }
@@ -56,7 +56,9 @@ function IdsReader({ programId, gate, report }: { programId: string; gate: Trial
 function useExerciseIds(targets: readonly string[]) {
   const [outcomes, setOutcomes] = useState<Record<string, ProgramExerciseIds | 'failed'>>({});
   const refreshers = useRef(new Map<string, () => void>());
-  const [report] = useState<IdsReport>(() => (id: string, outcome: IdsOutcome, refresh: (() => void) | null) => {
+  const [errors, setErrors] = useState<Record<string, string | null>>({});
+  const [report] = useState<IdsReport>(() => (id: string, outcome: IdsOutcome, refresh: (() => void) | null, error: string | null = null) => {
+    setErrors((held) => ((held[id] ?? null) === error ? held : { ...held, [id]: error }));
     if (refresh) refreshers.current.set(id, refresh);
     else refreshers.current.delete(id);
     setOutcomes((held) => {
@@ -72,6 +74,7 @@ function useExerciseIds(targets: readonly string[]) {
   return {
     ids,
     reading: new Set(targets.filter((id) => !(id in outcomes))),
+    failure: Object.values(errors),
     report,
     refresh: () => {
       for (const again of refreshers.current.values()) again();
@@ -80,7 +83,7 @@ function useExerciseIds(targets: readonly string[]) {
 }
 
 /** Sessions a week and the new exercises, from the same figures and words as What's new (#4833). */
-function WhatIsNew({ row, onRetry }: { row: NewsRow; onRetry: () => void }) {
+function WhatIsNew({ row, failure, onRetry }: { row: NewsRow; failure: unknown; onRetry: () => void }) {
   const facts = row.facts!;
   const week = (n: number | null) => (n === null ? 'No days set' : String(n));
   const beside = facts.isActive
@@ -113,7 +116,7 @@ function WhatIsNew({ row, onRetry }: { row: NewsRow; onRetry: () => void }) {
         <FigureRow title="New exercises" value={fresh.value} lines={fresh.lines} label={`New exercises: ${[fresh.value === null ? '' : `${fresh.value}.`, ...fresh.lines].filter(Boolean).join(' ')}`} />
       ) : null}
       {row.matchMissing ? (
-        <InlineRetry message="Which exercises you already do could not be read. Check your connection and try again." what={`${row.title}, which exercises you already do`} onRetry={onRetry} />
+        <InlineRetry failure={failure} message="Which exercises you already do could not be read. Check your connection and try again." what={`${row.title}, which exercises you already do`} onRetry={onRetry} />
       ) : null}
     </>
   );
@@ -256,10 +259,10 @@ export function ProgramReceivedTrialScreen({ onBack }: { onBack: () => void }) {
               ))}
               {action.error ? <Notice title="Program" message={action.error} /> : null}
               {liftsFailed ? (
-                <InlineRetry message="Your finished workouts could not be read, so no days are counted. Check your connection and try again." onRetry={lifts.refresh} what="your workouts" />
+                <InlineRetry failure={lifts.error} message="Your finished workouts could not be read, so no days are counted. Check your connection and try again." onRetry={lifts.refresh} what="your workouts" />
               ) : null}
               {finishedFailed && follows.some((row) => row.active) ? (
-                <InlineRetry message="The sessions you finished against it could not be read. Check your connection and try again." onRetry={finished.refresh} what="your program sessions" />
+                <InlineRetry failure={finished.error} message="The sessions you finished against it could not be read. Check your connection and try again." onRetry={finished.refresh} what="your program sessions" />
               ) : null}
               {follows.map((follow) => {
                 const assignment = assignments.find((row) => row.assignmentId === follow.key)!;
@@ -270,12 +273,12 @@ export function ProgramReceivedTrialScreen({ onBack }: { onBack: () => void }) {
                   <ProgramCard key={follow.key} assignment={assignment} follow={follow} offHere={!!program && !program.isActive} timezone={timezone ?? undefined} today={today}>
                     {!saved ? (
                       programs.error && !programs.loading ? (
-                        <InlineRetry message="Your programs could not be read, so what is in this one is not known." onRetry={programs.refresh} what={`${assignment.name}, your programs`} />
+                        <InlineRetry failure={programs.error} message="Your programs could not be read, so what is in this one is not known." onRetry={programs.refresh} what={`${assignment.name}, your programs`} />
                       ) : (
                         <Skeleton style={{ height: theme.sizes.touchTarget }} />
                       )
                     ) : !program ? (
-                      <InlineRetry
+                      <InlineRetry failure={[received.error, programs.error]}
                         message="Not on this phone yet. It may still be arriving, or it may have been deleted."
                         what={`${assignment.name}, program`}
                         onRetry={() => {
@@ -285,7 +288,7 @@ export function ProgramReceivedTrialScreen({ onBack }: { onBack: () => void }) {
                       />
                     ) : (
                       <>
-                        {row?.facts ? <WhatIsNew row={row} onRetry={exercises.refresh} /> : null}
+                        {row?.facts ? <WhatIsNew row={row} failure={exercises.failure} onRetry={exercises.refresh} /> : null}
                         {fit ? <ItsDays fit={fit} sessions={trained?.sessions ?? null} failed={liftsFailed} /> : null}
                         {/* The phone's own copy too: a program never reads "Switched on" here with no way to switch it on. */}
                         {!follow.active || !program.isActive ? (

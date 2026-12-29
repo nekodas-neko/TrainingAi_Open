@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { memo } from 'react';
 import { formatCount, formatRatio } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
@@ -326,7 +327,7 @@ function TrainingLoadCardImpl({ hideEmpty = false }: { hideEmpty?: boolean }) {
       ) : insufficient ? (
         <AppText variant="heading">
           {load.error && !load.data
-            ? "Couldn't load your training load"
+            ? failureLine(load.error, "Couldn't load your training load")
             : load.loading && !load.data
               ? 'Loading…'
               : 'Not enough data yet'}

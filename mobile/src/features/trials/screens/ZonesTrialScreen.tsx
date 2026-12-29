@@ -33,7 +33,7 @@ export function ZonesTrialScreen({ onBack }: { onBack: () => void }) {
           {gate === 'off' ? (
             <TrialOff />
           ) : gate === 'failed' ? (
-            <ReadFailedCard title="Couldn’t load your zones" onRetry={retry} />
+            <ReadFailedCard failure={null} title="Couldn’t load your zones" onRetry={retry} />
           ) : (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

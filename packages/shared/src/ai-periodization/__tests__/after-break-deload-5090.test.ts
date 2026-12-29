@@ -1,11 +1,14 @@
 // #5090 (owner, 23 Dec): missed reps and hard sets from before a break of 14 days or more no longer
-// count towards suggesting a deload. Loads, phase moves and the prompt keep reading what they read.
+// count towards suggesting a deload. Phase moves keep reading what they read.
+// #5292 (owner, 28 Dec): a lift's own figures, which set its load, follow the same rule.
+// #5136 (owner, 28 Dec): the plan prompt follows the same rule.
 import { describe, it, expect } from 'vitest'
 import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '../../date-utils'
 import { lastDayBeforeBreak } from '../training-break'
 
 const { aggregateSignals } = await import('../signals')
 const { emergencyDeloadTrigger } = await import('../emergency-deload')
+const { buildUserPrompt } = await import('../prompt')
 
 const TZ = 'Australia/Brisbane'
 const SESSION = 'ps-5090'
@@ -101,13 +104,13 @@ describe('the emergency deload after a break (#5090)', () => {
     expect(emergencyDeloadTrigger(signals)?.kind).toBe('effort')
   })
 
-  it('away 20 days: nothing from before counts towards a deload, and the loads still read it', async () => {
+  it('away 20 days: nothing from before counts towards a deload, and the phase rules still read it', async () => {
     const signals = await read(repoWith([20, 27, 34]))
     expect(emergencyDeloadTrigger(signals)).toBeNull()
     expect(signals.deloadEvidence).toEqual({ rpeTrend: null, repCompletionRate: null })
     expect(signals.rpeTrend!.delta).toBeGreaterThan(2)
     expect(signals.repCompletionRate).toBeCloseTo(0.6, 6)
-    expect(signals.exercises[0].repCompletionRate).toBeCloseTo(0.6, 6)
+    expect(signals.exercises[0].repCompletionRate).toBeNull()
   })
 
   it('back from a break, the sessions since it count again', async () => {
@@ -168,5 +171,40 @@ describe('the emergency deload after a break (#5090)', () => {
       const signals = await read(repoWith(days.filter((_, i) => i % 2 === 0), days.filter((_, i) => i % 2 === 1)))
       expect(signals.deloadEvidence, `seed ${seed}: ${days.join(',')}`).toBeUndefined()
     }
+  })
+})
+
+describe('the plan prompt after a break (#5136)', () => {
+  const promptFor = (signals: Awaited<ReturnType<typeof read>>) =>
+    buildUserPrompt(signals, { phase: 'intensification' } as never, '2026-03-02')
+  const evidenceLines = (prompt: string) =>
+    prompt.split('\n').filter(line => /^(RPE trend|Rep completion rate)/.test(line))
+  const hard = [
+    'RPE trend (last 3 sessions): avg actual: 10.0, avg expected: 5.0, delta: +5.0',
+    'Rep completion rate (last session): 60%',
+  ]
+  const none = ['RPE trend (last 3 sessions): no data', 'Rep completion rate: no data']
+
+  it('away 20 days: the writer is shown no hard sets or missed reps from before', async () => {
+    expect(evidenceLines(promptFor(await read(repoWith([20, 27, 34]))))).toEqual(none)
+  })
+
+  it('a break between workouts counts too, and what was done since it is shown', async () => {
+    const signals = await read(repoWith([2, 40, 47]))
+    expect(evidenceLines(promptFor(signals))).toEqual(hard)
+  })
+
+  it('changes those two lines and nothing else', async () => {
+    const signals = await read(repoWith([20, 27, 34]))
+    const after = promptFor(signals).split('\n')
+    const before = promptFor({ ...signals, deloadEvidence: undefined }).split('\n')
+    expect(after).toHaveLength(before.length)
+    expect(before.filter((line, i) => line !== after[i])).toEqual(hard)
+  })
+
+  it('with no gap of 14 days, the writer is shown both figures as before', async () => {
+    const signals = await read(repoWith([3, 10, 17]))
+    expect(signals.deloadEvidence).toBeUndefined()
+    expect(evidenceLines(promptFor(signals))).toEqual(hard)
   })
 })

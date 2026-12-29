@@ -66,6 +66,8 @@ export const programWeekSpec = {
       blockComplete: z.boolean().optional(),
       /** Sessions counted in the current program (cycle mode); an older server leaves it out. */
       sessionsCount: z.number().optional(),
+      /** How many of those sessions make a cycle; an older server leaves it out. */
+      sessionsPerCycle: z.number().optional(),
       programName: z.string().nullable(),
     })
     .nullable(),

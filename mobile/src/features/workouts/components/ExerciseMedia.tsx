@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { useEffect, useState } from 'react';
 import { Image, View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
@@ -19,12 +20,14 @@ export function ExerciseMedia({
   const media = useWorkoutResource(mediaSpec(name));
   const [uri, setUri] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [loadFailure, setLoadFailure] = useState<unknown>(null);
   const [expanded, setExpanded] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let current = true;
     setUri(null);
     setFailed(false);
+    setLoadFailure(null);
     const source = media.data?.gifUrl ?? media.data?.imageUrl;
     if (source && media.resources) {
       void media.resources
@@ -34,8 +37,9 @@ export function ExerciseMedia({
             setUri(uri);
           }
         })
-        .catch(() => {
+        .catch((error) => {
           if (current) {
+            setLoadFailure(error);
             setFailed(true);
           }
         });
@@ -94,7 +98,7 @@ export function ExerciseMedia({
           <>
             <AppText tone="muted">
               {failed || media.error
-                ? 'Could not load the demonstration. Retry when connected.'
+                ? failureLine([loadFailure, media.error], 'Could not load the demonstration. Retry when connected.')
                 : media.loading
                   ? 'Loading demonstration…'
                   : 'No demonstration is available for this exercise.'}
