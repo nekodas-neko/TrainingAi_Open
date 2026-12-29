@@ -10,6 +10,8 @@ const subjects = new Set([
   screens + 'SessionScreen.tsx',
   screens + 'SessionScreen.main.tsx',
   components + 'PlanStartCard.tsx',
+  components + 'useStartedWith.ts',
+  components + 'useStaleWorkout.ts',
 ]);
 const stubbed = new Set([
   'react-native',

@@ -22,6 +22,11 @@ export const dom = await loadDom([
       '../../coach/components/LiftCoachMenu', '../../account/components/SignIn'],
   },
   {
+    from: here('../../src/features/workouts/components/useStartedWith.ts'),
+    to: stubs,
+    specifiers: ['../logging/WorkoutJournalProvider'],
+  },
+  {
     from: choiceHook,
     to: stubs,
     specifiers: ['../../health/data/HealthDataProvider', '../../workouts/WorkoutProvider',
