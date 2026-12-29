@@ -1,4 +1,5 @@
 import { useRef, useState, useCallback } from 'react';
+import { z } from 'zod';
 import { ApiError, aiFailureText } from '../../account/api/client';
 
 export function useWorkoutAction() {
@@ -31,7 +32,8 @@ export function useWorkoutAction() {
                     error,
                     'Could not save this change. Your draft is kept on this phone; retry when connected.',
                   )
-          : error instanceof Error
+          : // #5324: a schema's message is its issue list as JSON.
+            error instanceof Error && !(error instanceof z.ZodError)
             ? error.message
             : 'Could not complete this action.',
       );

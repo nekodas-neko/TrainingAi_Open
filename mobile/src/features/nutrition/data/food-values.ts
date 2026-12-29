@@ -2,7 +2,14 @@ import { failureLine } from '../../../core/sync/clock.ts';
 import { sanitiseFoodItemNutrition, sourceEveryServerKeeps } from '@trainingai/shared/nutrition/scan-totals';
 import { FoodItemPushSchema, foodSchema, type Food } from './models.ts';
 import { z } from 'zod';
+import type { FormWords } from '../../../core/validation/refused.ts';
 
+/** What a refused recipe save says (#5324). */
+export const MEAL_WORDS: FormWords = {
+  name: { label: 'the recipe name', missing: 'Give the recipe a name.' },
+  servings: { label: 'the number of servings' },
+  'items.*.quantityMultiplier': { label: 'an ingredient amount', sentence: 'Check the ingredient amounts.' },
+};
 export function foodValidationMessage(error: z.ZodError): string {
   const field = error.issues[0]?.path[0];
   const labels: Record<string, string> = {

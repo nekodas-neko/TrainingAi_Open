@@ -15,6 +15,7 @@ export function ProgramSessionList({
   removable = false,
   disabled = false,
   savedLifts,
+  tried,
 }: {
   draft: ProgramDraft;
   onChange: (draft: ProgramDraft) => void;
@@ -23,6 +24,8 @@ export function ProgramSessionList({
   removable?: boolean;
   disabled?: boolean;
   savedLifts?: ReadonlyMap<string, string>;
+  /** Presses of Save so far (#5324). */
+  tried?: number;
 }) {
   const value = useMemo(() => identifyProgramDraft(draft, randomUUID), [draft]);
   const undo = useUndo();
@@ -50,6 +53,7 @@ export function ProgramSessionList({
             handle={handle}
             disabled={disabled}
             savedLifts={savedLifts}
+            tried={tried}
             onRemove={
               removable
                 ? () => {

@@ -42,7 +42,8 @@ import { readRecipeScan, recipePhotoError } from '../data/scan-response';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { keeperItems } from '../data/retired-foods';
 import { IngredientName } from './IngredientName';
-import { saveErrorMessage } from '../data/food-values';
+import { MEAL_WORDS, saveErrorMessage } from '../data/food-values';
+import { refusalSentence } from '../../../core/validation/refused.ts';
 const editorSchema = z.object({
   name: z.string(),
   servings: z.string(),
@@ -545,10 +546,11 @@ export function RecipesSheet({
               setError(skipped ? `${skipped} matching recipes already saved.` : null);
             } catch (failure) {
               setError(
-                failureNotice(
-                  'Some recipes could not save. Matching saved recipes are skipped on retry.',
-                  failure,
-                ),
+                refusalSentence(failure, MEAL_WORDS) ??
+                  failureNotice(
+                    'Some recipes could not save. Matching saved recipes are skipped on retry.',
+                    failure,
+                  ),
               );
             } finally {
               setBusy(false);

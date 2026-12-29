@@ -30,6 +30,7 @@ import {
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { savedForm } from '../../workouts/data/draft-rules.ts';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { checked, RefusedValue, type FormWords } from '../../../core/validation/refused.ts';
 import { formatKcal } from '@trainingai/shared/format/number';
 const profile = z
   .object({
@@ -70,6 +71,14 @@ const goalsBody = z.object({
   calorieGoal: goalBoundSchema('calorieGoal').nullable(),
   calorieGoalType: z.enum(['daily', 'own']),
 });
+const GOAL_WORDS: FormWords = {
+  stepsGoal: { label: 'the steps goal' },
+  sleepGoalHours: { label: 'the sleep goal in hours' },
+  waterGoalMl: { label: 'the water goal in ml' },
+  targetWeightKg: { label: 'the target weight in kg' },
+  targetBfPct: { label: 'the target body fat %' },
+  calorieGoal: { label: 'the calorie target' },
+};
 export function ProfileGoalsScreen({
   onBack,
   openProfile,
@@ -195,7 +204,8 @@ function ProfileGoalsForm({
   async function save() {
     setBusy(true);
     try {
-      const body = goalsBody.parse(
+      const body = checked(
+        goalsBody,
         Object.fromEntries([
           ...[
             'stepsGoal',
@@ -217,6 +227,7 @@ function ProfileGoalsForm({
           ],
           ['calorieGoalType', f.own ? 'own' : 'daily'],
         ]),
+        GOAL_WORDS,
       );
       await resources!.write('PATCH', '/api/user/goals', body, [
         '/api/user/goals',
@@ -250,7 +261,7 @@ function ProfileGoalsForm({
       onSaved();
     } catch (failure) {
       setError(
-        failureNotice(
+        failure instanceof RefusedValue ? failure.message : failureNotice(
           'Could not save goals. Check the target values and retry when connected. Your edits are preserved.',
           failure,
         ),

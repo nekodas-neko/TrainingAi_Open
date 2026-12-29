@@ -21,7 +21,7 @@ import { deadLettered } from '../../core/sync/set-aside.ts';
 import { PROGRAM_CHANGED_ELSEWHERE } from '../workouts/data/program-merge.ts';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
-import { ProgramDraftSchema, programDraft, programPayload } from './editor-model';
+import { PROGRAM_WORDS, ProgramDraftSchema, programDraft, programPayload } from './editor-model';
 import { ProgramSessionList } from './ProgramSessionList';
 import { scheduleModeLine } from './schedule-copy';
 import { ProgramPhaseRow } from './ProgramPhaseRow';
@@ -55,6 +55,8 @@ export function ProgramEditor({
   );
   const action = useWorkoutAction();
   const value = draft.value;
+  // #5324: presses of Save; after the first, empty names are marked and their sessions opened.
+  const [tried, setTried] = useState(0);
   // #3896 step 7: the saved program's lifts, which the "Rep range" row can write for.
   const savedLifts = useMemo(
     () =>
@@ -69,6 +71,7 @@ export function ProgramEditor({
   );
   const mode = value.phaseMode === 'ai_dynamic' ? 'ai' : (value.schedule?.type ?? 'auto');
   async function save() {
+    setTried((count) => count + 1);
     await action.run(async () => {
       const resources = draft.resources;
       if (!resources) {
@@ -126,6 +129,7 @@ export function ProgramEditor({
           <TextField
             label="Program name"
             value={value.name}
+            error={tried && !value.name ? PROGRAM_WORDS.name!.missing : undefined}
             onChangeText={(name) => draft.setValue({ ...value, name })}
           />
           <AppText variant="eyebrow" tone="muted">
@@ -291,6 +295,7 @@ export function ProgramEditor({
             removable
             disabled={action.busy}
             savedLifts={savedLifts}
+            tried={tried}
           />
           <AppButton
             title="Add session"
