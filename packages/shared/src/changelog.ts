@@ -6,6 +6,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.560.0",
+    date: "2026-12-29",
+    changes: [
+      "Food: alcohol in a drink you photograph or describe now counts. Before, a beer or wine was saved with too few calories. Foods you saved earlier are not changed.",
+      "Meal plans: a saved drink or other saved food in a plan now counts with its full calories, so the plan leaves less room for other food. Before, logging it counted more than the plan said.",
+      "AI-planned programs: after a break of 14 days or more, hard sets and missed reps from before the break no longer lower your weights or reach the next plan. Your records stay as they are.",
+      "Automatic programs: only the program's own workouts move it forward, and every screen now names the same phase.",
+      "Weight and steps: when a second reading arrives for the same day, the body composition from the first is kept, and the larger step count wins.",
+      "Oura: tags and rest mode are now collected. Nothing uses them yet.",
+      "Assistant keys: the server can now limit a key to one day's nutrition totals. The Preview app gets that choice in the build after this release.",
+      "TrainingAi Preview, sign-in and sync: when the phone's date is wrong, the app now asks you to check the date and time, and keeps you signed in. Before, it signed you out or blamed your connection. New Preview build.",
+      "TrainingAi Preview, Home: the gap under the Energy dial is closed. The ring's battery card averages charges over 30 days. New Preview build.",
+      "TrainingAi Preview, Light theme: coloured words on tinted cards are easier to read. New Preview build.",
+    ],
+  },
+  {
     version: "1.559.0",
     date: "2026-12-28",
     changes: [
