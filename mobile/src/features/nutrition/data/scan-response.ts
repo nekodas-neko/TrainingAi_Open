@@ -4,6 +4,7 @@ import {
   ingredientsToEntries,
   lookupHitSource,
   scanOriginToSource,
+  scannedFoodSource,
   sourceAfterEdit,
   type NewFoodEntry,
 } from '@trainingai/shared/nutrition/food-source';
@@ -94,15 +95,21 @@ export function scanBasis(scan: Scan): ScanBasis {
   return { calories, proteinG, carbsG, fatG, servingSizeG };
 }
 
-/** A scanned food the person edited is hand-entered, so the scan repair leaves their numbers alone. */
+/**
+ * A scanned food the person edited is hand-entered, so the scan repair leaves their numbers alone.
+ * So is an untouched one with a drink in it that the repair would cut (#5267): a meal of food and drink
+ * keeps its origin for its ingredients, and this is the answer for the meal saved as one food.
+ */
 export function savedSource(
   scanned: string | null,
   basis: ScanBasis | null,
   form: ScanBasis,
   fallback: string,
+  ingredients?: NutritionIngredient[],
 ): string {
   if (!scanned) return fallback;
-  return sourceAfterEdit(scanned as NewFoodEntry['source'], basis, form);
+  const source = sourceAfterEdit(scanned as NewFoodEntry['source'], basis, form);
+  return source === 'ai' ? scannedFoodSource(form, ingredients) : source;
 }
 
 /** One entry per ingredient, through the same shared split the current app logs. */

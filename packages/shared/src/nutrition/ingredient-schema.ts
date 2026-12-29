@@ -23,3 +23,13 @@ export const ModelIngredientSchema = z.object({
 })
 
 export type ModelIngredient = z.infer<typeof ModelIngredientSchema>
+
+/**
+ * #5267. What the food scan (photo, description, recipe link) is asked for on top: the drink's
+ * alcohol, so the energy check can count it. It never leaves the server — `settleAlcohol` turns it
+ * into checked calories and drops it. Unbounded for the same reason as above; the cap is in code.
+ */
+export const ScanIngredientSchema = ModelIngredientSchema.extend({
+  // Sent to the model as required; a reply without it reads as none rather than failing the scan.
+  alcoholPer100g: z.number().catch(0).describe('Grams of pure alcohol (ethanol) in 100 g of this ingredient; 0 when it has none'),
+})
