@@ -17,9 +17,10 @@ import { SessionGlyph } from './SessionGlyph';
 import { RecoveryRow } from './RecoveryRow';
 import { StartWorkoutCard } from './StartWorkoutCard';
 import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
+import { useStartedWith } from './useStartedWith';
 
 export function SessionSelectionCard({
-  session,
+  session: served,
   catalog,
   timezone,
   openWorkout,
@@ -34,6 +35,7 @@ export function SessionSelectionCard({
   active?: boolean;
 }) {
   const { theme } = useTheme();
+  const session = useStartedWith(served, catalog.program?.phaseMode);
   const localOnly = useLocalOnlyWorkouts();
   const palette = theme.sessions[session.position % theme.sessions.length];
   // The server's done date, plus this phone's finished workouts it doesn't have yet (#3880).

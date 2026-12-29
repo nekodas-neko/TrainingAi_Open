@@ -68,7 +68,8 @@ describe.skipIf(!canRun)('Coach Undo on a change to a program that is not the ac
 
   describe.each(DOMAINS)('$domain', d => {
     const made = async () => {
-      const target = await program()
+      // #5301: an automatic program refuses sessions per cycle; the early deload needs one.
+      const target = await program({ mode: d.domain === 'program_phase' ? 'manual' : 'automatic' })
       return { target, changeId: await change(d.domain, target, d.field, d.from, d.to) }
     }
 

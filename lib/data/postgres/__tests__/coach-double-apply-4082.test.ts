@@ -115,6 +115,11 @@ describe.skipIf(!canRun)('double apply on a read-then-write domain (#4082)', () 
   ]
 
   describe.each(cases)('$domain', c => {
+    // #5301: an automatic program refuses sessions per cycle; the early deload needs an automatic one.
+    beforeEach(async () => {
+      if (c.domain === 'program_phase') await pool.query(`UPDATE programs SET phase_mode = 'manual' WHERE id = $1`, [ids.program])
+    })
+
     it(`${PARALLEL} applies at once: ${'one lands and the rest are refused as stale'}, one history row, and undo restores the start`, async () => {
       const results = await Promise.all(Array.from({ length: PARALLEL }, () => run(c.domain, c.target(), c.changes())))
       const ok = results.filter(r => r.ok)

@@ -56,6 +56,8 @@ describe.skipIf(!canRun)('a Coach change and its history row land together (#441
       IF NEW.user_id = '${U}'::uuid THEN RAISE EXCEPTION 'history insert refused (test)'; END IF; RETURN NEW; END $$`)
     await pool.query(`CREATE TRIGGER ${FN} BEFORE INSERT ON coach_changes FOR EACH ROW EXECUTE FUNCTION ${FN}()`)
   }
+  // #5301: an automatic program refuses sessions per cycle; the early deload needs an automatic one.
+  const manualProgram = () => pool.query(`UPDATE programs SET phase_mode = 'manual' WHERE id = $1`, [ids.program])
   const one = async (sql: string, params: unknown[] = [U]) => (await pool.query(sql, params)).rows[0]
 
   const cases: { name: string; patch: () => Record<string, unknown>; value: () => Promise<unknown>; start: unknown; wrote: unknown }[] = [
@@ -94,6 +96,7 @@ describe.skipIf(!canRun)('a Coach change and its history row land together (#441
   ]
 
   it.each(cases)('$name: a history insert that fails leaves nothing written, and the retry lands with its record', async c => {
+    if (c.name === 'program_phase') await manualProgram()
     const send = () => apply.applyCoachPatch(db, U, c.patch() as never, ['a'], TODAY, TZ)
     expect(await c.value()).toBe(c.start)
 
@@ -122,6 +125,7 @@ describe.skipIf(!canRun)('a Coach change and its history row land together (#441
   })
 
   it('an account deletion holding the user row and then wanting the program does not deadlock with an apply (user row first)', async () => {
+    await manualProgram()
     const holder = await pool.connect()
     try {
       await holder.query('BEGIN')
