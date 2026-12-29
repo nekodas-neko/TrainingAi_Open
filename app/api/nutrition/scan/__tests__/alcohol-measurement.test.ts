@@ -129,9 +129,11 @@ async function measure(cases: Case[], wire: ReturnType<typeof installWire>, prin
         if (c.alcoholG === 0 && !said.every(i => i.alcoholPer100g === 0)) wrong.push('alcohol reported in food without any')
         if (c.alcoholG > 0 && Math.abs(reported - c.alcoholG) > Math.max(3, c.alcoholG * 0.3)) wrong.push('alcohol grams off')
         if (body.calories < c.kcal[0] || body.calories > c.kcal[1]) wrong.push('calories outside the range')
+        // A cider's and a steak meal's range can also be met with the alcohol left out.
+        if (c.alcoholG > 0 && !body.ingredients?.some(i => i.statedEnergy)) wrong.push('alcohol not counted')
       }
-      if (wrong.length === 0) passes++
       const kept = typeof body.calories === 'number' ? stored(body) : null
+      if (wrong.length === 0) passes++
       print([
         `${wrong.length === 0 ? 'PASS' : 'FAIL'} ${label}${wrong.length ? ` — ${wrong.join(', ')}` : ''}`,
         `  alcohol g: expected ${c.alcoholG}, model ${Math.round(reported * 10) / 10} | kcal: ${body.calories ?? 'none'}, range ${c.kcal.join('–')}`,
@@ -180,29 +182,33 @@ describe.skipIf(live)('the measurement script itself, with a made-up key and a f
         ingredients: [{ name: 'Q5267 lager', weightG: 375, caloriesPer100g: 40, proteinPer100g: 0.4, carbsPer100g: 3.2, fatPer100g: 0, alcoholPer100g: 3.8 }],
       }],
     }
+    // The right grams, but calories from the carbs and protein alone.
+    const uncounted = { ...beer, candidates: [{ ...beer.candidates[0], ingredients: [{ ...beer.candidates[0].ingredients[0], caloriesPer100g: 14 }] }] }
     const failed = (status: number) => new Response(JSON.stringify({ error: { code: status, message: 'made up', status: 'X' } }), { status })
     const answered = (value: unknown) => new Response(JSON.stringify(text(value).json), { status: 200, headers: { 'Content-Type': 'application/json' } })
     // In order. A 500 and an unreadable reply are each asked a second time; a 400 is not.
-    const script = [failed(500), failed(500), answered('not json'), answered('not json'), failed(400), answered(beer)]
+    const script = [failed(500), failed(500), answered('not json'), answered('not json'), failed(400), answered(beer), answered(uncounted)]
     const fake = vi.fn(async (_url: unknown) => script.shift() ?? failed(400))
     vi.stubGlobal('fetch', fake)
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const wire = installWire({ env: { LIVE_AI_COUNT_FILE: countFile }, ceiling: CEILING })
     const lines: string[] = []
     try {
-      const cases = ['a 500', 'unreadable', 'a 400', 'passes'].map(description => ({ ...CASES[0], description }))
+      const cases: Case[] = ['a 500', 'unreadable', 'a 400', 'passes'].map(description => ({ ...CASES[0], description }))
+      cases.push({ ...CASES[0], description: 'left out', kcal: [1, 1000] })
       expect(await measure(cases, wire, l => lines.push(l))).toBe(1)
     } finally {
       wire.dispose()
     }
     expect(process.env.DATABASE_URL).toBeUndefined()
-    expect(fake).toHaveBeenCalledTimes(6)
+    expect(fake).toHaveBeenCalledTimes(7)
     expect(lines.map(l => l.split('\n')[0])).toEqual([
-      'FAIL 1/4 a 500 — no answer (status 502)',
-      'FAIL 2/4 unreadable — no answer (status 502)',
-      'FAIL 3/4 a 400 — no answer (status 502)',
-      'PASS 4/4 passes',
-      '1 of 4 passed; 6 of 20 requests attempted',
+      'FAIL 1/5 a 500 — no answer (status 502)',
+      'FAIL 2/5 unreadable — no answer (status 502)',
+      'FAIL 3/5 a 400 — no answer (status 502)',
+      'PASS 4/5 passes',
+      'FAIL 5/5 left out — alcohol not counted',
+      '1 of 5 passed; 7 of 20 requests attempted',
     ])
     expect(lines[3]).toContain('stored as manual, saved meal 150 kcal')
   }, 60_000)
