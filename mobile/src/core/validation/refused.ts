@@ -1,3 +1,4 @@
+import { capitalize } from '@trainingai/shared/format/capitalize';
 import { z, type ZodType } from 'zod';
 
 // #5324: a schema's own error message is its whole issue list as JSON. A form that checks what the
@@ -19,14 +20,12 @@ export type FormWords = Record<string, FieldWords>;
 
 export const REFUSED_FALLBACK = 'Something here cannot be saved. Check the values and try again.';
 
-const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
 function sentence(issue: z.core.$ZodIssue, form: FormWords): string {
   const words = form[issue.path.map((key) => (typeof key === 'number' ? '*' : String(key))).join('.')];
   if (!words) return REFUSED_FALLBACK;
   if (words.sentence) return words.sentence;
   const { label, missing = `Enter ${label}.` } = words;
-  const subject = capitalised(label);
+  const subject = capitalize(label);
   if (issue.code === 'too_small') {
     if (issue.origin === 'string') return missing;
     if (issue.origin === 'number') {
