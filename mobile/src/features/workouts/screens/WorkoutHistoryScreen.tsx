@@ -14,7 +14,7 @@ import {
   Stack,
   StatusIndicator,
 } from '../../../shared/ui';
-import { historyLoadLabel, loadLabel, weightUnitOf } from '../logging/preferences';
+import { historyLoadLabel, weightUnitOf } from '../logging/preferences';
 import { ResourceStatus } from '../components/ResourceStatus';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { daySpec, type DayExercise } from '../data/models';

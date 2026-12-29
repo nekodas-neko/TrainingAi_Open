@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { amountToShow } from '@trainingai/shared/nutrition/quantity-bounds';
 import { useReportProblem } from '../../../shared/amount-blocked';
 import { NumericStepper } from '../../../shared/ui/NumericStepper';
