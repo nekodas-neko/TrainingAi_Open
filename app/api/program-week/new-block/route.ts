@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
+import { newBlockDue, readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { rateLimit } from '@/lib/rate-limit'
 import { tooManyRequests } from '@/lib/api/route-errors'
@@ -41,7 +41,7 @@ async function postHandler(req: NextRequest) {
   const program = await repo.getActiveProgram(userId)
   if (program?.id !== programId) return refused()
   const now = await readProgramPhaseNow(repo, userId, program, session.user.timezone ?? DEFAULT_TZ)
-  if (!now?.status.blockComplete || now.status.totalProgramCycles === 0) return refused()
+  if (!now || !await newBlockDue(repo, userId, programId, now)) return refused()
   const at = new Date()
   if (!await repo.startNewBlock(userId, programId, seen, at)) return refused()
   return NextResponse.json({ ok: true, anchor: at.toISOString() })

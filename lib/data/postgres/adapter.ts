@@ -1265,6 +1265,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async updateProgramPhaseSettings(programId: string, userId: string, settings: { phaseMode?: 'manual' | 'automatic' | 'ai_dynamic'; startedAt?: string | null; sessionsPerCycle?: number | null; phaseSetId?: string | null }): Promise<void> { return prog.updateProgramPhaseSettings(this.db, programId, userId, settings) }
   async countSessionsSinceStart(userId: string, programId: string): Promise<number> { return prog.countSessionsSinceStart(this.db, userId, programId) }
   async countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean; before?: Date }): Promise<Map<string, number>> { return prog.countAllSessionsSinceStart(this.db, userId, programId, opts) }
+  async listCountedWorkouts(userId: string, programId: string, opts?: { before?: Date }): Promise<{ sessionId: string; startedAt: Date }[]> { return prog.listCountedWorkouts(this.db, userId, programId, opts) }
   async getProgramForLateLog(userId: string, programId: string) { return prog.getProgramForLateLog(this.db, userId, programId) }
   async autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void> { return prog.autoRecalibrateCycleAnchor(this.db, userId, programId) }
   async getCycleAnchor(userId: string, programId: string) { return prog.getCycleAnchor(this.db, userId, programId) }

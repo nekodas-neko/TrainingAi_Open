@@ -13,9 +13,10 @@ describe('the phase between blocks (#5196)', () => {
     ['the open-ended phase of the built-in sets', [['Build', 'normal', 1], ['Deload', 'deload', 1], ['Accessory', 'accessory', 0]], 'Accessory'],
     ['never a zero-length deload', [['Build', 'normal', 1], ['Deload', 'deload', 0]], 'Build'],
     ['the first ordinary phase where there is none', [['Volume', 'normal', 1], ['Max', 'testing', 1], ['Deload', 'deload', 1]], 'Volume'],
-    ['a peak phase the set ends on', [['Build', 'normal', 1], ['Peak', 'peak', 1]], 'Peak'],
-    ['anything but a deload', [['Max', 'testing', 1], ['Deload', 'deload', 1]], 'Max'],
-    ['a testing phase the set ends on', [['Build', 'normal', 1], ['Max', 'testing', 1]], 'Max'],
+    ['not the peak phase a set ends on', [['Build', 'normal', 1], ['Peak', 'peak', 1]], 'Build'],
+    ['not the testing phase a set ends on', [['Base', 'baseline', 1], ['Build', 'normal', 1], ['Max', 'testing', 1]], 'Build'],
+    ['an ordinary phase of no length', [['Spare', 'normal', 0], ['Max', 'testing', 1]], 'Spare'],
+    ['anything but a deload where there is no ordinary one', [['Max', 'testing', 1], ['Deload', 'deload', 1]], 'Max'],
   ])('is %s', (_label, rows, name) => {
     const status = at(phases(rows), 9)
     expect(status).toMatchObject({ blockComplete: true, isDeloadActive: false, phase: { name } })

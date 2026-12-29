@@ -14,15 +14,19 @@ const staleAfterNewBlock = [
 
 /**
  * Home's card once an automatic program's last phase is finished (#5196), or null. Only the server says a new
- * block can be started; it is not offered for another program than the one Home shows, nor mid-workout.
+ * block can be started; it is not offered for another program than the one Home shows, nor mid-workout, nor
+ * before the phone has read whether a workout is open.
  */
 export function newBlockCard(
   week: ProgramWeek | null,
   programId: string | undefined,
+  journalRead: boolean,
   workoutUnderWay: boolean,
 ) {
   const offer = week?.newBlock;
-  if (!offer || offer.programId !== programId || workoutUnderWay) return null;
+  if (!offer || offer.programId !== programId || !journalRead || workoutUnderWay) {
+    return null;
+  }
   const first = storedPhaseName(offer.phaseName);
   return {
     offer,
@@ -38,15 +42,17 @@ type Writer = {
 };
 
 /**
- * Sent at once, never queued. A refusal means the block is no longer as this phone saw it (started on
- * another phone, or by the first of two sends), so it is not an error: the reads are asked again. Any other
- * failure is thrown, after the same re-read, since a lost reply may have followed a saved write.
+ * Sent at once, never queued. True once the block is started. A refusal means the block is no longer as this
+ * phone saw it (started on another phone, or by the first of two sends), so it is not thrown: it answers
+ * false after the reads have come back, and a card still standing then says so. Any other failure is thrown,
+ * after the same re-read, since a lost reply may have followed a saved write.
  */
 export async function startNewBlock(
   resources: Writer,
   offer: NewBlockOffer,
   workoutsChanged: () => void,
-) {
+): Promise<boolean> {
+  let reread: unknown;
   try {
     await resources.write(
       'POST',
@@ -54,11 +60,14 @@ export async function startNewBlock(
       { programId: offer.programId, anchor: offer.anchor },
       staleAfterNewBlock,
     );
+    return true;
   } catch (failure) {
     if ((failure as { status?: unknown }).status !== 409) throw failure;
   } finally {
     resources.invalidate(staleAfterNewBlock);
     workoutsChanged();
-    void resources.refreshVisible();
+    reread = resources.refreshVisible();
   }
+  await reread;
+  return false;
 }

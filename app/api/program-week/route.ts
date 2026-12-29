@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { PostgresWorkoutRepository } from '@/lib/data/postgres/adapter'
-import { readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
+import { newBlockDue, readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { withNoStore } from '@/lib/api/no-store'
 
@@ -34,7 +34,7 @@ async function getHandler() {
       sessionsCount: now.sessionsCounted,
       sessionsPerCycle: now.sessionsPerCycle,
       // #5196: present only while a new block can be started. A phone shows its button for this alone.
-      ...(status.blockComplete && status.totalProgramCycles > 0
+      ...(await newBlockDue(repo, userId, program.id, now)
         ? { newBlock: { programId: program.id, anchor, phaseName: now.firstPhaseName } }
         : {}),
     }, cacheHeaders)

@@ -16,23 +16,24 @@ const answer = {
 const offer = { programId: 'p1', anchor: null, phaseName: 'Accumulation' };
 
 test('the card shows only when the server says a new block can be started', () => {
-  assert.equal(newBlockCard(null, 'p1', false), null);
+  assert.equal(newBlockCard(null, 'p1', true, false), null);
   // An older server: a finished block, and no offer.
-  assert.equal(newBlockCard(programWeekSpec.schema.parse(answer), 'p1', false), null);
+  assert.equal(newBlockCard(programWeekSpec.schema.parse(answer), 'p1', true, false), null);
   const week = programWeekSpec.schema.parse({ ...answer, newBlock: offer });
-  assert.deepEqual(newBlockCard(week, 'p1', false), {
+  assert.deepEqual(newBlockCard(week, 'p1', true, false), {
     offer,
     title: 'You’ve finished this block',
     line: 'The next one starts again at building up, from the weights you’ve reached.',
   });
-  assert.equal(newBlockCard(week, 'p2', false), null, 'another program is shown');
-  assert.equal(newBlockCard(week, 'p1', true), null, 'a workout is under way');
+  assert.equal(newBlockCard(week, 'p2', true, false), null, 'another program is shown');
+  assert.equal(newBlockCard(week, 'p1', true, true), null, 'a workout is under way');
+  assert.equal(newBlockCard(week, 'p1', false, false), null, 'the open workout has not been read yet');
 });
 
 test('a first phase that is not the building one is named', () => {
   const week = programWeekSpec.schema.parse({ ...answer, newBlock: { ...offer, phaseName: 'Volume' } });
   assert.equal(
-    newBlockCard(week, 'p1', false)?.line,
+    newBlockCard(week, 'p1', true, false)?.line,
     'The next one starts again at Volume, from the weights you’ve reached.',
   );
 });
@@ -53,14 +54,14 @@ function writer(failure?: unknown) {
       return { ok: true };
     },
     invalidate: (paths: string[]) => void reread.push(paths),
-    refreshVisible: () => {},
+    refreshVisible: async () => {},
   };
 }
 
 test('the tap says which start it saw, and the reads are asked again', async () => {
   const resources = writer();
   let workouts = 0;
-  await startNewBlock(resources, offer, () => workouts++);
+  assert.equal(await startNewBlock(resources, offer, () => workouts++), true);
   assert.deepEqual(resources.sent, [['POST', '/api/program-week/new-block', { programId: 'p1', anchor: null }]]);
   assert.ok(resources.reread[0]?.includes('/api/program-week'));
   assert.equal(workouts, 1);
@@ -68,7 +69,13 @@ test('the tap says which start it saw, and the reads are asked again', async () 
 
 test('already started is not an error; offline is, and both read again', async () => {
   const taken = writer(new ApiError(409));
-  await startNewBlock(taken, offer, () => {});
+  let back = false;
+  taken.refreshVisible = async () => {
+    await null;
+    back = true;
+  };
+  assert.equal(await startNewBlock(taken, offer, () => {}), false, 'refused: the card says so');
+  assert.equal(back, true, 'answered only once the reads are back');
   assert.equal(taken.reread.length, 1);
   const offline = writer(new Error('Network request failed'));
   await assert.rejects(startNewBlock(offline, offer, () => {}), /Network/);

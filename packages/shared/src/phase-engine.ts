@@ -80,17 +80,16 @@ export interface AutomaticPhaseStatus {
 }
 
 /**
- * #5196: what an automatic program trains on between blocks: full sessions, never the deload it has just
- * finished. The last phase stands unless it is a deload (the built-in sets end in their open-ended
- * Accessory phase); a set that ends in its deload goes back to its first ordinary one. `phases` are in
- * position order.
+ * #5196: what an automatic program trains on between blocks: ordinary sessions, never the deload, testing or
+ * peak phase it may have just finished. The last phase stands only if it is an ordinary or accessory one (the
+ * built-in sets end in their open-ended Accessory phase); otherwise the first such phase. A phase of no
+ * length counts too. `phases` are in position order.
  */
 function betweenBlocksPhase(phases: ProgramPhase[]): ProgramPhase {
+  const ordinary = (p: ProgramPhase) => p.phaseType === 'normal' || p.phaseType === 'accessory'
   const last = phases[phases.length - 1]
-  if (last.phaseType !== 'deload') return last
-  return phases.find(p => p.phaseType === 'normal' || p.phaseType === 'accessory')
-    ?? phases.find(p => p.phaseType !== 'deload')
-    ?? last
+  if (ordinary(last)) return last
+  return phases.find(ordinary) ?? phases.find(p => p.phaseType !== 'deload') ?? last
 }
 
 // Builds the PhaseStatus shape shared by workout-data's per-session-summary loop

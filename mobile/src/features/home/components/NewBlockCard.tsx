@@ -4,25 +4,41 @@ import { useWorkoutResource, useWorkoutResources } from '../../workouts/data/Wor
 import { programWeekSpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
-import { selectActiveWorkout } from '../../workouts/logging/journal-selectors';
+import { selectActiveWorkout, selectJournalReady } from '../../workouts/logging/journal-selectors';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { newBlockCard, startNewBlock } from '../data/new-block';
 
 function NewBlockCardImpl({ openPrograms }: { openPrograms: () => void }) {
-  const resources = useWorkoutResources();
   const week = useWorkoutResource(programWeekSpec);
-  const { catalog, invalidate } = useWorkoutContext();
+  const { catalog } = useWorkoutContext();
+  const journalRead = useJournalSelector(selectJournalReady);
   const activeWorkout = useJournalSelector(selectActiveWorkout);
+  const card = newBlockCard(week.data, catalog?.program?.id, journalRead, !!activeWorkout);
+  if (!card) return null;
+  // Keyed, and gone while there is no offer: a later one starts without an earlier one's error mark.
+  const key = `${card.offer.programId}:${card.offer.anchor}`;
+  return <Offer key={key} card={card} openPrograms={openPrograms} />;
+}
+
+function Offer({
+  card,
+  openPrograms,
+}: {
+  card: NonNullable<ReturnType<typeof newBlockCard>>;
+  openPrograms: () => void;
+}) {
+  const resources = useWorkoutResources();
+  const { invalidate } = useWorkoutContext();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const card = newBlockCard(week.data, catalog?.program?.id, !!activeWorkout);
-  if (!card) return null;
   async function start() {
-    if (!resources || !card || busy) return;
+    if (!resources || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await startNewBlock(resources, card.offer, invalidate);
+      if (!(await startNewBlock(resources, card.offer, invalidate))) {
+        setError('The new block wasn’t started. Try again.');
+      }
     } catch (failure) {
       setError(
         failureNotice('Could not start the new block. Check your connection and try again.', failure),

@@ -80,7 +80,9 @@ describe('an automatic program: the phase recorded is the one the old inline ste
           // The oracle: what the function did before it called the resolver, except that since #5186 the
           // early mark is the confirmed week alone, not also the phase's own deload; and since #5195 an upload
           // that says it was trained as a deload is stored as one.
-          const { phase } = getCurrentPhase(PHASES as never, 1, count)
+          // #5196: once every phase has run, the session is an ordinary one, not the testing phase it ended on.
+          const last = getCurrentPhase(PHASES as never, 1, count)
+          const phase = last.blockComplete ? PHASES[0] : last.phase
           const type = up.intensityMode === 'deload' ? 'deload' : phase.phaseType
           const expected = [phase.id, type, isEarlyDeloadWeek({ earlyDeloadWeekStart }, today), up.intensityMode ?? null, up.wasOverride ?? false]
           tally.automatic++

@@ -96,6 +96,30 @@ describe.skipIf(!canRun)('starting a new block (#5196)', () => {
     expect((await programWeek()).newBlock.phaseName).toBe('Volume')
   })
 
+  it('waits for every session being trained, not only the one up next', async () => {
+    const own = await make.phaseSet([['Volume', 'normal', 2], ['Deload', 'deload', 1]])
+    const p = await make.program({ set: own })
+    const [push, pull] = p.sessions
+    // Push 3 of 3 with one extra, Pull 2 of 3: Pull has not had its deload.
+    for (const [session, name, day] of [[push, 'Push', 9], [pull, 'Pull', 8], [push, 'Push', 7], [push, 'Push', 6], [pull, 'Pull', 5]] as const) {
+      await make.workout(session, name, day)
+    }
+    expect(await programWeek()).not.toHaveProperty('newBlock')
+    expect((await start({ programId: p.id, anchor: null })).status).toBe(409)
+    await make.workout(pull, 'Pull', 4)
+    expect(await programWeek()).toHaveProperty('newBlock')
+    await make.workout(push, 'Push', 3)
+    expect(await programWeek()).toHaveProperty('newBlock')
+  })
+
+  it('does not wait for a session dropped more than four weeks before the newest workout', async () => {
+    const p = await make.program({ set, sessions: ['Push', 'Pull', 'Legs'] })
+    await make.workout(p.sessions[2], 'Legs', 40)
+    for (const day of [8, 6]) await make.workout(p.sessions[0], 'Push', day)
+    for (const day of [7, 5]) await make.workout(p.sessions[1], 'Pull', day)
+    expect((await start({ programId: p.id, anchor: null })).status).toBe(200)
+  })
+
   it('moves only the block’s start', async () => {
     const p = await finished()
     const before = await stored()
