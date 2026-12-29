@@ -11,7 +11,36 @@ import { prepareSession, type SessionStartOptions } from '../logging/session-opt
 import { useWorkoutResource, useWorkoutResources } from './WorkoutDataProvider';
 import { periodizationSpec, sessionPreparationSpec } from './models';
 import { useWorkoutAction } from './useWorkoutAction';
+import type { ResourceSpec, WorkoutResources } from './WorkoutResources';
 import { failureNotice } from '../../../core/reporting/index.ts';
+
+/** Whether the read behind `spec` is over, answered or not. `ask` names one wait for it. */
+function useReadFinished(
+  resources: WorkoutResources | null,
+  spec: ResourceSpec<unknown>,
+  ask: string,
+  wanted: boolean,
+) {
+  const [finished, setFinished] = useState('');
+  const specRef = useRef(spec);
+  specRef.current = spec;
+  useEffect(() => {
+    if (!wanted) {
+      setFinished('');
+      return;
+    }
+    let live = true;
+    // The same request the view's own effect started, or an answer already held.
+    void resources?.load(specRef.current).finally(() => {
+      if (live) setFinished(ask);
+    });
+    return () => {
+      live = false;
+    };
+  }, [resources, ask, wanted]);
+  // A copy read moments ago is the answer already: no frame of waiting for it.
+  return finished === ask || !!resources?.isCurrent(spec);
+}
 
 export function useSessionPreparation(
   session: SessionPreview | undefined,
@@ -28,9 +57,8 @@ export function useSessionPreparation(
   const [tap, setTap] = useState<boolean>();
   const [duration, setDuration] = useState<DurationPreset | undefined>();
   const [reverted, setReverted] = useState<string[]>([]);
-  // Which ask for the deload has had its read finish; `ask` moves on each tap, so a second tap waits too.
+  // `ask` moves on each tap on Deload, so a second tap waits for its own read too.
   const [ask, setAsk] = useState(0);
-  const [settled, setSettled] = useState('');
   const action = useWorkoutAction();
   const state = useWorkoutResource(
     periodizationSpec(session?.id ?? 'missing'),
@@ -91,34 +119,22 @@ export function useSessionPreparation(
       setDeload(adopted);
     }
   }, [state.data]);
-  const deloadRead = requested ? read(deloadCurrent.data) : undefined;
+  // #5323: a read that is still being asked for can be showing the phone's earlier copy, which is
+  // neither the list to draw nor one to start from. Nor is an earlier look that found nothing a failure.
+  const deloadFinished = useReadFinished(resources, deloadSpec, `${session?.id}:${ask}`, requested);
+  // "Train full instead" drops the deload at once, so the full list has to be the answer as well.
+  const fullFinished = useReadFinished(resources, fullSpec, session?.id ?? 'missing', tap === false);
+  const deloadRead = requested && deloadFinished ? read(deloadCurrent.data) : undefined;
   // A prescribed deload already arrives deloaded on the full read; a deload the lifter picks needs
   // its own read. Either way it is the lifter's deload only once its rows are deloaded.
   const deloadSource = deloadRead ?? (prescribed?.deload ? fullRead : undefined);
-  // Until the read asked for has finished, the resource can still show an earlier look at the phone's
-  // own copy (nothing there, nothing loading), which is not a failure.
-  const asking = `${session?.id}:${ask}`;
-  useEffect(() => {
-    if (!requested) {
-      setSettled('');
-      return;
-    }
-    let live = true;
-    // The same request the view's own effect started, or an answer already held.
-    void resources?.load(sessionPreparationSpec(session?.id ?? 'missing', true)).finally(() => {
-      if (live) setSettled(asking);
-    });
-    return () => {
-      live = false;
-    };
-  }, [resources, session?.id, asking, requested]);
   const choice = deloadChoice({
     requested,
     prescribedDeload: !!prescribed?.deload,
     deloadRows: deloadRead?.exercises,
     fullRows: fullRead?.exercises,
     read:
-      settled === asking
+      deloadFinished
         ? deloadCurrent
         : { connected: deloadCurrent.connected, loading: true, refreshing: false, error: null },
   });
@@ -176,6 +192,8 @@ export function useSessionPreparation(
     deload: deloadReady,
     /** A deload the lifter asked for that has not loaded yet: show the link busy. */
     deloadLoading: deloadStatus === 'loading',
+    /** Full was tapped and the full list's read has not finished (#5323): nothing can be started yet. */
+    fullLoading: tap === false && !fullFinished,
     /** Why a deload the lifter asked for is not on screen; null otherwise. A later good read clears it. */
     deloadFailure: deloadStatus === 'failed' ? failureLine(deloadCurrent.error, DELOAD_FAILED) : null,
     reverted,

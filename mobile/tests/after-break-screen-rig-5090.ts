@@ -34,7 +34,8 @@ export const dom = await loadDom([
       '../../../core/storage/StorageProvider', '../WorkoutProvider'],
   },
 ]);
-const { WorkoutResources } = await import('../src/features/workouts/data/WorkoutResources.ts');
+const { WorkoutResources, resourceKey } = await import('../src/features/workouts/data/WorkoutResources.ts');
+const { sessionPreparationSpec } = await import('../src/features/workouts/data/models.ts');
 const { WorkoutResourcesProvider } = await import(provider);
 const { SessionScreen } = await import(screen);
 export const { given } = await import(stubs);
@@ -48,12 +49,16 @@ export type Scene = {
   rows?: (response: any) => void;
   mood?: { bodyState: string[]; soreMuscles: string[] };
   injuries?: unknown[];
+  /** An hour-old copy of this read already on the phone, as an earlier look at the session leaves it. */
+  saved?: ('full' | 'deload')[];
+  /** Holds this read's answer until the test lets it go; `release(false)` fails it instead. */
+  held?: 'full' | 'deload';
 };
 
 export async function open(
   t: { after(fn: () => unknown): void },
   choice: 'lighter' | 'full' | undefined,
-  { plan, rows, mood, slowDeload, injuries = [] }: Scene = {},
+  { plan, rows, mood, slowDeload, saved = [], held, injuries = [] }: Scene = {},
 ) {
   const db = sqliteFixture();
   t.after(() => dom.act(async () => dom.root.render(null)));
@@ -75,10 +80,24 @@ export async function open(
           updatedAt: '2026-03-01T00:00:00Z', ...(injury as object) }));
       }
       if (path !== '/api/workout-data') return [];
-      if (query?.aiDeload !== '1') return response;
+      const read = query?.aiDeload === '1' ? 'deload' : 'full';
+      if (held === read) await answer;
+      if (read === 'full') return response;
       return slowDeload ? new Promise(() => {}) : deloaded;
     },
   };
+  let release = (_ok: boolean) => {};
+  const answer = new Promise<void>((resolve, reject) => {
+    release = (ok) => (ok ? resolve() : reject(new Error('Made-up network failure.')));
+  });
+  answer.catch(() => {});
+  for (const read of saved) {
+    const spec = sessionPreparationSpec(sessionId, read === 'deload');
+    await storage.set(`workout-resource.v1:${resourceKey(spec)}`, JSON.stringify({
+      origin: connection.origin, userId: connection.userId, savedAt: Date.now() - 3_600_000,
+      cacheEpoch: 0, holdEpoch: 0, data: read === 'deload' ? deloaded : response,
+    }));
+  }
   const disk = new Map<string, string>();
   world.today = '2026-03-25';
   world.workouts = [];
@@ -112,6 +131,13 @@ export async function open(
   return {
     kept: () => breakChoiceOf(world.store.getSnapshot().markers, world.today),
     html: () => document.getElementById('root')!.innerHTML,
+    /** The held read answers (or fails). */
+    async answer(ok = true) {
+      await dom.act(async () => {
+        release(ok);
+        await dom.wait(200);
+      });
+    },
     /** A check-in saved while the screen is open. */
     async logMood(logged: NonNullable<Scene['mood']>) {
       await dom.act(async () => {
