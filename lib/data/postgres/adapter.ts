@@ -5948,6 +5948,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async listTrainerRelationships(userId: string) { return trainer.listTrainerRelationships(this.db, userId) }
   async heldRelationshipStates(userId: string, held: HeldRelationship[]) { return trainer.heldRelationshipStates(this.db, userId, held) }
   async acceptedTrainerRelationshipId(trainerId: string, traineeId: string) { return trainer.acceptedTrainerRelationshipId(this.db, trainerId, traineeId) }
+  async programSendLink(senderId: string, receiverId: string) { return trainer.programSendLink(this.db, senderId, receiverId) }
+  async requestProgramLink(senderId: string, friendId: string) { return trainer.requestProgramLink(this.db, senderId, friendId) }
+  async acceptProgramLink(linkId: string, userId: string) { return trainer.acceptProgramLink(this.db, linkId, userId) }
+  async revokeProgramLink(linkId: string, userId: string) { return trainer.revokeProgramLink(this.db, linkId, userId) }
+  async listProgramLinks(userId: string) { return trainer.listProgramLinks(this.db, userId) }
+  async listProgramsSentByFriends(userId: string) { return trainer.listProgramsSentByFriends(this.db, userId) }
   async assignProgramToTrainee(trainerId: string, traineeId: string, program: AssignProgramBody['program']) { return trainer.assignProgramToTrainee(this.db, trainerId, traineeId, program) }
   async listProgramsAssignedBy(trainerId: string, traineeId: string) { return trainer.listProgramsAssignedBy(this.db, trainerId, traineeId) }
   async listProgramsAssignedTo(traineeId: string) { return trainer.listProgramsAssignedTo(this.db, traineeId) }

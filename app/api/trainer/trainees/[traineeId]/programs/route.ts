@@ -4,7 +4,7 @@ import { reportServerError } from '@/lib/observability'
 import { logError } from '@/lib/observability/log-error'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
-import { requireTrainerOf } from '@/lib/trainer'
+import { requireMaySendProgramTo, requireTrainerOf } from '@/lib/trainer'
 import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { AssignProgramBodySchema } from '@trainingai/shared/validation/trainer'
@@ -39,7 +39,7 @@ export const GET = withNoStore(handleGet)
 
 /**
  * Build a program in the trainee's account and assign it, in one call. The trainee must have
- * accepted. The body is Zod-whitelisted and carries no ids except `styleId`, which names a style in
+ * accepted: as a trainee, or (#4877) a friend's request to send programs. The body is Zod-whitelisted and carries no ids except `styleId`, which names a style in
  * the TRAINER's library and is replaced by a copy the trainee owns. The program arrives inactive.
  */
 export async function POST(req: Request, { params }: Ctx) {
@@ -52,10 +52,10 @@ export async function POST(req: Request, { params }: Ctx) {
   const badId = invalidUuidResponse(traineeId)
   if (badId) return noStore(badId)
 
-  // The guard runs before the body is read: someone who is not this trainee's trainer learns
+  // The guard runs before the body is read: someone who may not send to this person learns
   // nothing from how their body validates.
   try {
-    await requireTrainerOf(session.user.id, traineeId)
+    await requireMaySendProgramTo(session.user.id, traineeId)
   } catch (e: unknown) {
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/trainer/trainees/[traineeId]/programs' })
     return noStore(refusalResponse(e, 'Could not assign that program'))
@@ -71,9 +71,11 @@ export async function POST(req: Request, { params }: Ctx) {
   if (!parsed.success) return noStore(invalidBodyResponse(parsed.error))
 
   try {
-    const { assignmentId, program } = await (await getRepositoryAsync())
+    const { assignmentId, program, via } = await (await getRepositoryAsync())
       .assignProgramToTrainee(session.user.id, traineeId, parsed.data.program)
-    return noStoreJson({ ok: true, assignmentId, program }, { status: 201 })
+    // #4877: the saved copy can carry a number after its name because the friend already has one so
+    // called, so a programs-link sender is not given the copy back.
+    return noStoreJson(via === 'programs' ? { ok: true, assignmentId } : { ok: true, assignmentId, program }, { status: 201 })
   } catch (e: unknown) {
     if (!isRefusal(e)) {
       reportServerError(e, { userId: session.user.id, url: '/api/trainer/trainees/[traineeId]/programs' })

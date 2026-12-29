@@ -326,13 +326,13 @@ BEGIN
   -- The made-up people are active accounts, as real ones are: an inactive trainee refuses an assign.
   UPDATE users SET is_active = true WHERE id IN (fid, coach_id, pal_id, guest_id) AND NOT is_active;
   INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (uid, fid, 'accepted')
-    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+    ON CONFLICT (trainer_id, trainee_id, kind) DO NOTHING;
   INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (coach_id, uid, 'accepted')
-    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+    ON CONFLICT (trainer_id, trainee_id, kind) DO NOTHING;
   INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (pal_id, uid, 'pending')
-    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+    ON CONFLICT (trainer_id, trainee_id, kind) DO NOTHING;
   INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (uid, guest_id, 'pending')
-    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+    ON CONFLICT (trainer_id, trainee_id, kind) DO NOTHING;
   SELECT id INTO rel_id FROM trainer_relationships WHERE trainer_id = coach_id AND trainee_id = uid;
   IF NOT EXISTS (SELECT 1 FROM trainer_program_assignments WHERE relationship_id = rel_id) THEN
     INSERT INTO programs (user_id, name, is_active, phase_mode, training_goal)

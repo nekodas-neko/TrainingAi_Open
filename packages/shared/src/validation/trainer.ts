@@ -44,6 +44,8 @@ export const ASSIGN_LIMITS = {
   maxMuscleLabels: MAX_MUSCLE_LABELS,
   /** Characters in one muscle label; a longer one refuses the whole send. */
   maxMuscleLabelChars: MAX_NAME_CHARS,
+  /** Characters in a program, session or exercise name. */
+  maxNameChars: MAX_NAME_CHARS,
 } as const
 
 // A name a trainer writes is read later into the TRAINEE's Coach tool results and AI prompts, so it
@@ -114,6 +116,21 @@ export type AssignProgramBody = z.infer<typeof AssignProgramBodySchema>
 export const RequestTraineeBodySchema = z.object({
   emailOrCode: z.string().trim().min(1).max(320),
 }).strict()
+
+/** #4877. Ask a friend to accept programs from you. */
+export const RequestProgramLinkBodySchema = z.object({
+  friendId: z.string().uuid(),
+}).strict()
+
+/**
+ * #4877. `?include=programs` says the app understands programs-only links. Without it no answer under
+ * `/api/trainer/**` names one and none can be accepted: an installed app would show the request as
+ * "asks to be your trainer".
+ */
+export const PROGRAM_LINKS_QUERY = 'include=programs'
+export function includesProgramLinks(url: string): boolean {
+  return new URL(url).searchParams.getAll('include').includes('programs')
+}
 
 export const RelationshipActionBodySchema = z.object({
   action: z.enum(['accept', 'revoke']),

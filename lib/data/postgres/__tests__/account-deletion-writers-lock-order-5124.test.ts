@@ -408,6 +408,55 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
       const other = await account(); const r = await insert('friendships', { requester_id: other, addressee_id: u, status: 'accepted' })
       return () => repo.removeFriend(r.id, u)
     })
+    // #4877. A pair's links are up to four rows: trainer and programs, each way.
+    const linked = async (u: string, status = 'accepted') => {
+      const other = await account()
+      await insert('friendships', { requester_id: u, addressee_id: other, status: 'accepted' })
+      const link = async (from: string, to: string, kind: string) =>
+        (await insert('trainer_relationships', { trainer_id: from, trainee_id: to, status, kind })).id as string
+      return { other, link }
+    }
+    // The programs row first, so the cascade reaches it before the row the writer updates first.
+    on('ending an accepted trainer link that has a programs link beside it', async (u) => {
+      const { other, link } = await linked(u)
+      await link(u, other, 'programs'); const id = await link(u, other, 'trainer')
+      return () => repo.revokeTrainerRelationship(id, u)
+    })
+    on('ending an accepted trainer link, by the trainee', async (u) => {
+      const { other, link } = await linked(u)
+      await link(other, u, 'programs'); const id = await link(other, u, 'trainer')
+      return () => repo.revokeTrainerRelationship(id, u)
+    })
+    // The one who sent the friend request removes the friend, and the other account is deleted.
+    for (const [name, deleted] of [['removing a friend you added, with programs links both ways', 'other'], ['removing a friend you added, while you are deleted', 'self']] as const) {
+      cases[name] = async () => {
+        const u = await account(); const { other, link } = await linked(u)
+        await link(u, other, 'programs'); await link(other, u, 'programs')
+        const [f] = await rows('SELECT id FROM friendships WHERE requester_id = $1 AND addressee_id = $2', [u, other])
+        return [deleted === 'other' ? other : u, () => repo.removeFriend(f.id, u)]
+      }
+      NAMES.push(name)
+    }
+    on('ending a programs link', async (u) => {
+      const { other, link } = await linked(u)
+      const id = await link(other, u, 'programs')
+      return () => repo.revokeProgramLink(id, u)
+    })
+    on('asking a friend to accept programs', async (u) => { const { other } = await linked(u); return () => repo.requestProgramLink(u, other) })
+    on('accepting a programs request', async (u) => {
+      const { other, link } = await linked(u, 'pending')
+      const id = await link(other, u, 'programs')
+      return () => repo.acceptProgramLink(id, u)
+    })
+    for (const [name, deleted] of [['a program sent through a programs link, to the account deleted', 'receiver'], ['a program sent through a programs link, by the account deleted', 'sender']] as const) {
+      cases[name] = async () => {
+        const sender = await account(); const { other: receiver, link } = await linked(sender)
+        await link(sender, receiver, 'programs')
+        const s = await style(sender)
+        return [deleted === 'sender' ? sender : receiver, () => repo.assignProgramToTrainee(sender, receiver, { name: 'A', sessions: [{ name: 'D', exercises: [{ exerciseName: 'Q5124 Lift', styleId: s }] }], schedule: null } as never)]
+      }
+      NAMES.push(name)
+    }
     on('a trainee request', async (u) => { const other = await account(); return () => repo.requestTrainee(u, `q5124-${other}@example.com`) })
     on('a partial night', async (u) => {
       const id = (await rows(`SELECT id FROM sleep_sessions WHERE user_id = $1`, [u]))[0].id as string
