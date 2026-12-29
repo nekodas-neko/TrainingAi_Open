@@ -20,11 +20,17 @@ export function startedWith(session: SessionPreview, active: WorkoutRecord | und
     isBaseline: active.isBaseline,
     exercises: active.exercises
       .filter((exercise) => !exercise.retired && !exercise.relogOf)
-      .map((exercise) => ({
-        ...exercise,
-        loggedDate: logged.get(exercise.id),
-        setCount: exercise.sets.length,
-        sets: exercise.sets.flatMap((set) => (set.planned ? [set.planned] : [])),
-      })),
+      .map((exercise) => {
+        // A swap part-way moves the sets already logged to a retired entry; they are still this slot's.
+        // Oldest swap first, which is the order the entries were added in.
+        const swapped = active.exercises.filter((entry) => entry.retired && entry.swappedFrom === exercise.id);
+        const sets = [...swapped.flatMap((entry) => entry.sets), ...exercise.sets];
+        return {
+          ...exercise,
+          loggedDate: logged.get(exercise.id),
+          setCount: sets.length,
+          sets: sets.flatMap((set) => (set.planned ? [set.planned] : [])),
+        };
+      }),
   };
 }

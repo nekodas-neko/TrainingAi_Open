@@ -43,11 +43,12 @@ const { SessionScreen } = await import(screen);
 const { HomeRecommendation } = await import(home);
 
 /** What the server answers for the session: a phase and its sets, or no phase at all. */
-function answer(phase: string | null, percent: number, reps: number) {
+function answer(phase: string | null, percent: number, reps: number, count = 2) {
   const f = loggingFixture();
   const response = Object.values(f.all.perSession)[0] as any;
   response.phaseStatus = phase ? { phase: { name: phase } } : null;
-  response.exercises[0].progressionStyle = [1, 2].map(() => ({ pct: percent, reps, restSec: 90, useFor1rm: true }));
+  response.exercises[0].defaultSets = count;
+  response.exercises[0].progressionStyle = Array.from({ length: count }, () => ({ pct: percent, reps, restSec: 90, useFor1rm: true }));
   const catalog = buildCatalog(f.meta, f.next, f.all, f.reader);
   catalog.program!.phaseMode = 'automatic';
   return { f, catalog, session: catalog.program!.sessions[0] };
@@ -59,6 +60,8 @@ const reps = (session: SessionPreview | undefined) => session?.exercises[0].sets
 async function phone(t: { after(fn: () => unknown): void }) {
   const db = sqliteFixture();
   t.after(() => db.connection.close());
+  // A held screen keeps a timer for the moment the workout goes stale; unmounting clears it.
+  t.after(() => dom.act(async () => dom.root.render(null)));
   const storage = await createLocalStorage(db.database);
   const { f } = atStart;
   const open = async (now = Date.now()) => {
@@ -175,4 +178,59 @@ test('a program that is not automatic is left alone', async (t) => {
   const manual = answer('Deload', 40, 5);
   manual.catalog.program!.phaseMode = 'manual';
   assert.deepEqual(phases(await shown(manual)), all('Deload'));
+});
+
+/** The lift's row on the session screen, and its sheet. */
+async function liftShown(server: ReturnType<typeof answer>) {
+  world.catalog = server.catalog;
+  world.served = server.session;
+  await draw(dom.h(SessionScreen, { sessionId: server.session.id, openAccount() {}, openWorkout() {}, closeSession() {} }));
+  const [row] = world.listed;
+  await dom.act(async () => world.open(row));
+  return { row, sheet: world.sheet!, text: text() };
+}
+const alternative = (name: string) => ({
+  name, muscles: ['chest'], mainMuscles: ['chest'], secondaryMuscles: [], equipment: [], instructions: null,
+  exerciseType: 'weighted' as const, estimated1rm: 60, lastReps: [], lastDate: null, lastWeights: [],
+});
+
+test('a lift swapped part-way keeps its logged sets on the screen, after a second swap too', async (t) => {
+  const p = await phone(t);
+  await p.open();
+  const four = answer('Build', 70, 8, 4);
+  const id = await p.start(four.session);
+  const record = async () => {
+    await world.journal.beginExercises(id);
+    const next = p.held()!.exercises.find((e) => e.id === exerciseId)!.sets.find((set) => !set.completedAt)!;
+    await world.journal.startSet(id, exerciseId, next.id);
+    await world.journal.recordSet(id, exerciseId, next.id);
+  };
+  const expectFour = async (name: string) => {
+    const { row, sheet } = await liftShown(four);
+    for (const lift of [row, sheet]) {
+      assert.equal(lift.name, name);
+      assert.equal(lift.setCount, 4);
+      assert.equal(lift.sets.length, 4);
+    }
+  };
+  await record();
+  await record();
+  await world.journal.swapExercise(id, exerciseId, alternative('Made-up Press'));
+  assert.equal(p.held()!.exercises.find((e) => e.id === exerciseId)!.sets.length, 2);
+  await expectFour('Made-up Press');
+  await record();
+  await world.journal.swapExercise(id, exerciseId, alternative('Made-up Dip'));
+  await expectFour('Made-up Dip');
+});
+
+test('the sheet offers no full-loads switch while the workout holds the screen', async (t) => {
+  const p = await phone(t);
+  await p.open();
+  const eased = answer('Build', 70, 8);
+  const lift = eased.session.exercises[0];
+  lift.deloaded = true;
+  lift.preDeloadStyle = lift.sets;
+  assert.match((await liftShown(eased)).text, /Use full loads for this exercise/);
+  await logOneSet(await p.start(eased.session));
+  assert.doesNotMatch((await liftShown(eased)).text, /full loads|deload loads/i);
 });

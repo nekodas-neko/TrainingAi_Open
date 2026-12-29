@@ -12,17 +12,20 @@ export const world = {
   /** What the screen handed to Start and to its exercise list. */
   started: undefined as SessionPreview | undefined,
   listed: [] as SessionPreview['exercises'],
+  /** Opens a lift's sheet, and what the sheet was handed. */
+  open: (_exercise: SessionPreview['exercises'][number]) => {},
+  sheet: undefined as SessionPreview['exercises'][number] | undefined,
 };
 
 const box = ({ children }: Props) => h('div', null, children);
 export const Stack = box;
 export const Card = box;
 export const AppText = ({ children }: Props) => h('p', null, children);
-export const AppButton = box;
+export const AppButton = ({ title }: Props) => h('button', null, title as string);
 export const IconButton = () => null;
 export const Badge = () => null;
 export const Notice = () => null;
-export const Sheet = () => null;
+export const Sheet = ({ visible, children }: Props) => (visible ? h('div', null, children) : null);
 export const StateCard = () => null;
 export const Icon = () => null;
 export const Skeleton = () => null;
@@ -60,15 +63,22 @@ export const StartWorkoutCard = ({ session }: { session: SessionPreview }) => {
   world.started = session;
   return null;
 };
-export const SessionExerciseList = ({ exercises }: { exercises: SessionPreview['exercises'] }) => {
+export const SessionExerciseList = ({ exercises, onSelect }: {
+  exercises: SessionPreview['exercises'];
+  onSelect: typeof world.open;
+}) => {
   world.listed = exercises;
+  world.open = onSelect;
   return null;
 };
 export const WorkoutLayout = ({ detail, children, footer }: Props) =>
   h('div', null, h('p', null, detail as string), children, footer as ReactNode);
 export const SignInCard = () => null;
 export const LiftCoachMenu = () => null;
-export const ExercisePreviewCard = () => null;
+export const ExercisePreviewCard = ({ exercise }: { exercise: SessionPreview['exercises'][number] }) => {
+  world.sheet = exercise;
+  return null;
+};
 export const ExerciseHistory = () => null;
 export const PrescriptionControls = () => null;
 export const DeloadStrip = () => null;

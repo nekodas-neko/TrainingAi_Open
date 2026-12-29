@@ -64,7 +64,6 @@ export function SessionScreen({
   );
   // #5309: mid-workout, what this screen draws is what the workout started with.
   const session = useStartedWith(preparation.session, program?.phaseMode);
-  const held = session !== preparation.session;
   const selected = session?.exercises.find((exercise) => exercise.id === selectedId);
   const today = todayInTz(workout.timezone);
   const activeWorkout = journal.data.workouts.find((workout) => workout.status === 'active');
@@ -264,7 +263,7 @@ export function SessionScreen({
                     </AppText>
                   </Stack>
                 )}
-                {!held && !!selected.preDeloadStyle?.length && (
+                {!!selected.preDeloadStyle?.length && (
                   <AppButton
                     variant="secondary"
                     title={
