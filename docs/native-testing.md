@@ -229,11 +229,18 @@ notes give the commit and build date.
   owner sets the secret once, in Settings → Secrets and variables → Actions. The first build on
   `main` after that creates the key, and every later build reuses it.
 - The build refuses to publish an APK whose ID isn't `com.trainingai.app.preview`, or that is
-  signed with the real app's certificate.
+  signed with the real app's certificate, or by anything but Preview's own
+  (`PREVIEW_CERT_SHA256` in the workflow).
+- **Three jobs**, so the build never shares a machine with the key (#5139). `build` installs and
+  builds with no secret. `sign`, on a fresh runner with nothing checked out or installed, signs that
+  exact file (SHA-256 checked) and checks it. `publish` is the only job with a write token. If
+  `sign` can't tell whether the locked key exists, or can't download or open it, it stops and never
+  makes another. Re-running a failed `sign` alone works for one day, while the build's APK is kept.
 - Pull requests build it with a throwaway key and publish nothing.
 - **If the password or the key is ever lost:** delete `side-by-side-key.p12.gpg` from the
-  release, set a new password, and re-run the workflow. That makes a new key. The new build won't
-  install over the old one, so uninstall TrainingAi Preview first. That's safe: it's not the real
+  release, set a new password, empty `PREVIEW_CERT_SHA256` in the workflow by PR, and re-run the
+  workflow. That makes a new key; pin its certificate digest (in the release notes) in a second PR.
+  The new build won't install over the old one, so uninstall TrainingAi Preview first. That's safe: it's not the real
   app and holds no ring key. Then sign in again.
 
 ## Builds and signing (owner, 13 Oct)
