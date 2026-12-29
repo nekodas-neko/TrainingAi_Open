@@ -1505,7 +1505,7 @@ export default function WorkoutScreen({ sessionType, userId, aiDeload, wasOverri
         .catch((err) => console.warn('completeWorkoutLocally failed:', err));
     }
 
-    fetch("/api/complete-workout", {
+    const completionSent = fetch("/api/complete-workout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ workoutSessionId: wsId, completedAtMs: endMs }),
@@ -1531,18 +1531,22 @@ export default function WorkoutScreen({ sessionType, userId, aiDeload, wasOverri
     // Detect phase change by fetching fresh phase data after cache invalidation —
     // routed through cachedFetch on the just-invalidated key so it re-warms the
     // cache instead of the same heavy payload being re-fetched bare on next mount (CCH-7).
-    cachedFetch<{ phaseStatus?: PhaseStatus }>(
-      `workout-data:${sessionType.toLowerCase()}`,
-      `/api/workout-data?tab=${encodeURIComponent(sessionType.toLowerCase())}`,
-      TTL_LONG,
-      (d) => {
-        const oldPhase = phaseAtWorkoutStart.current?.phase?.name
-        const newPhase = d?.phaseStatus?.phase?.name
-        if (newPhase && oldPhase && newPhase !== oldPhase) {
-          setPhaseCompletionBanner({ from: oldPhase, to: newPhase })
-        }
-      },
-    ).catch(() => {})
+    // #5309: after the completion is sent. The server leaves a workout under way out of its session's
+    // count, so a read racing the completion would cache the phase the workout started with.
+    void completionSent.then(() => {
+      cachedFetch<{ phaseStatus?: PhaseStatus }>(
+        `workout-data:${sessionType.toLowerCase()}`,
+        `/api/workout-data?tab=${encodeURIComponent(sessionType.toLowerCase())}`,
+        TTL_LONG,
+        (d) => {
+          const oldPhase = phaseAtWorkoutStart.current?.phase?.name
+          const newPhase = d?.phaseStatus?.phase?.name
+          if (newPhase && oldPhase && newPhase !== oldPhase) {
+            setPhaseCompletionBanner({ from: oldPhase, to: newPhase })
+          }
+        },
+      ).catch(() => {})
+    });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.workoutSessionId, sessionType, sessionDisplayName]);
 

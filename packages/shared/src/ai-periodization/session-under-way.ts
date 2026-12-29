@@ -8,7 +8,9 @@
 //
 // While a session is under way the plan it started with drives the bar on every path: generation
 // returns it, the serve paths do not call it pending, fall back to base numbers or regenerate it, and
-// a program move spares it. The window is read here by all of them, never re-derived.
+// a program move spares it. An automatic program's counts leave it out too (#5309,
+// `getProgramPhaseState`), so its session keeps the phase it started with. The window is read here by all
+// of them, never re-derived.
 import type { WorkoutRepository } from '@/lib/data/repository'
 
 /**

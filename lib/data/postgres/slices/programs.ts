@@ -15,7 +15,8 @@ import { isUuid } from '@trainingai/shared/validation/uuid'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
 import { programSessionFor } from '@trainingai/shared/workout/session-identity'
 import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
-import { withProgramWriteLock, voidProgramPrescriptionsIn, busyProgramWrite } from './periodization'
+import { withProgramWriteLock, voidProgramPrescriptionsIn, busyProgramWrite, underWayWorkoutsSql } from './periodization'
+import { sessionUnderWayCutoff } from '@trainingai/shared/ai-periodization/session-under-way'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { lockAccountRowForReplace } from '@/lib/coach/lock-wait'
 import { activeProgramIdSql } from './active-program'
@@ -1106,6 +1107,7 @@ async function countedWorkouts(
 /**
  * #5196: the same workouts one by one, each with its session and start, for the question a count cannot
  * answer: whether every session being trained has finished the block (`blockFinished`).
+ * #5309: not the workouts under way, as `getProgramPhaseState` leaves them out.
  */
 export async function listCountedWorkouts(
   db: Db, userId: string, programId: string, opts: { before?: Date } = {},
@@ -1118,7 +1120,8 @@ export async function listCountedWorkouts(
       startedAt: s.workoutSessions.startedAt,
     })
     .from(s.workoutSessions)
-    .where(await countedWorkouts(db, userId, programId, opts))
+    .where(and(await countedWorkouts(db, userId, programId, opts),
+      sql`${s.workoutSessions.id} NOT IN (SELECT under_way.id FROM (${underWayWorkoutsSql(userId, sessionUnderWayCutoff())}) under_way)`))
 
   return rows.flatMap(r => {
     const id = programSessionFor({ programSessionId: r.sessionId, sessionName: r.sessionName.toLowerCase() }, live, removedIds)?.id
@@ -1158,6 +1161,10 @@ export function foldSessionCounts(
  *
  * The anchor is compared at millisecond precision: `countAllSessionsSinceStart` passes it through a
  * JS Date, which drops the microseconds, and the two reads must count the same rows.
+ *
+ * #5309: they differ in one thing. A workout under way (`sessionUnderWayCheck`'s rule) is left out here,
+ * so its session keeps the phase it started with until it is finished. The phase stored on a workout is
+ * still counted by `countAllSessionsSinceStart`, from the workouts that started before it.
  */
 export async function getProgramPhaseState(
   db: Db, userId: string, programId: string,
@@ -1189,6 +1196,7 @@ export async function getProgramPhaseState(
              AND w.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
              AND w.started_at > coalesce(date_trunc('milliseconds', prog.cycle_anchor_at), prog.started_at::timestamptz, '-infinity'::timestamptz)
              AND EXISTS (SELECT 1 FROM ph)
+             AND w.id NOT IN (SELECT under_way.id FROM (${underWayWorkoutsSql(userId, sessionUnderWayCutoff())}) under_way)
            GROUP BY w.session_id, lower(w.session_name)
          ) g) AS groups
   `)

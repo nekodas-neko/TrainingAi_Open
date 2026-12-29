@@ -95,7 +95,7 @@ describe.skipIf(!canRun)('Coach periodisation change (#4308)', () => {
 
   it('a change that does not move the anchor records no anchor to restore', async () => {
     await inRolledBackTx(async (tx, h, q) => {
-      await q(`INSERT INTO programs (id, user_id, name, is_active, phase_mode, phase_set_id, sessions_per_cycle, started_at, cycle_anchor_at) VALUES ($1, $2, 'Iron Block', true, 'automatic', $3, 4, '2026-01-01', '2026-01-01T00:00:00Z')`, PROGRAM, USER, SET_A)
+      await q(`INSERT INTO programs (id, user_id, name, is_active, phase_mode, phase_set_id, sessions_per_cycle, started_at, cycle_anchor_at) VALUES ($1, $2, 'Iron Block', true, 'manual', $3, 4, '2026-01-01', '2026-01-01T00:00:00Z')`, PROGRAM, USER, SET_A)
       const changes = [change('sessionsPerCycle', 4, 5)]
       const applied = await h.apply(tx, USER, patch(changes), changes)
       if (!applied.ok) throw new Error('apply refused')

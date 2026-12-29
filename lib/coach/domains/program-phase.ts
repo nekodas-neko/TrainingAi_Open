@@ -2,13 +2,23 @@ import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { and, eq, isNull, inArray } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { phaseSetIdOwned, updateProgramPhaseSettings, autoRecalibrateCycleAnchor, countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
-import { FIELD_LABEL } from '../patch'
+import { FIELD_LABEL, type CoachPatch } from '../patch'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult, UndoCandidate, UndoRefused } from './types'
 import { driftAgainst, DELETED_PROGRAM_UNDO, undoRefused } from './types'
 import { drawnForAnotherProgram } from './drawn-program'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 import { lockLiveProgramRow } from '@/lib/data/postgres/program-row-lock'
 import { activeProgramIdSql } from '@/lib/data/postgres/slices/active-program'
+
+/** #5301: said instead of a change to sessions per cycle on an automatic program, which it does not move. */
+export const AUTOMATIC_CYCLE_REFUSAL =
+  'Sessions per cycle does nothing on an automatic program. Each session moves through the phases on its own count of workouts.'
+
+/** Whether the patch sets sessions per cycle on a program that is automatic once it is applied (#5301). */
+function setsCycleOfAutomatic(changes: CoachPatch['changes'], state: PhaseState): boolean {
+  const mode = changes.find(c => c.field === 'phaseMode')?.to ?? state.phaseMode
+  return mode === 'automatic' && changes.some(c => c.field === 'sessionsPerCycle')
+}
 
 /** Key in `beforeState` holding the anchor this change wrote; never a column. */
 const ANCHOR_AFTER = '_anchorAfter'
@@ -119,13 +129,16 @@ export const programPhaseHandler: DomainHandler = {
     if (!state || await drawnForAnotherProgram(db, userId, patch, state.programId)) return { consequences: [], drift: [], target: null }
 
     const drift = driftAgainst(patch.changes, state as unknown as Record<string, unknown>)
+    if (setsCycleOfAutomatic(patch.changes, state)) {
+      return { consequences: [], drift, target: { id: state.programId, label: state.programName }, refusal: AUTOMATIC_CYCLE_REFUSAL }
+    }
     const consequences: Consequence[] = []
 
     const cycleChange = patch.changes.find(c => c.field === 'sessionsPerCycle')
     const setChange = patch.changes.find(c => c.field === 'phaseSetId')
 
-    // #5196: an automatic program's position is each session's own count against the phases, so sessions per
-    // cycle does not move it and there is no cycle to report here.
+    // #5196: an automatic program's position is each session's own count against the phases, so a new
+    // phase set has no cycle to report here.
     if ((cycleChange || setChange) && state.phaseMode !== 'automatic') {
       // The destructive one, and the reason this is tier 3. Cycles completed are derived from
       // logged sessions ÷ sessionsPerCycle, so moving either input moves where you are in the
@@ -184,6 +197,7 @@ export const programPhaseHandler: DomainHandler = {
 
       const drift = driftAgainst(accepted, state as unknown as Record<string, unknown>)
       if (drift.length > 0) return { ok: false, reason: 'stale', drift }
+      if (setsCycleOfAutomatic(accepted, state)) return { ok: false, reason: 'invalid', detail: AUTOMATIC_CYCLE_REFUSAL }
 
       // `phaseSetId` is written verbatim onto the program, so it must name one of the caller's own
       // phase sets — the same check the program save route makes (Q-129).
