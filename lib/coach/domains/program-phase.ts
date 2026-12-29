@@ -130,7 +130,17 @@ export const programPhaseHandler: DomainHandler = {
 
     const drift = driftAgainst(patch.changes, state as unknown as Record<string, unknown>)
     if (setsCycleOfAutomatic(patch.changes, state)) {
-      return { consequences: [], drift, target: { id: state.programId, label: state.programName }, refusal: AUTOMATIC_CYCLE_REFUSAL }
+      // Drawn as a warning too: the native card shows consequences and never the refusal. With other rows
+      // switched on, the sentence says which one to switch off.
+      const text = patch.changes.length > 1
+        ? `${AUTOMATIC_CYCLE_REFUSAL} Switch off ${FIELD_LABEL.sessionsPerCycle} to apply the rest.`
+        : AUTOMATIC_CYCLE_REFUSAL
+      return {
+        consequences: [{ kind: 'warn', text }],
+        drift,
+        target: { id: state.programId, label: state.programName },
+        refusal: text,
+      }
     }
     const consequences: Consequence[] = []
 

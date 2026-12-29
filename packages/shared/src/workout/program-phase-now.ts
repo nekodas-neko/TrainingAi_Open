@@ -30,10 +30,8 @@ export interface ProgramPhaseNow {
 
 /**
  * The counts the program-wide phase is read from. A workout counts for its session from its first set, so
- * while the one up next is unfinished today the phase would read a step ahead and go back when it is
- * finished. The counts from before it started give the phase it started on, the one stored on it.
- * (`getProgramPhaseState` already leaves out a workout under way, #5309; this also covers one from today
- * that has gone quiet.)
+ * while the one up next is under way the phase would read a step ahead and go back when it is finished.
+ * The counts from before it started give the phase it started on, the one stored on it.
  */
 export async function programPhaseCounts(
   repo: Pick<WorkoutRepository, 'countAllSessionsSinceStart'>,

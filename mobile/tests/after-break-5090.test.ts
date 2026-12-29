@@ -30,6 +30,11 @@ const dom = await loadDom([
     ],
   },
   {
+    from: here('../../src/features/workouts/components/useStartedWith.ts'),
+    to: stubs,
+    specifiers: ['../logging/WorkoutJournalProvider'],
+  },
+  {
     from: hook,
     to: stubs,
     specifiers: [

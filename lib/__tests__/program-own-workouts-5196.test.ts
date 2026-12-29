@@ -121,8 +121,8 @@ describe.skipIf(!canRun)('an automatic program counts its own workouts, one answ
       }
     }
 
-    // Under way: neither the workout screen (#5309) nor the program reads ahead.
-    expect(await read()).toEqual({ screenPush: 'Deload', meta: 'Deload', more: 'Deload', health: 'Deload', shared: 'Deload', calories: true, into: 'You are 0 of 2 s' })
+    // Under way: the workout screen already reads ahead (#5196 round two, filed separately); the program does not.
+    expect(await read()).toEqual({ screenPush: 'Peak', meta: 'Deload', more: 'Deload', health: 'Deload', shared: 'Deload', calories: true, into: 'You are 0 of 2 s' })
     await pool.query(`UPDATE workout_sessions SET completed_at = started_at WHERE id = $1`, [third])
     // Finished: Pull is up next, with two workouts, at the deload.
     expect(await read()).toEqual({ screenPush: 'Peak', meta: 'Deload', more: 'Deload', health: 'Deload', shared: 'Deload', calories: true, into: 'You are 1 of 2 s' })

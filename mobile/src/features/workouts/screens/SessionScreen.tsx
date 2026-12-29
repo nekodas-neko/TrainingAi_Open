@@ -29,6 +29,7 @@ import { useWeightUnits } from '../logging/WorkoutJournalProvider';
 import { SignInCard } from '../../account/components/SignIn';
 import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 import { useBreakChoice } from '../../home/data/useBreakChoice';
+import { useStartedWith } from '../components/useStartedWith';
 
 export function SessionScreen({
   sessionId,
@@ -61,7 +62,9 @@ export function SessionScreen({
     initialFullOverride,
     program?.phaseMode === 'ai_dynamic' && breakChoice.lighter,
   );
-  const session = preparation.session;
+  // #5309: mid-workout, what this screen draws is what the workout started with.
+  const session = useStartedWith(preparation.session, program?.phaseMode);
+  const held = session !== preparation.session;
   // Every Start on this screen. A deload asked for and still loading would run the full plan under it.
   const startDisabled =
     preparation.action.busy || preparation.deloadLoading || !!preparation.parseError;
@@ -258,7 +261,7 @@ export function SessionScreen({
                     </AppText>
                   </Stack>
                 )}
-                {!!selected.preDeloadStyle?.length && (
+                {!held && !!selected.preDeloadStyle?.length && (
                   <AppButton
                     variant="secondary"
                     title={

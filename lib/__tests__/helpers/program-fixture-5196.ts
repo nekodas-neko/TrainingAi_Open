@@ -47,7 +47,7 @@ export function fixture(pool: import('pg').Pool, userId: string) {
       const ws = await one(
         `INSERT INTO workout_sessions (user_id, session_id, session_name, started_at, completed_at) VALUES ($1,$2,$3,$4,$4) RETURNING id`,
         [userId, sessionId, name, at])
-      const log = await one(`INSERT INTO exercise_logs (workout_session_id, exercise_name, logged_at, updated_at, estimated_1rm) VALUES ($1,$2,$3,$3,50) RETURNING id`, [ws, `${name} lift`, at])
+      const log = await one(`INSERT INTO exercise_logs (workout_session_id, exercise_name, logged_at, estimated_1rm) VALUES ($1,$2,$3,50) RETURNING id`, [ws, `${name} lift`, at])
       await pool.query(`INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps) VALUES ($1,1,40,8)`, [log])
       return ws
     },

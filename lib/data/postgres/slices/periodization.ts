@@ -268,15 +268,12 @@ async function lockProgramRows(tx: Tx, userId: string, programId: string): Promi
  * way once the phone's last-set time is older than the window. The start of the workout and the local
  * date do not decide it: a workout across midnight is under way, and one abandoned half-done is not
  * once its last set is old.
- *
- * Rows are (`id`, `program_session_id`): the one query for "under way", for the plan's readers
- * (`listUnfinishedLoggedSessions`) and the automatic program's counts (#5309).
  */
-export function underWayWorkoutsSql(userId: string, lastSetSince: Date) {
-  return sql`
-    SELECT last_sets.id, last_sets.program_session_id
+export async function listUnfinishedLoggedSessions(db: Db | Tx, userId: string, lastSetSince: Date): Promise<string[]> {
+  const rows = await db.execute(sql`
+    SELECT DISTINCT last_sets.program_session_id
     FROM (
-      SELECT ws.id, ws.session_id AS program_session_id,
+      SELECT ws.session_id AS program_session_id,
              max(CASE WHEN logs.phone_at <= logs.server_at + interval '10 minutes' THEN logs.phone_at ELSE logs.server_at END) AS last_set_at
       FROM workout_sessions ws
       JOIN (
@@ -290,20 +287,12 @@ export function underWayWorkoutsSql(userId: string, lastSetSince: Date) {
         GROUP BY el.id
       ) logs ON logs.workout_session_id = ws.id
       WHERE ws.user_id = ${userId}
+        AND ws.session_id IS NOT NULL
         AND ws.deleted_at IS NULL
         AND ws.completed_at IS NULL
       GROUP BY ws.id, ws.session_id
     ) last_sets
     WHERE last_sets.last_set_at >= ${lastSetSince.toISOString()}::timestamptz
-  `
-}
-
-/** The session types of `underWayWorkoutsSql`'s workouts. */
-export async function listUnfinishedLoggedSessions(db: Db | Tx, userId: string, lastSetSince: Date): Promise<string[]> {
-  const rows = await db.execute(sql`
-    SELECT DISTINCT under_way.program_session_id
-    FROM (${underWayWorkoutsSql(userId, lastSetSince)}) under_way
-    WHERE under_way.program_session_id IS NOT NULL
   `)
   return (rows.rows as Array<{ program_session_id: string }>).map(r => r.program_session_id)
 }

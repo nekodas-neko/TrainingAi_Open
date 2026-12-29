@@ -42,7 +42,10 @@ describe.skipIf(!canRun)('sessions per cycle on an automatic program (#5301)', (
     const { AUTOMATIC_CYCLE_REFUSAL } = await import('@/lib/coach/domains/program-phase')
     expect(AUTOMATIC_CYCLE_REFUSAL).toMatch(/own count of workouts/)
     await withProgram('automatic', async ({ preview, apply, row }) => {
-      expect((await preview([cycle])).refusal).toBe(AUTOMATIC_CYCLE_REFUSAL)
+      const shown = await preview([cycle])
+      expect(shown.refusal).toBe(AUTOMATIC_CYCLE_REFUSAL)
+      // The native card draws consequences only, so the sentence is one.
+      expect(shown.consequences).toEqual([{ kind: 'warn', text: AUTOMATIC_CYCLE_REFUSAL }])
       expect(await apply([cycle])).toEqual({ ok: false, reason: 'invalid', detail: AUTOMATIC_CYCLE_REFUSAL })
       expect(await row()).toEqual({ phase_mode: 'automatic', sessions_per_cycle: 4 })
     })
@@ -51,7 +54,9 @@ describe.skipIf(!canRun)('sessions per cycle on an automatic program (#5301)', (
   it('is refused when the same change makes the program automatic', async () => {
     await withProgram('manual', async ({ preview, apply, row }) => {
       const changes = [change('phaseMode', 'manual', 'automatic'), cycle]
-      expect((await preview(changes)).refusal).toBeDefined()
+      const shown = await preview(changes)
+      expect(shown.refusal).toContain('Switch off Sessions per cycle to apply the rest.')
+      expect(shown.consequences).toEqual([{ kind: 'warn', text: shown.refusal }])
       expect(await apply(changes)).toMatchObject({ ok: false, reason: 'invalid' })
       expect(await row()).toEqual({ phase_mode: 'manual', sessions_per_cycle: 4 })
     })

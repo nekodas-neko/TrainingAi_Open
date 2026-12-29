@@ -46,6 +46,7 @@ import {
   type BreakChoice,
 } from '../data/after-break';
 import { useAfterBreak } from '../data/useAfterBreak';
+import { useStartedWith } from '../../workouts/components/useStartedWith';
 
 function HomeRecommendationImpl({
   trained,
@@ -82,6 +83,8 @@ function HomeRecommendationImpl({
     today,
   });
   const strip = recommendationStrip(rec, model);
+  // #5309: the phase line of a session under way is the one it started in.
+  const phaseLine = useStartedWith(('session' in model && model.session) || undefined, catalog?.program?.phaseMode)?.phaseDetail;
   // #5090: asked once a day; the marker keeps the answer across a restart.
   const afterBreak = useAfterBreak(model, {
     sick: !!home.mood?.bodyState.includes('sick'),
@@ -313,9 +316,9 @@ function HomeRecommendationImpl({
           </Stack>
         ))}
       </Stack>
-      {session?.phaseDetail && (
+      {phaseLine && (
         <AppText variant="caption" tone="muted">
-          {session.phaseDetail}
+          {phaseLine}
         </AppText>
       )}
       {model.action === 'resume' && model.activeId ? (

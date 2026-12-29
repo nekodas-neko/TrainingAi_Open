@@ -1,45 +1,14 @@
-import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { useState } from 'react';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, ConfirmationCard, Stack } from '../../../shared/ui';
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import {
-  isStaleWorkout,
-  lastActivityAt,
   recordedSets,
-  STALE_WORKOUT_MS,
   type WorkoutRecord,
 } from '../logging/workout';
+import { useStaleWorkout } from './useStaleWorkout';
 
-/**
- * Whether the active workout has gone stale (#3664). Checked when the workout changes, when the app
- * returns to the foreground, and once at the moment it would cross the line, so the screens that
- * read it do not re-render every second to find out.
- */
-export function useStaleWorkout(workout: WorkoutRecord | undefined): boolean {
-  const [now, setNow] = useState(Date.now);
-  const due = workout?.status === 'active' ? lastActivityAt(workout) + STALE_WORKOUT_MS : null;
-  useEffect(() => {
-    setNow(Date.now());
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        setNow(Date.now());
-      }
-    });
-    const wait = due === null ? null : due - Date.now() + 1;
-    const timer =
-      wait !== null && wait > 0 && wait < 2 ** 31 - 1
-        ? setTimeout(() => setNow(Date.now()), wait)
-        : null;
-    return () => {
-      listener.remove();
-      if (timer) {
-        clearTimeout(timer);
-      }
-    };
-  }, [due]);
-  return workout !== undefined && isStaleWorkout(workout, now);
-}
+export { useStaleWorkout };
 
 /**
  * #3664: an unfinished workout left for over four hours. It is offered to save, as it stood at its

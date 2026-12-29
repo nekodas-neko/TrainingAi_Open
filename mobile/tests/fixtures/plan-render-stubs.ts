@@ -75,6 +75,8 @@ export function WorkoutLayout({ children, footer, actions, ...props }: Props) {
 // Hooks the screen reads. `useState` is real; everything else comes from the test's fixture.
 export const useWorkoutContext = () => screen().workout;
 export const useWorkoutJournal = () => screen().journal;
+export const useJournalSelector = (select: (state: unknown) => unknown) => select(screen().journal);
+export const AppState = { addEventListener: () => ({ remove() {} }) };
 export const useWeightUnits = () => screen().units ?? {};
 export const useSessionPreparation = () => screen().preparation;
 export const useWorkoutResource = () => ({ data: [], error: null, loading: false });
