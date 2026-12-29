@@ -7,6 +7,7 @@ import { CoachScreen } from '../features/coach/screens/CoachScreen';
 import type { CoachScope } from '../features/coach/data/models';
 import type { Destination } from '../features/coach/components/CoachWidget';
 import { FriendProfileScreen } from '../features/social/screens/FriendProfileScreen';
+import { FriendSendProgramScreen } from '../features/social/screens/FriendSendProgramScreen';
 import { FriendMealsScreen } from '../features/social/screens/FriendMealsScreen';
 import { useEffect, useState } from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -328,6 +329,7 @@ function AppShell() {
             onBack={back}
             openMeals={() => open({ screen: 'friend-meals', friendId: entry.friendId })}
             openCompare={() => open({ screen: 'more-trial-compare-friend', friendId: entry.friendId })}
+            openSend={() => open({ screen: 'friend-send-program', friendId: entry.friendId })}
           />
         );
       case 'who-sees-what':
@@ -338,6 +340,15 @@ function AppShell() {
             openFriends={navigation.openFriends}
             openNutrition={() => navigation.openNutrition()}
             openTraining={() => open({ screen: 'more-trial-trainer' })}
+          />
+        );
+      case 'friend-send-program':
+        return (
+          <FriendSendProgramScreen
+            key={`${accountKey}:${entry.friendId}`}
+            friendId={entry.friendId}
+            onBack={back}
+            openPrograms={openPrograms}
           />
         );
       case 'friend-meals':

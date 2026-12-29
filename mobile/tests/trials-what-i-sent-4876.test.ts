@@ -15,7 +15,7 @@ import {
   withSend,
   type SentEntry,
 } from '../src/features/trials/data/sent-record.ts';
-import { assignBodyFor } from '../src/features/trials/data/trainer-assign.ts';
+import { assignBodyFor } from '../src/features/programs/send/assign-program.ts';
 import { programSpec, type SavedProgram } from '../src/features/workouts/data/models.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { watchHeld } from '../src/features/trials/data/held-stored.ts';

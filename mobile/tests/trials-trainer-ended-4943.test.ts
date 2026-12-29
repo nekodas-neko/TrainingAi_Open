@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { TRAINER_NOTES_KEY } from '../src/features/trials/data/trainer-notes.ts';
 import { SENT_RECORD_KEY } from '../src/features/trials/data/sent-record.ts';
-import { assignBodyFor } from '../src/features/trials/data/trainer-assign.ts';
+import { assignBodyFor } from '../src/features/programs/send/assign-program.ts';
 import { relationshipsSpec } from '../src/features/trials/data/trainer-models.ts';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { programSpec } from '../src/features/workouts/data/models.ts';

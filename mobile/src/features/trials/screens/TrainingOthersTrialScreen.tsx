@@ -11,7 +11,9 @@ import { JoinedPage } from '../components/JoinedPage';
 import { Part } from '../components/Part';
 import { PersonNoteCard } from '../components/PersonNoteCard';
 import { SaveFailedNote } from '../components/SaveFailedNote';
-import { PickProgram, ReviewAndSend } from '../components/SendProgram';
+import { ReviewAndSend } from '../components/SendProgram';
+import { PickProgram } from '../../programs/send/SendParts';
+import { friendProgramsSpec, receivedProgramIds } from '../../social/data/program-links';
 import { SentSinceCard } from '../components/SentSinceCard';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { TraineeReader, type TraineeAnswer, type TraineeReport } from '../components/TraineeReader';
@@ -23,7 +25,7 @@ import { DELETE_RECORD_CONFIRM, SENT_RECORD_KEY, emptyRecord, readRecord, saveRe
 import { NOT_READ_NOTE } from '../data/stored-read';
 import { NO_PIPELINE_LINE, PIPELINE_NOTE, pipelineRow, trainerRows, waitingRequests } from '../data/trainee-pipeline';
 import { TrainerActions, refreshProgramViews } from '../data/trainer-actions';
-import { assignable, ownPrograms } from '../data/trainer-assign';
+import { assignable, ownPrograms } from '../../programs/send/assign-program';
 import { assignedToMeSpec, relationshipsSpec, type TrainerRelationshipRow } from '../data/trainer-models';
 import { DELETE_NOTES_CONFIRM, TRAINER_NOTES_KEY, emptyNotes, readNotes, saveNotes, withPersonNote, type NotesState, type PersonNote } from '../data/trainer-notes';
 import { onRelationshipEnded, queueStoreWork, unlessTaken } from '../data/trainer-stores';
@@ -114,6 +116,8 @@ export function TrainingOthersTrialScreen({
   const relationships = useTrialResource(relationshipsSpec, gate);
   const programs = useTrialResource(programSpec, gate);
   const received = useTrialResource(assignedToMeSpec, gate);
+  // Programs a friend sent sit in this account too, and are no more yours to send than a trainer's (#4877).
+  const fromFriends = useTrialResource(friendProgramsSpec, gate);
   const recordSent = useSentRecorder();
   const resources = relationships.resources;
   const actions = useMemo(() => (resources ? new TrainerActions(resources) : null), [resources]);
@@ -122,7 +126,10 @@ export function TrainingOthersTrialScreen({
   // An assign arrives as a row in this account's own program list from another account, so the phone's
   // saved list is out of date by then: opening this screen reads the list again, and so does a pull.
   useEffect(() => {
-    if (on && resources) void refreshProgramViews(resources);
+    if (on && resources) {
+      void refreshProgramViews(resources);
+      void resources.load(friendProgramsSpec, true);
+    }
   }, [on, resources]);
 
   const listed = !!relationships.data && !!userId;
@@ -132,7 +139,10 @@ export function TrainingOthersTrialScreen({
   const askable = askableTrainees(accepted);
   const askableIds = new Set(askable.map((row) => row.id));
   const trainees = useTraineeReads();
-  const mine = programs.data && received.data ? ownPrograms(programs.data.programs, userId, received.data.assignments.map((a) => a.programId)) : null;
+  const mine =
+    programs.data && received.data && fromFriends.data
+      ? ownPrograms(programs.data.programs, userId, [...received.data.assignments.map((a) => a.programId), ...receivedProgramIds(fromFriends.data)])
+      : null;
   const askedLines = new Map(waitingRequests(relationships.data?.asTrainee, userId, zone, today).map((row) => [row.key, row.line]));
 
   // Who is open, the request being typed and what is being ended.
@@ -257,8 +267,9 @@ export function TrainingOthersTrialScreen({
       data: programs.data,
       error: programs.error,
       loading: programs.loading,
-      refreshing: programs.refreshing || received.refreshing,
+      refreshing: programs.refreshing || received.refreshing || fromFriends.refreshing,
       refresh: () => {
+        fromFriends.refresh();
         if (resources) void refreshProgramViews(resources);
       },
     },
@@ -356,14 +367,15 @@ export function TrainingOthersTrialScreen({
                   entries={record.value[open.id] ?? []}
                   programs={mine ?? undefined}
                   theirs={answer}
-                  programsFailure={[programs.error, received.error]}
+                  programsFailure={[programs.error, received.error, fromFriends.error]}
                   timezone={zone}
                   // Which programs are your own takes both lists, so either one failing stops the comparison.
                   onRetryPrograms={
-                    (programs.error && !programs.data) || (received.error && !received.data)
+                    (programs.error && !programs.data) || (received.error && !received.data) || (fromFriends.error && !fromFriends.data)
                       ? () => {
                           programs.refresh();
                           received.refresh();
+                          fromFriends.refresh();
                         }
                       : null
                   }
@@ -479,8 +491,9 @@ export function TrainingOthersTrialScreen({
 
   const sendView = () => (
     <Part
-      reads={[programs, received]}
-      ready={!!mine}
+      reads={[programs, received, fromFriends]}
+      // A saved friends' list that could not be read again may miss what has just arrived.
+      ready={!!mine && !fromFriends.error}
       title="Couldn’t load your programs"
     >
       {() =>

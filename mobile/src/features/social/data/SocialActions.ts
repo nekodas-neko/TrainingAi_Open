@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
 import { ApiError } from '../../account/api/client.ts';
 import { friendMealLibraries } from './FriendMealLibraries.ts';
+import { ProgramLinkActions } from './ProgramLinkActions.ts';
+import { forgetFriendPrograms } from './program-links.ts';
 import { reactionsSpec, unseenSpec } from '../../trials/data/friend-reactions.ts';
 import { challengesSpec, challengeViews } from '../../trials/data/friend-challenges.ts';
 import {
@@ -102,6 +104,8 @@ export class SocialActions {
         }
         // #2218: a friend's meal library is not kept past the friendship.
         friendMealLibraries(this.resources).forget(row.id);
+        // #4877: nor a program request or permission, nor their name on a received program.
+        cleanup.push(forgetFriendPrograms(this.resources, row.otherUser.id), new ProgramLinkActions(this.resources).forgetSends(row.otherUser.id));
         // #4680: nor their reactions, given or received, nor a count that includes them. The server
         // hides them on the next read; this drops the saved copies now, offline too. `forgetViews`
         // reaches the copy on disk even when the Trial screen was never opened this run.

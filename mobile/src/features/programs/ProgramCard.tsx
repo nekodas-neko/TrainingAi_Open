@@ -14,6 +14,7 @@ export function ProgramCard({
   onActivate,
   onDelete,
   onReview,
+  received,
 }: {
   program: SavedProgram;
   /** Whether this is the program in use (`resolveActiveProgram`), switched on or not (#5194). */
@@ -24,6 +25,8 @@ export function ProgramCard({
   onActivate: () => void;
   onDelete: () => void;
   onReview: (sessionId: string) => void;
+  /** For a program a friend sent: "From Alex, 24 Dec". */
+  received?: string | undefined;
 }) {
   const { theme } = useTheme();
   const approach =
@@ -37,12 +40,15 @@ export function ProgramCard({
       <Disclosure
         compact
         title={program.name}
-        subtitle={[
-          active ? 'Active' : null,
-          approach,
-          `${program.sessions.length} ${program.sessions.length === 1 ? 'session' : 'sessions'}`,
-          pending ? 'Upload pending' : null,
-        ]
+        subtitle={(received
+          ? [`${received} · ${active ? 'Active' : 'Off'}`, pending ? 'Upload pending' : null]
+          : [
+              active ? 'Active' : null,
+              approach,
+              `${program.sessions.length} ${program.sessions.length === 1 ? 'session' : 'sessions'}`,
+              pending ? 'Upload pending' : null,
+            ]
+        )
           .filter(Boolean)
           .join(' · ')}
         trailing={
@@ -81,7 +87,7 @@ export function ProgramCard({
             accessibilityLabel={`Share program sheet for ${program.name}`}
             onPress={() => void Share.share({ message: programSheet(program).text }).catch(() => undefined)}
           />
-          {!program.isActive && (
+          {!program.isActive && !received && (
             <AppButton
               title="Make this my active program"
               variant="surface"
@@ -100,6 +106,14 @@ export function ProgramCard({
           />
         </Stack>
       </Disclosure>
+      {received && !program.isActive && (
+        <AppButton
+          title="Make active"
+          accessibilityLabel={`Make ${program.name} active, ${received.charAt(0).toLowerCase()}${received.slice(1)}`}
+          disabled={busy}
+          onPress={onActivate}
+        />
+      )}
     </Card>
   );
 }

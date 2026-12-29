@@ -5,8 +5,8 @@ import { here, loadDom } from './fixtures/dom-harness.ts';
 // #4995 item 3: "Create one in Programs, then come back" had no way to get to Programs.
 const stubs = here('./trials-trainer-stubs.ts');
 const src = (file: string) => here(`../../src/features/${file}`);
-const dom = await loadDom([{ from: src('trials/components/SendProgram.tsx'), to: stubs, specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider'] }]);
-const { PickProgram } = await import('../src/features/trials/components/SendProgram.tsx');
+const dom = await loadDom([{ from: src('programs/send/SendParts.tsx'), to: stubs, specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider'] }]);
+const { PickProgram } = await import('../src/features/programs/send/SendParts.tsx');
 
 let opened = 0;
 const openPrograms = () => void (opened += 1);

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, mock, test } from 'node:test';
 import type { AssignProgramBody } from '@trainingai/shared/validation/trainer';
 import { ApiError } from '../src/features/account/api/client.ts';
 import { OUTCOME_TEXT, SEND_MAX_PEOPLE, classifyFailure, locksPerson, sendToSeveral, type SendResult } from '../src/features/trials/data/send-several.ts';
-import { assignBodyFor } from '../src/features/trials/data/trainer-assign.ts';
+import { assignBodyFor } from '../src/features/programs/send/assign-program.ts';
 import { TrainerActions } from '../src/features/trials/data/trainer-actions.ts';
 import { type TrainerRelationshipRow } from '../src/features/trials/data/trainer-models.ts';
 import { programSpec, type SavedProgram } from '../src/features/workouts/data/models.ts';

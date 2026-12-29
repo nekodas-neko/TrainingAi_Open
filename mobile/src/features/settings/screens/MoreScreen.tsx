@@ -307,7 +307,7 @@ function MoreScreenImpl({
             </>
           ) : tab === 'friends' ? (
             <>
-              <WaitingCard items={waiting.items} resources={waiting.resources} incomplete={!!waiting.error} />
+              <WaitingCard key={waiting.resources?.connection?.userId} items={waiting.items} resources={waiting.resources} incomplete={!!waiting.error} />
               <FriendsPanel openProfile={openFriendProfile} openAccount={openAccount} openWhoSeesWhat={openWhoSeesWhat} />
             </>
           ) : (

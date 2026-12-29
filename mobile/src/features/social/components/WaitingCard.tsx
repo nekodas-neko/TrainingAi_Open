@@ -9,7 +9,9 @@ import { relationshipsSpec } from '../../trials/data/trainer-models';
 import { revokeConfirm } from '../../trials/data/trainer-view';
 import { friendsSpec } from '../data/models';
 import { SocialActions } from '../data/SocialActions';
-import { joinedChallenge, trainerReview, type Waiting } from '../data/waiting';
+import { joinedChallenge, programsDecline, programsReview, trainerReview, type Waiting } from '../data/waiting';
+import { ProgramLinkActions } from '../data/ProgramLinkActions';
+import { programLinksSpec } from '../data/program-links';
 
 type Answer = 'accept' | 'decline';
 type Asking = { item: Waiting; answer: Answer } | null;
@@ -33,6 +35,7 @@ export function WaitingCard({
         friend: new SocialActions(resources),
         trainer: new TrainerActions(resources),
         challenge: new FriendChallengeActions(resources),
+        programs: new ProgramLinkActions(resources),
       },
     [resources],
   );
@@ -56,6 +59,7 @@ export function WaitingCard({
     setBusy(item.key);
     try {
       if (item.kind === 'friend') await actions.friend.change(answer, item.row.id, item.row);
+      else if (item.kind === 'programs') await actions.programs.respond(answer, item.link, item.name);
       else if (item.kind === 'trainer') {
         await withRefusalText(answer, () => actions.trainer.respond(answer, item.row));
       } else {
@@ -68,7 +72,7 @@ export function WaitingCard({
       setProblem(error instanceof Error ? error.message : 'Couldn’t do that. Try again.');
       // Most often it was taken back: read again so the row goes.
       await Promise.all(
-        [friendsSpec, relationshipsSpec, challengesSpec].map((spec) =>
+        [friendsSpec, relationshipsSpec, challengesSpec, programLinksSpec].map((spec) =>
           resources.load(spec as typeof friendsSpec, true).catch(() => undefined),
         ),
       );
@@ -92,8 +96,12 @@ export function WaitingCard({
       ? asking.answer === 'accept'
         ? open.kind === 'trainer'
           ? { ...trainerReview(open.name), confirm: 'Accept', cancel: 'Not now', danger: false }
-          : null
-        : open.kind === 'trainer'
+          : open.kind === 'programs'
+            ? { ...programsReview(open.name), confirm: 'Accept', cancel: 'Not now', danger: false }
+            : null
+        : open.kind === 'programs'
+          ? { ...programsDecline(open.name), cancel: 'Keep it', danger: true }
+          : open.kind === 'trainer'
           ? { ...revokeConfirm('decline', open.name), cancel: 'Keep it', danger: true }
           : {
               title: 'Decline this challenge?',

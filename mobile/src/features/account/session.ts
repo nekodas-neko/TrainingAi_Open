@@ -61,7 +61,7 @@ export type AccountConnection = AccountReader & {
   readonly timezone: string | null;
   post(path: string, body: unknown, query?: Record<string, string>): Promise<unknown>;
   put?(path: string, body: unknown): Promise<unknown>;
-  patch?(path: string, body: unknown): Promise<unknown>;
+  patch?(path: string, body: unknown, query?: Record<string, string>): Promise<unknown>;
   delete?(path: string, body: unknown, query?: Record<string, string>): Promise<unknown>;
   media?(source: string): Promise<string>;
 };
@@ -543,7 +543,7 @@ export class AccountSession {
         };
       })(),
       put: guarded((path: string, body: unknown) => api.put(path, body)),
-      patch: guarded((path: string, body: unknown) => api.patch(path, body)),
+      patch: guarded((path: string, body: unknown, query?: Record<string, string>) => api.patch(path, body, query)),
       delete: guarded((path: string, body: unknown, query?: Record<string, string>) => api.delete(path, body, query)),
       media: guarded((source: string) => api.media(source)),
     };

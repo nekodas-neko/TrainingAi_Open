@@ -37,7 +37,7 @@ export function unconfirmed(error: unknown): boolean {
 }
 
 /** The client's own refusals, raised before anything leaves the phone: these surely changed nothing. */
-const NOT_SENT_MESSAGES: Record<string, string> = {
+export const NOT_SENT_MESSAGES: Record<string, string> = {
   'Sign in before contacting TrainingAi.': 'You’re signed out. Sign in again, then try again. Nothing was changed.',
   'Expected a relative /api/ path.': 'That couldn’t be sent. Nothing was changed.',
   'This account connection does not support this action.': 'That couldn’t be sent. Nothing was changed.',

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ASSIGN_LIMITS } from '@trainingai/shared/validation/trainer';
-import { NOTHING_DROPPED_LINE, SWITCHED_OFF_LINE, sendCheck } from '../src/features/trials/data/before-you-send.ts';
+import { NOTHING_DROPPED_LINE, SWITCHED_OFF_LINE, sendCheck } from '../src/features/programs/send/send-check.ts';
 
 // #4840 Before you send: what the assign route will change or drop, from one of your own programs. Made-up programs throughout.
 type Program = Parameters<typeof sendCheck>[0];
