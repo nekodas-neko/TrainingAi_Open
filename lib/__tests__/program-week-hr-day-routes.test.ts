@@ -21,13 +21,14 @@ const listSleepSessions = vi.fn(async (_userId: string, _from: string, _to: stri
 const counts = new Map<string, number>()
 const getProgramPhaseState = vi.fn(async (u: string, p: string) => ({ phases: await listProgramPhases(u, p), sessionCounts: counts }))
 const getNextSession = vi.fn(async (_u: string, _tz: string) => ({ upNextSessionId: 's1' }))
+const getCycleAnchor = vi.fn(async (_u: string, _p: string) => null)
 
 const TZ = 'Australia/Brisbane'
 let sessionUser: { id: string; timezone?: string } | null = { id: 'u-1', timezone: TZ }
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
 const repo = () => ({
   getActiveProgram, listProgramPhases, countSessionsSinceStart, getFirstWorkoutDateForProgram,
-  getHrForWindow, listSleepSessions, getProgramPhaseState, getNextSession,
+  getHrForWindow, listSleepSessions, getProgramPhaseState, getNextSession, getCycleAnchor,
 })
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo(), getRepositoryAsync: async () => repo() }))
 

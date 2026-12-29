@@ -79,6 +79,20 @@ export interface AutomaticPhaseStatus {
   isBaseline: boolean
 }
 
+/**
+ * #5196: what an automatic program trains on between blocks: full sessions, never the deload it has just
+ * finished. The last phase stands unless it is a deload (the built-in sets end in their open-ended
+ * Accessory phase); a set that ends in its deload goes back to its first ordinary one. `phases` are in
+ * position order.
+ */
+function betweenBlocksPhase(phases: ProgramPhase[]): ProgramPhase {
+  const last = phases[phases.length - 1]
+  if (last.phaseType !== 'deload') return last
+  return phases.find(p => p.phaseType === 'normal' || p.phaseType === 'accessory')
+    ?? phases.find(p => p.phaseType !== 'deload')
+    ?? last
+}
+
 // Builds the PhaseStatus shape shared by workout-data's per-session-summary loop
 // and its per-session-detail branch (previously duplicated inline in both places —
 // also reused by the daily digest for "today's trained session type").
@@ -90,18 +104,19 @@ export function buildAutomaticPhaseStatus(
   sessionPerWeek: number,
 ): AutomaticPhaseStatus {
   const result = getCurrentPhase(phases, 1, sessionsLoggedSinceStart)
+  const phase = result.blockComplete ? betweenBlocksPhase(phases) : result.phase
   return {
-    phase: result.phase,
-    cycleInPhase: result.cycleInPhase,
-    totalPhaseCycles: result.totalPhaseCycles,
+    phase,
+    cycleInPhase: result.blockComplete ? phase.durationCycles : result.cycleInPhase,
+    totalPhaseCycles: result.blockComplete ? phase.durationCycles : result.totalPhaseCycles,
     completedCycles: result.completedCycles,
     totalProgramCycles: result.totalProgramCycles,
     sessionsPerCycle: 1,
     sessionsInCurrentCycle: 0,
     blockComplete: result.blockComplete,
     approxWeeksRemaining: sessionPerWeek > 0 ? result.approxWeeksRemaining(sessionPerWeek) : null,
-    isDeloadActive: isDeloadActive(result.phase, program, todayStr),
-    isBaseline: result.phase.phaseType === 'baseline',
+    isDeloadActive: isDeloadActive(phase, program, todayStr),
+    isBaseline: phase.phaseType === 'baseline',
   }
 }
 

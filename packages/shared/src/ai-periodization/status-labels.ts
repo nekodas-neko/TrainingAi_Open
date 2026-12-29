@@ -46,6 +46,14 @@ export function storedPhaseName(name: string): string {
   return Object.hasOwn(DEFAULT_PHASE_NAMES, name) ? phaseLongLabel(DEFAULT_PHASE_NAMES[name]!) : name
 }
 
+/** #5196: said instead of a phase name and cycle once an automatic program's last phase is finished. */
+export const BETWEEN_BLOCKS_LABEL = 'Between blocks'
+
+/** The name shown for where a program stands: the phase's, or that it is between blocks. */
+export function shownPhaseName(status: { blockComplete?: boolean; phase: { name: string } }): string {
+  return status.blockComplete ? BETWEEN_BLOCKS_LABEL : storedPhaseName(status.phase.name)
+}
+
 /** The right-hand recency label of a session row: "Never trained", "Trained today", "Yesterday",
  *  "3d ago". Never "1 days ago". */
 export function lastTrainedLabel(daysAgo: number | null | undefined): string {

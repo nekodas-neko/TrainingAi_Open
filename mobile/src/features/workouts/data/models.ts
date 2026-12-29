@@ -68,10 +68,15 @@ export const programWeekSpec = {
       sessionsCount: z.number().optional(),
       /** How many of those sessions make a cycle; an older server leaves it out. */
       sessionsPerCycle: z.number().optional(),
+      /** Present only while a new block can be started (#5196); an older server leaves it out. */
+      newBlock: z
+        .object({ programId: z.string(), anchor: z.string().nullable(), phaseName: z.string() })
+        .optional(),
       programName: z.string().nullable(),
     })
     .nullable(),
 };
+export type ProgramWeek = z.infer<typeof programWeekSpec.schema>;
 export type SavedProgram = z.infer<typeof programSpec.schema>['programs'][number];
 export const stylesSpec = {
   path: '/api/progression-styles',

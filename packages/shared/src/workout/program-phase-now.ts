@@ -22,6 +22,8 @@ export interface ProgramPhaseNow {
   sessionsPerCycle: number
   /** The position in sessions: whole cycles of the session up next, plus the sessions already ahead of it. */
   sessionsCounted: number
+  /** #5196: the phase a new block starts at (the first with any length). */
+  firstPhaseName: string
 }
 
 /**
@@ -59,5 +61,6 @@ export async function readProgramPhaseNow(
   if (!status) return null
   const sessionsPerCycle = Math.max(1, program.sessions.length)
   const ahead = program.sessions.filter(s => (sessionCounts.get(s.id) ?? 0) > count).length
-  return { status, sessionsPerCycle, sessionsCounted: count * sessionsPerCycle + Math.min(ahead, sessionsPerCycle - 1) }
+  const firstPhaseName = (phases.find(p => p.durationCycles > 0) ?? phases[0]).name
+  return { status, firstPhaseName, sessionsPerCycle, sessionsCounted: count * sessionsPerCycle + Math.min(ahead, sessionsPerCycle - 1) }
 }

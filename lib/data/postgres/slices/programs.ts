@@ -1199,6 +1199,34 @@ export async function autoRecalibrateCycleAnchor(db: Db, userId: string, program
     .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
 }
 
+/** #5196: the block's start as it is now, to the millisecond; what `startNewBlock` is later told it saw. */
+export async function getCycleAnchor(db: Db, userId: string, programId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ cycleAnchorAt: s.programs.cycleAnchorAt })
+    .from(s.programs)
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+  return row?.cycleAnchorAt?.toISOString() ?? null
+}
+
+/**
+ * #5196: starts an automatic program's block again from `at`. Only the anchor moves: workouts, weights and
+ * records stay. Written only while the anchor is still the one the caller saw, so a double tap, a retry or a
+ * second phone cannot move it twice. False when nothing was written.
+ */
+export async function startNewBlock(
+  db: Db, userId: string, programId: string, seenAnchor: string | null, at: Date,
+): Promise<boolean> {
+  const rows = await db.update(s.programs)
+    .set({ cycleAnchorAt: at })
+    .where(and(
+      eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt),
+      eq(s.programs.phaseMode, 'automatic'),
+      sql`date_trunc('milliseconds', ${s.programs.cycleAnchorAt}) IS NOT DISTINCT FROM ${seenAnchor}::timestamptz`,
+    ))
+    .returning({ id: s.programs.id })
+  return rows.length > 0
+}
+
 export async function getActiveProgramWithPhases(db: Db, userId: string) {
   const prog = await getActiveProgram(db, userId)
   if (!prog || prog.phaseMode !== 'automatic' || !prog.startedAt) return null

@@ -843,6 +843,8 @@ export interface WorkoutRepository {
   /** #5202: a program by id with its phases, deleted or not, for a log that arrives late. */
   getProgramForLateLog(userId: string, programId: string): Promise<{ program: Program; phases: ProgramPhase[] } | null>
   autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void>
+  getCycleAnchor(userId: string, programId: string): Promise<string | null>
+  startNewBlock(userId: string, programId: string, seenAnchor: string | null, at: Date): Promise<boolean>
   getActiveProgramWithPhases(userId: string): Promise<{ program: Program; phases: ProgramPhase[] } | null>
   confirmEarlyDeload(userId: string, programId: string, today: string, timezone?: string): Promise<void>
 

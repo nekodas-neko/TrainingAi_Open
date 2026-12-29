@@ -1266,6 +1266,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean; before?: Date }): Promise<Map<string, number>> { return prog.countAllSessionsSinceStart(this.db, userId, programId, opts) }
   async getProgramForLateLog(userId: string, programId: string) { return prog.getProgramForLateLog(this.db, userId, programId) }
   async autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void> { return prog.autoRecalibrateCycleAnchor(this.db, userId, programId) }
+  async getCycleAnchor(userId: string, programId: string) { return prog.getCycleAnchor(this.db, userId, programId) }
+  async startNewBlock(userId: string, programId: string, seenAnchor: string | null, at: Date) { return prog.startNewBlock(this.db, userId, programId, seenAnchor, at) }
   async getActiveProgramWithPhases(userId: string) { return prog.getActiveProgramWithPhases(this.db, userId) }
   async confirmEarlyDeload(userId: string, programId: string, today: string, timezone = DEFAULT_TZ): Promise<void> { return prog.confirmEarlyDeload(this.db, userId, programId, today, timezone) }
 

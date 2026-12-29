@@ -10,6 +10,7 @@ import { categoricalColor } from "@trainingai/shared/chart-colors";
 import { prescriptionDrivesLoad } from "@trainingai/shared/ai-periodization/apply-prescription";
 import { withPrescribedBars, type RMStyleSet } from "@trainingai/shared/1rm";
 import { initialSetWeight, prescribedBar } from "@trainingai/shared/workout/load-rounding";
+import { BETWEEN_BLOCKS_LABEL } from "@trainingai/shared/ai-periodization/status-labels";
 
 export const DEFAULT_SETS = 3;
 export const DEFAULT_REPS = 8;
@@ -394,6 +395,7 @@ export function sessionContextLabel(
   if (phaseStatus?.isDeloadActive) return "Deload · ";
   const deload = sessionIsDeload ? "Deload · " : "";
   if (!phaseStatus) return deload;
+  if (phaseStatus.blockComplete) return `${BETWEEN_BLOCKS_LABEL} · ${deload}`;
   const position = phaseStatus.openEnded
     ? `S${phaseStatus.phaseSessionNumber}`
     : `C${phaseStatus.cycleInPhase}/${phaseStatus.totalPhaseCycles}`;

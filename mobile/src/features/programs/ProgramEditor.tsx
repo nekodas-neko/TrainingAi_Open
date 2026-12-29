@@ -272,7 +272,7 @@ export function ProgramEditor({
                     'POST',
                     '/api/workout-templates',
                     { recalibrateCycleAnchor: true, programId: program.id },
-                    ['/api/workout-templates', '/api/workout-data'],
+                    ['/api/workout-templates', '/api/workout-data', '/api/program-week'],
                   );
                   workouts.invalidate();
                 }, 'Cycle position recalculated.');
