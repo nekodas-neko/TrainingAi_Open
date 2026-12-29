@@ -40,7 +40,8 @@ import {
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useNutrition } from '../data/NutritionProvider';
 import { clearDraftsInBackground, logOnceThenClose, pressLock, takeStaleDraft } from '../data/press-guards';
-import { foodValidationMessage, normaliseFood } from '../data/food-values';
+import { foodValidationMessage, MEAL_WORDS, normaliseFood } from '../data/food-values';
+import { refusalSentence } from '../../../core/validation/refused.ts';
 import { countedIntakeKcal, readEstimateRows } from '@trainingai/shared/nutrition/counted-intake';
 import {
   FoodItemPushSchema,
@@ -855,7 +856,10 @@ export function FoodLogger({
                     update({ shared: false });
                     setError(null);
                   } catch (failure) {
-                    setError(failureNotice('Could not save this recipe.', failure));
+                    setError(
+                      refusalSentence(failure, MEAL_WORDS) ??
+                        failureNotice('Could not save this recipe.', failure),
+                    );
                   }
                   })
                 }

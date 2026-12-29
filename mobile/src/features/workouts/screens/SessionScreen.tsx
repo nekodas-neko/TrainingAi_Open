@@ -62,13 +62,16 @@ export function SessionScreen({
     program?.phaseMode === 'ai_dynamic' && breakChoice.lighter,
   );
   const session = preparation.session;
-  // Every Start on this screen. A deload asked for and still loading would run the full plan under it.
-  const startDisabled =
-    preparation.action.busy || preparation.deloadLoading || !!preparation.parseError;
   const selected = session?.exercises.find((exercise) => exercise.id === selectedId);
   const today = todayInTz(workout.timezone);
   const activeWorkout = journal.data.workouts.find((workout) => workout.status === 'active');
   const active = !!activeWorkout;
+  // Every Start on this screen. A list asked for and still loading is not the one that would be
+  // trained. With a workout under way the button resumes it and starts no list.
+  const startDisabled =
+    preparation.action.busy ||
+    !!preparation.parseError ||
+    (!active && (preparation.deloadLoading || preparation.fullLoading));
   const units = useWeightUnits();
   const done =
     session?.exercises

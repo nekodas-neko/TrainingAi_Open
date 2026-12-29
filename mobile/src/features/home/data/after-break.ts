@@ -5,7 +5,7 @@ import { normalizeMuscle } from '@trainingai/shared/muscles';
 import type { SessionPreview } from '../../workouts/catalog.ts';
 import type { RecommendationModel } from './recommendation-model.ts';
 
-// #5090: after 14 local days or more without a completed workout, Home's card asks whether today's
+// #5090: after 14 local days or more without training, Home's card asks whether today's
 // session should be the lighter one. This file decides when, and says nothing whenever it cannot be
 // sure of the number. The choice is a per-day marker in Home's store, so it survives a restart and
 // needs no connection.
@@ -37,7 +37,7 @@ export type LastWorkoutInput = {
   timezone: string;
   /** `completedDays` of this month's and last month's calendars; undefined while unread. */
   calendars: readonly (Days | undefined)[];
-  /** Days with a started workout, a year back; undefined while unread. */
+  /** Days of a workout with logged sets, by the day it started, a year back; undefined while unread. */
   startedDays: Days | undefined;
   /** The server's last completed day of each session of the active program, however old. */
   sessionDays: readonly (string | null | undefined)[];
@@ -47,17 +47,27 @@ export type LastWorkoutInput = {
 
 const dashed = (day: string) => day.replace(/\//g, '-');
 
-/** The local day of the last completed workout (#4610's rule), or null when it cannot be told. */
-export function lastCompletedDay(input: LastWorkoutInput): string | null {
+/**
+ * The local day last trained, or null when it cannot be told. A finished workout was trained on the day
+ * it was completed (#4610); one never finished, on the day it started if it has a logged set (#5315).
+ */
+export function lastTrainedDay(input: LastWorkoutInput): string | null {
   const { today, calendars, startedDays } = input;
   if (!startedDays || calendars.some((calendar) => !calendar)) {
     return null;
   }
+  // The two calendars settle every finished workout since the 1st of last month.
+  const lastMonth = shiftDateStr(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
+  const covered = `${lastMonth}-01`;
+  const started = Object.keys(startedDays).map(dashed);
   const days = [
     ...calendars.flatMap((calendar) =>
       Object.entries(calendar!).flatMap(([day, names]) => (names.length ? [day] : [])),
     ),
     ...input.sessionDays.filter((day): day is string => !!day),
+    // A started day with no finish on it is a workout never finished (or finished after midnight,
+    // and then the calendar's later day wins).
+    ...started.filter((day) => day >= covered),
     ...input.workouts.flatMap((workout) =>
       workout.status === 'completed' && workout.completedAt !== null
         ? [toAestDay(new Date(workout.completedAt), input.timezone)]
@@ -71,14 +81,9 @@ export function lastCompletedDay(input: LastWorkoutInput): string | null {
   if (!last) {
     return null;
   }
-  // The two calendars settle every day since the 1st of last month. Before that, only this
-  // program's sessions have a completed day: training seen there after it (another program's, or a
-  // workout never finished) means the number cannot be told.
-  const lastMonth = shiftDateStr(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
-  const covered = `${lastMonth}-01`;
-  const unsure = Object.keys(startedDays)
-    .map(dashed)
-    .some((day) => day > last && day < covered);
+  // Before the calendars, only this program's sessions have a completed day: training seen there
+  // after it may have finished that day or the next, so the number cannot be told.
+  const unsure = started.some((day) => day > last && day < covered);
   return unsure ? null : last;
 }
 

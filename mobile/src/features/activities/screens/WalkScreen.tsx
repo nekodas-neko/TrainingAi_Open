@@ -23,6 +23,7 @@ import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { useActivities } from '../data/ActivityProvider';
 import { defaultWalk, walkConfigSchema, walkPlan } from '../data/guidance';
 import { cardioWeekSpec, walkSegmentStatsSpec } from '../data/models';
+import { checked, type FormWords } from '../../../core/validation/refused.ts';
 import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 const schema = z.object({
   config: walkConfigSchema,
@@ -30,6 +31,13 @@ const schema = z.object({
   selected: z.string(),
 });
 const initial = { config: defaultWalk, custom: null, selected: 'Long' };
+const WALK_WORDS: FormWords = {
+  '': { label: 'the blocks', sentence: 'Add a fast or slow block.' },
+  sets: { label: 'the sets' },
+  fastCadenceSpm: { label: 'the fast step rate' },
+  slowCadenceSpm: { label: 'the slow step rate' },
+};
+
 export function WalkScreen({
   onBack,
   openActivity,
@@ -125,7 +133,7 @@ export function WalkScreen({
         activity.session
           ? openActivity()
           : void action.run(async () => {
-              const valid = walkConfigSchema.parse(config);
+              const valid = checked(walkConfigSchema, config, WALK_WORDS);
               await activity.store!.start(
                 {
                   id: valid.treadmill ? 'treadmill' : 'walk',

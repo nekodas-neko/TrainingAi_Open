@@ -1,5 +1,6 @@
 import { activityImplausibleReason } from '@trainingai/shared/validation/plausibility';
 import { activityPayload } from './models.ts';
+import { checked, type FormWords } from '../../../core/validation/refused.ts';
 import { z } from 'zod';
 import { strideLengthM } from '@trainingai/shared/health/stride';
 import { getProtocol, phasesTotalSec } from '@trainingai/shared/fitness-tests/protocols';
@@ -112,6 +113,16 @@ export function testDuration(protocolId: string) {
   return protocol.durationSec ?? phasesTotalSec(protocol.phases ?? []);
 }
 export const fitnessPayloadSchema = FitnessTestCreateBody.safeExtend({ id: z.uuid() });
+const FITNESS_WORDS: FormWords = {
+  '': { label: 'the result', sentence: 'The distance or heart rates do not fit this test. Check them.' },
+  distanceM: { label: 'the distance', sentence: 'The distance covered cannot be more than 100 km.' },
+  distanceKm: { label: 'the distance', sentence: 'The distance covered cannot be more than 100 km.' },
+  avgHr: { label: 'the average heart rate' },
+  maxHr: { label: 'the peak heart rate' },
+  restingHr: { label: 'the resting heart rate' },
+  hrr1Bpm: { label: 'the drop in heart rate after 1 minute' },
+  notes: { label: 'the notes' },
+};
 export type FitnessProfile = {
   age?: number | null;
   sex?: string | null;
@@ -247,7 +258,7 @@ export function fitnessResult(
           ? 'burr_2011'
           : 'ross_2010'
       : 'manual_distance_unscored';
-  const payload = fitnessPayloadSchema.parse({
+  const payload = checked(fitnessPayloadSchema, {
     id: session.id,
     testType: protocol.id,
     date: toAestDay(new Date(session.startMs), timezone),
@@ -260,7 +271,7 @@ export function fitnessResult(
     ...(vo2maxEst != null && vo2maxEst > 0 ? { vo2maxEst } : {}),
     ...(method ? { method } : {}),
     ...(session.notes.trim() ? { notes: session.notes.trim() } : {}),
-  });
+  }, FITNESS_WORDS);
   const draft = buildTestActivity({
     protocol,
     startMs: session.startMs,
@@ -270,14 +281,14 @@ export function fitnessResult(
     maxHr: payload.maxHr ?? null,
   });
   const activity = draft
-    ? activityPayload.parse({
+    ? checked(activityPayload, {
         ...Object.fromEntries(Object.entries(draft).filter(([, value]) => value != null)),
         id: guidance.activityId,
         date: payload.date,
         startTime: msToHHMMInTz(session.startMs, timezone),
         endTime: msToHHMMInTz(session.endMs, timezone),
         ...(draft.distanceKm === 0 ? { distanceKm: undefined } : {}),
-      })
+      }, FITNESS_WORDS)
     : null;
   return { payload, activity, early, scoreable: !!scoreable, gpsDistanceM };
 }

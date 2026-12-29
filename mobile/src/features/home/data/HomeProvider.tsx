@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useSyncExternalStore,
@@ -18,6 +19,7 @@ import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { HomeStore, emptyHome, type HomeState } from './HomeStore';
 import { homeChanged } from './home-changed';
 import type { HomePreferences } from './models';
+import { forgetUpdatesRow, loadUpdatesRow } from './updates-row-memory';
 import { onResume } from '../../../core/sync/resume';
 import { pacedSync, queueConnection } from '../../../core/sync/UploadPacer';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
@@ -29,18 +31,21 @@ export function HomeProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage();
   const resources = useWorkoutResources();
   const { invalidate: invalidateWorkouts } = useWorkoutContext();
-  const store = useMemo(
-    () =>
-      dataReader
-        ? new HomeStore(
-            storage.account(dataReader.origin, dataReader.userId),
-            queueConnection(dataReader, 'home'),
-            randomUUID,
-            homeChanged(resources, invalidateWorkouts),
-          )
-        : null,
-    [dataReader, storage, resources, invalidateWorkouts],
-  );
+  const store = useMemo(() => {
+    if (!dataReader) {
+      forgetUpdatesRow();
+      return null;
+    }
+    const account = storage.account(dataReader.origin, dataReader.userId);
+    // #5325: what the last visit's updates row was, read for this account before Home draws.
+    void loadUpdatesRow(account);
+    return new HomeStore(
+      account,
+      queueConnection(dataReader, 'home'),
+      randomUUID,
+      homeChanged(resources, invalidateWorkouts),
+    );
+  }, [dataReader, storage, resources, invalidateWorkouts]);
   return <HomeStoreProvider store={store}>{children}</HomeStoreProvider>;
 }
 export function HomeStoreProvider({
@@ -53,6 +58,11 @@ export function HomeStoreProvider({
     void store?.refresh('preferences', today);
     void store?.refresh('mood', today);
   }, [store, today]);
+  // #5325: the saved copy, dismissals included, is read before Home's first frame. A layout effect
+  // here queues ahead of the one the start-up gate waits for, which belongs to a provider above.
+  useLayoutEffect(() => {
+    void store?.initialize();
+  }, [store]);
   useEffect(() => {
     void store?.initialize().then(() => store.sync());
     const pace = pacedSync(() => void store?.sync(), 'home', () => AppState.currentState === 'active');
