@@ -10,8 +10,7 @@ import { SESSION_READ_LOOKBACK_DAYS } from './session-read-plan'
 import { goalRange } from './goal-ranges'
 import { PLAN_PROGRESS_MAX_WEEKS, readPlanProgress, type PlanProgress, type PlanProgressLift } from './plan-progress'
 import { servePrescriptionState } from './prescription-expiry'
-import { lastDayBeforeBreak } from './training-break'
-import { completedDay } from './last-trained'
+import { lastDayBeforeTrainingBreak } from './training-break'
 import type { ProgramPhaseView } from './program-phase'
 import type { Program } from '../types/program'
 import type { WorkoutRepository } from '@/lib/data/repository'
@@ -132,7 +131,8 @@ export async function loadPlanProgress(
   return readPlanProgress({
     view, tz, now,
     repsAndEffortAfterDay: workouts
-      ? lastDayBeforeBreak(workouts.flatMap(w => completedDay(w.completedAt, tz) ?? []), today)
+      ? lastDayBeforeTrainingBreak(
+        workouts, new Set((logs ?? []).filter(l => l.sets.length > 0).map(l => l.workoutSessionId)), today, tz)
       : null,
     sessionTypeIds: program.sessions.map(s => s.id),
     lifts,

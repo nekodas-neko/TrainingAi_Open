@@ -191,7 +191,7 @@ const genSignals = {
 
 let n = 0
 let logReads = 0
-async function generate(opts: { phases?: unknown[]; logsThrow?: boolean; heldDeload?: boolean; logs?: SessionReadLog[]; trained?: string[]; trainedThrows?: boolean } = {}) {
+async function generate(opts: { phases?: unknown[]; logsThrow?: boolean; heldDeload?: boolean; logs?: SessionReadLog[]; trained?: string[]; unfinished?: string[]; trainedThrows?: boolean } = {}) {
   logReads = 0
   const stored: AiPrescription[] = []
   const state = {
@@ -230,7 +230,11 @@ async function generate(opts: { phases?: unknown[]; logsThrow?: boolean; heldDel
     },
     getBudgetWorkoutsFrom: async () => {
       if (opts.trainedThrows) throw new Error('db down')
-      return (opts.trained ?? []).map(day => ({ id: day, startedAt: at(`${day}T11:00:00`), completedAt: at(`${day}T12:00:00`) }))
+      // An unfinished one carries the id its log has (`log`), so its sets can be found.
+      return [
+        ...(opts.trained ?? []).map(day => ({ id: day, startedAt: at(`${day}T11:00:00`), completedAt: at(`${day}T12:00:00`) })),
+        ...(opts.unfinished ?? []).map(day => ({ id: `upper-${day}`, startedAt: at(`${day}T11:00:00`) })),
+      ]
     },
     getExerciseEquipment: async () => ({ Bench: ['barbell'] }),
     storePrescription: async (_u: string, _s: string, p: AiPrescription) => { stored.push(p) },
@@ -317,9 +321,9 @@ describe('the block after a break (#5136)', () => {
   /** 2 of 5 reps on every set, and felt harder. */
   const missed = (day: string) => log(day, 'Bench', [1, 2, 3].map(i => set(i, { reps: 2 })), tapped)
   const full = (day: string) => log(day, 'Bench', [set(1), set(2), set(3)])
-  const blockOn = async (today: string, logs: SessionReadLog[], trained: string[]) => {
+  const blockOn = async (today: string, logs: SessionReadLog[], trained: string[], unfinished: string[] = []) => {
     vi.setSystemTime(at(`${today}T10:00:00`))
-    const { call } = await generate({ logs, trained })
+    const { call } = await generate({ logs, trained, unfinished })
     return call.prompt.split('\n').filter(l => /^ {2}(Prescribed reps hit|Effort answers)/.test(l)).map(l => l.trim())
   }
   const both = (share: string) => [
@@ -367,6 +371,18 @@ describe('the block after a break (#5136)', () => {
     expect(await blockOf({ trained: ['2026-06-02', '2026-06-09', '2026-06-16'] })).toBe(before)
     const kept = (block: string) => block.split('\n').filter(l => !/(Prescribed reps hit|Effort answers)/.test(l))
     expect(kept(await blockOf({ trained: ['2026-06-02', '2026-06-16'] }))).toEqual(kept(before))
+  })
+
+  it('a workout never finished is from before a break by the day it started (#5315)', async () => {
+    expect(await blockOn('2026-06-16', [missed('2026-06-02')], [], ['2026-06-02'])).toEqual(nothing)
+    const lines = await blockOn('2026-06-18', [missed('2026-06-02'), full('2026-06-16')], ['2026-06-16'], ['2026-06-02'])
+    expect(lines).toEqual(['Prescribed reps hit: 100%.'])
+  })
+
+  it('one with logged sets ends a break, one only opened does not (#5315)', async () => {
+    const logs = [missed('2026-06-02'), full('2026-06-09')]
+    expect(await blockOn('2026-06-18', logs, ['2026-06-02'], ['2026-06-09'])).toEqual(both('70%'))
+    expect(await blockOn('2026-06-18', [missed('2026-06-02')], ['2026-06-02'], ['2026-06-09'])).toEqual(nothing)
   })
 
   it('the Plan progress screen still counts the whole phase', async () => {

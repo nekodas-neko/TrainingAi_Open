@@ -27,8 +27,7 @@ import { hrvTrendReading, spo2TrendReading } from '@trainingai/shared/health/rec
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import type { FigureSignals, FigureSignalExercise } from '@trainingai/shared/ai-periodization/prescription-figures'
 import { repCompletionFromSetLogs } from '@trainingai/shared/ai-periodization/rep-completion'
-import { lastDayBeforeBreak } from '@trainingai/shared/ai-periodization/training-break'
-import { completedDay } from '@trainingai/shared/ai-periodization/last-trained'
+import { lastDayBeforeTrainingBreak } from '@trainingai/shared/ai-periodization/training-break'
 import type { LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
 import { loadLiftPreferences, liftPreferenceBases } from '@trainingai/shared/ai-periodization/lift-preference-read'
 
@@ -538,13 +537,19 @@ export async function aggregateSignals(
   // that cannot be read leaves everything counting, as before.
   const counted = last5.slice(0, 3)
   let beforeBreak: string | null = null
+  let setLogs: Awaited<ReturnType<WorkoutRepository['getSetLogsForSessions']>> = []
   if (counted.length > 0) {
     const from = counted.reduce((a, s) => (s.startedAt < a ? s.startedAt : a), counted[0].startedAt)
     const workouts = await (async () => repo.getBudgetWorkoutsFrom(userId, from))()
       .catch(err => { console.error('[signals] workout days read failed, no break applied:', err); return null })
-    beforeBreak = workouts && lastDayBeforeBreak(workouts.flatMap(w => completedDay(w.completedAt, tz) ?? []), today)
+    // One read for the counted sessions' sets and, to tell a workout trained from one only opened
+    // (#5315), the sets of those never finished.
+    const unfinished = (workouts ?? []).filter(w => !w.completedAt).map(w => w.id)
+    const read = await repo.getSetLogsForSessions([...new Set([...counted.map(s => s.id), ...unfinished])])
+    beforeBreak = workouts && lastDayBeforeTrainingBreak(workouts, new Set(read.map(l => l.workoutSessionId)), today, tz)
+    setLogs = read.filter(l => counted.some(s => s.id === l.workoutSessionId))
   }
-  // A workout never finished, started after that day, is not from before the break.
+  // Trained after that day is not from before the break, finished or not.
   const sinceBreak = (s: { startedAt: Date; completedAt?: Date | null }) =>
     !beforeBreak || toAestDay(s.completedAt ?? s.startedAt, tz) > beforeBreak
   const kept = counted.filter(sinceBreak)
@@ -557,7 +562,6 @@ export async function aggregateSignals(
   let perExRpeDelta = new Map<string, number>()
   let latestEfforts = new Map<string, LatestEffortAnswer>()
   if (counted.length > 0) {
-    const setLogs = await repo.getSetLogsForSessions(counted.map(s => s.id))
     rpeTrend = rpeTrendFromSets(setLogs)
     const keptSetLogs = kept.length === counted.length ? setLogs : setLogs.filter(l => keptIds.includes(l.workoutSessionId))
     keptRpeTrend = kept.length === counted.length ? rpeTrend : rpeTrendFromSets(keptSetLogs)
