@@ -1,8 +1,7 @@
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { todayInTz, shiftDateStr, daysBetweenDateStrs } from '@trainingai/shared/date-utils'
 import { BODY_BATTERY_MODEL_VERSION } from '@/lib/health/body-battery-day'
-import { finishedBodyBatteryDay } from '@/lib/health/body-battery-replay'
-import { isMeasuredBatteryDay } from '@/lib/data/postgres/slices/body-battery'
+import { rescoreStoredBodyBatteryDay } from '@/lib/health/body-battery-rescore-day'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { logError } from '@/lib/observability/log-error'
 
@@ -11,8 +10,8 @@ import { logError } from '@/lib/observability/log-error'
  * The one implementation, called by `POST /api/admin/rederive-body-battery` (admin session) and by
  * the agent key (`/api/agent-actions`, job `rederive-body-battery`, issue 2381).
  *
- * `body_battery_daily` is written only by the live route, for today, so a model change left every
- * earlier day on the model it was written under: v5 days ending near 0 beside v6 days ending near
+ * The live route writes today only (and `body-battery-settle.ts` recomputes a day once after it ends,
+ * #3925), so a model change leaves every earlier day on the model it was written under: v5 days ending near 0 beside v6 days ending near
  * 60, a step that reads as a recovery. This recomputes each finished day through the same function
  * the route serves from, walking midnight to midnight.
  *
@@ -44,8 +43,8 @@ export const REDERIVE_BODY_BATTERY_MAX_RANGE_DAYS = 31
  * alone (`body-battery-exercise.ts`): it applies wherever a per-minute heart-rate series does not
  * cover the training. Before the switch the ring's daytime heart rate was not per-minute either, so
  * a recompute would drain those days too, and the owner signed off on none of them. Only the
- * re-derive ever recomputes a past day (the live route computes today), so this is the one place
- * the floor is needed. Move it with the next model's sign-off.
+ * re-derive ever recomputes a past day (the live route computes today), so this is the floor is
+ * needed (the settle of a just-finished day, #3925, honours it too). Move it with the next model's sign-off.
  */
 export const BODY_BATTERY_RESCORE_SIGNED_OFF_FROM = '2026-10-17'
 
@@ -100,22 +99,12 @@ async function buildReport(input: RederiveBodyBatteryInput, start: string, end: 
       continue
     }
     try {
-      const { snapshot, degraded } = await finishedBodyBatteryDay(repo, userId, tz, d)
-      if (degraded) {
+      const { action, snapshot, degraded } = await rescoreStoredBodyBatteryDay({ repo, userId, tz, date: d, stored, dryRun })
+      if (action === 'lost-read') {
         // #4548: a recompute that lost a read is built on less than the day holds (no exercise drain,
         // no stress), so it is never written over the stored day; a clean run does it.
-        days.push({ date: d, action: 'lost-read', error: `lost reads: ${degraded.join(', ')}` })
+        days.push({ date: d, action: 'lost-read', error: `lost reads: ${degraded!.join(', ')}` })
         continue
-      }
-      const same = stored.modelVersion === snapshot.modelVersion && stored.endValue === snapshot.endValue
-        && stored.totalCharged === snapshot.totalCharged && stored.totalDrained === snapshot.totalDrained
-      let action: DayOutcome['action'] = 'unchanged'
-      if (!same) {
-        // A real run takes the database's answer; a dry run predicts it from the same rule.
-        const written = dryRun
-          ? isMeasuredBatteryDay(snapshot) || !isMeasuredBatteryDay(stored)
-          : await repo.upsertBodyBatteryDaily(userId, snapshot)
-        action = written ? 'written' : 'kept'
       }
       days.push({
         date: d,

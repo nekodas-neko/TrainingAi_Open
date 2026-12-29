@@ -27,8 +27,8 @@ to *body-based*, and how to run that analysis.
 
 ### The `body_battery_daily` snapshot (added for this purpose)
 
-Written through on every `GET /api/body-battery`, so the last read of each day
-becomes that day's end-of-day record. One row per `(user_id, date)`:
+Written through on every `GET /api/body-battery` for today, and worked out once more from the whole
+day after it ends (#3925, `lib/health/body-battery-settle.ts`). One row per `(user_id, date)`:
 
 - `anchor`, `anchor_source` — opening value (morning readiness) and its source
 - `end_value`, `day_min`, `day_max` — the day's trajectory
@@ -36,6 +36,8 @@ becomes that day's end-of-day record. One row per `(user_id, date)`:
 - `resting_hr`, `hr_max` — the inputs to the HR-reserve calc that were actually used
 - `hr_max_observed` — the real peak HR seen that day (for HRmax personalisation, below)
 - `hr_sample_count` — how much HR data backed the curve (data-quality flag; low = unreliable day)
+- `computed_at` — when the row's inputs were read. Before the day's local midnight it is a part day;
+  a write older than the stored one is refused
 - `model_version` — constant signature (e.g. `v1:rest0.05:chg0.4:drn0.6`). **Partitions rows by constant set so pre/post-tuning data is never mixed.** Bump it whenever the constants change.
 
 ## How to tune (best → worst proxy)
@@ -212,9 +214,18 @@ readiness anchor on the 75-centred scale) and holds no copy of a constant or a f
 - Useful real-world data points to collect meanwhile: "on [day] I did [hard session / nothing],
   battery read X at end of day, woke feeling Y / readiness Z."
 
+### When a finished day is written (#3925)
+
+Behind the readiness read and every route that brings health data in (sync push, the health
+imports, heart-rate upload, the Oura webhook and daily reconcile), each finished day of the last 7
+that is due is recomputed with `finishedBodyBatteryDay`, oldest first, 3 a pass, through the same
+per-day step as the re-derive job (`lib/health/body-battery-rescore-day.ts`). A day is due when its
+`computed_at` is before its local midnight, or when heart rate, a workout, a sleep, the day's body
+metrics, a logged activity or the source's daily row was written since. The job's guards hold: no
+row is created, a recompute that lost a read is not stored, a measured day is never replaced by one
+with no movement, and no day before `BODY_BATTERY_RESCORE_SIGNED_OFF_FROM` is touched.
+
 ### Caveats
-- End-of-day capture depends on the app being opened during/late in the day
-  (write-through on read). A user who never opens the app late will have an
-  earlier-than-true `end_value`. A scheduled end-of-day recompute would remove
-  this dependency if rigour demands it.
+- A day the app never stored (no row) still has none, and a day older than the 7-day look-back is
+  left to the re-derive job.
 - `hr_sample_count` low ⇒ exclude that day from tuning (ring not worn / not synced).

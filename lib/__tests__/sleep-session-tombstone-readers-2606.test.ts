@@ -59,6 +59,8 @@ function hits(): Hit[] {
 const ALLOWED: { file: string; marker: string; reason: string }[] = [
   { file: 'lib/data/postgres/slices/oura.ts', marker: '.where(and(eq(s.sleepSessions.userId, userId), inArray(s.sleepSessions.ouraId, ouraIds)))',
     reason: 'issue 3080: the wake dates of periods Oura just deleted or retyped, so their day\'s HRV and resting HR can be cleared; the rows are tombstoned by then, and no night is shown from this' },
+  { file: 'lib/data/postgres/slices/body-battery.ts', marker: 'SELECT max(ss.updated_at) FROM sleep_sessions ss',
+    reason: 'issue 3925: when the day\'s sleep last changed, a removal included, which is what makes a stored Body Battery day due again; it reads no value of any night' },
   { file: 'lib/data/postgres/slices/oura.ts', marker: 'oura_id IN (SELECT oura_id FROM retyped)',
     reason: 'issue 3060: moves only updated_at, so the delta re-sends a night whose Oura period type changed; a removed row is re-sent as the tombstone it already is, and no value a reader sees changes' },
   { file: 'lib/data/postgres/slices/oura.ts', marker: 'gte(s.sleepSessions.date, from), lte(s.sleepSessions.date, to),',
@@ -104,6 +106,7 @@ const MODULES = [
   'lib/achievements.ts',
   'lib/data/postgres/adapter.ts',
   'lib/data/postgres/overnight-hrv-backfill.ts',
+  'lib/data/postgres/slices/body-battery.ts',
   'lib/data/postgres/slices/oura.ts',
   'lib/local-store/sqlite-backend.ts',
 ]

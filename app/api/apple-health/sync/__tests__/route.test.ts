@@ -14,6 +14,8 @@ vi.mock('@/lib/data', () => ({
   }),
 }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }));
+// #3925: the Body Battery settle runs behind this route on the real repository; its own tests cover it.
+vi.mock('@/lib/health/body-battery-settle', () => ({ settleBodyBatteryDaysSoon: () => undefined }))
 vi.mock('@/lib/observability', () => ({ reportServerError: mocks.report }));
 import { POST } from '../route';
 const userId = '7c9a06e1-9193-4f5a-9451-cf80666e97a2';

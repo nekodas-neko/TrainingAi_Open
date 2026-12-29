@@ -2,10 +2,12 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { rateLimit } from '@/lib/rate-limit'
+import { getRepository } from '@/lib/data'
 import { reportServerError } from '@/lib/observability'
 import { buildReadinessPayload } from '@/lib/health/readiness-payload'
 import { scheduleDailyShadowReadiness } from '@/lib/health/shadow-readiness-service'
 import { withNoStore } from '@/lib/api/no-store'
+import { settleBodyBatteryDaysSoon } from '@/lib/health/body-battery-settle'
 
 // The payload type is re-exported because ten call sites already import it from this route path.
 // It is defined in the shared module alongside the builder. Deliberately not enumerated here — the
@@ -27,6 +29,9 @@ async function getHandler() {
     // #2377: the shadow readiness model, scored beside the live one and shown nowhere. Detached and
     // throttled: it cannot fail, slow or change this response, and it writes only its own table.
     scheduleDailyShadowReadiness(userId, tz)
+    // #3925: and finished Body Battery days, behind the read like the Activity score's.
+    void getRepository().then(repo => settleBodyBatteryDaysSoon(repo, userId, tz))
+      .catch(err => reportServerError(err, { userId, url: '/api/body-battery#store' }))
     return NextResponse.json(payload, {
       headers: { "Cache-Control": "private, no-store" },
     })

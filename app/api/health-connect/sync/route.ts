@@ -9,6 +9,7 @@ import { reportServerError } from '@/lib/observability';
 import { healthConnectSessionAsWorkout } from '@trainingai/shared/health/health-connect-workouts';
 import { ingestDayRejection } from '@trainingai/shared/validation/ingest-clock';
 import { storeHealthConnectWorkouts } from '@/lib/health/health-connect-workouts';
+import { settleBodyBatteryDaysSoon } from '@/lib/health/body-battery-settle'
 export async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -49,8 +50,11 @@ export async function POST(request: NextRequest) {
     // #4928: every answer says which record types this server takes, so a phone can ask before it
     // sends one an older server would refuse. No `acceptedTypes` means the older list.
     const acceptedTypes = acceptedHealthConnectTypes;
-    if (rebuild)
-      return NextResponse.json({ ...(await repo.rebuildHealthConnect(userId, timezone)), acceptedTypes });
+    if (rebuild) {
+      const rebuilt = await repo.rebuildHealthConnect(userId, timezone);
+      settleBodyBatteryDaysSoon(repo, userId, timezone); // #3925
+      return NextResponse.json({ ...rebuilt, acceptedTypes });
+    }
     const result = await repo.applyHealthConnectBatch(userId, valid!, timezone);
     // #2843, #3044: exercise sessions become activity logs keyed on their record id, through the
     // same path as the current app's (`/api/sync-health`), and a deletion tombstones the log. The

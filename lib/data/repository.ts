@@ -1815,7 +1815,10 @@ export interface WorkoutRepository {
   getColmiLatestReadingAt(userId: string): Promise<Date | null>
 
   /** `false` when the TN-20 guard kept the stored day instead. */
-  upsertBodyBatteryDaily(userId: string, row: BodyBatteryDailyRow): Promise<boolean>
+  /** `asOf` is when the row's inputs were read; a write older than the stored row's is refused (#3925). */
+  upsertBodyBatteryDaily(userId: string, row: BodyBatteryDailyRow, asOf?: Date): Promise<boolean>
+  markBodyBatterySettled(userId: string, date: string, asOf: Date): Promise<void>
+  listBodyBatteryDaysToSettle(userId: string, tz: string, from: string, before: string): Promise<string[]>
   getBodyBatteryHistory(userId: string, startDate: string, endDate: string): Promise<BodyBatteryDailyRow[]>
   /** #3079: a `readiness` anchor goes back to provisional, so the next read re-chooses it. */
   releaseBodyBatteryAnchor(userId: string, date: string): Promise<boolean>
