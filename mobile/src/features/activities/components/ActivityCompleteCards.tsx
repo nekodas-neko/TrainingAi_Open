@@ -67,7 +67,7 @@ export function StepsCard({ cards }: { cards: ActivityCards }) {
 /** Average, max and calories; the heart rate over time on its zone bands; time in each zone. */
 export function HeartRateCard({ heartRate }: { heartRate: NonNullable<ActivityCards['heartRate']> }) {
   const { theme } = useTheme();
-  const { tiles, chart, zones } = heartRate;
+  const { tiles, chart, zones, note } = heartRate;
   const colour = (id: number) => theme.hrZoneColors[id - 1];
   const total = zones?.reduce((sum, row) => sum + row.seconds, 0) ?? 0;
   return (
@@ -76,6 +76,11 @@ export function HeartRateCard({ heartRate }: { heartRate: NonNullable<ActivityCa
         Heart rate
       </AppText>
       <TileRow tiles={tiles} />
+      {note && (
+        <AppText variant="caption" tone="muted">
+          {note}
+        </AppText>
+      )}
       {chart && (
         <LineChart
           label="Heart rate over time"
