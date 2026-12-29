@@ -9766,8 +9766,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async upsertOuraWorkouts(userId: string, rows: oura.OuraWorkoutUpsertRow[]) { return oura.upsertOuraWorkouts(this.db, userId, rows) }
   async tombstoneOuraWorkouts(userId: string, ids: string[]) { return oura.tombstoneOuraWorkouts(this.db, userId, ids) }
   async tombstoneOuraWorkoutsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }) { return oura.tombstoneOuraWorkoutsAbsent(this.db, userId, range) }
-  async upsertSourceDayTags(userId: string, source: string, rows: sourceNotes.SourceDayTagRow[], generations: sourceNotes.TagGenerations) { return sourceNotes.upsertSourceDayTags(this.db, userId, source, rows, generations) }
-  async upsertSourceRestPeriods(userId: string, source: string, rows: sourceNotes.SourceRestPeriodRow[]) { return sourceNotes.upsertSourceRestPeriods(this.db, userId, source, rows) }
+  async upsertSourceDayTags(userId: string, source: string, rows: sourceNotes.SourceDayTagRow[], generations: sourceNotes.TagGenerations, readStartedAt?: Date) { return sourceNotes.upsertSourceDayTags(this.db, userId, source, rows, generations, readStartedAt) }
+  async upsertSourceRestPeriods(userId: string, source: string, rows: sourceNotes.SourceRestPeriodRow[], readStartedAt?: Date) { return sourceNotes.upsertSourceRestPeriods(this.db, userId, source, rows, readStartedAt) }
   async tombstoneSourceDayTags(userId: string, source: string, ids: string[]) { return sourceNotes.tombstoneSourceDayTags(this.db, userId, source, ids) }
   async tombstoneSourceRestPeriods(userId: string, source: string, ids: string[]) { return sourceNotes.tombstoneSourceRestPeriods(this.db, userId, source, ids) }
   async tombstoneSourceDayTagsAbsent(userId: string, source: string, range: sourceNotes.AbsentSourceRecords) { return sourceNotes.tombstoneSourceDayTagsAbsent(this.db, userId, source, range) }

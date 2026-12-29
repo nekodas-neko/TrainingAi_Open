@@ -158,6 +158,19 @@ describe.skipIf(!canRun)('Oura Cloud tags and rest periods (#3898)', () => {
       expect(await live()).toEqual(['enhanced_tag:et-1'])
     })
 
+    it.each(['newer first', 'older first'])('matches by the instant when the two name different days (%s)', async order => {
+      held.tag = [{ ...twin, day: '2026-10-11' }]
+      const events = [['enhanced_tag', 'et-1'], ['tag', 'tg-twin']] as const
+      for (const [type, id] of order === 'newer first' ? events : [...events].reverse()) await webhook(type, id, 'create')
+      expect(await live()).toEqual(['enhanced_tag:et-1'])
+      const before = await tags()
+      for (const [type, id] of [...events, ...events]) await webhook(type, id)
+      await read({ tombstoneAbsent: true })
+      expect(await live()).toEqual(['enhanced_tag:et-1'])
+      // A row the older collection left behind stays as it was.
+      expect((await tags()).filter(r => r.source_record_id === 'enhanced_tag:et-1')).toEqual(before.filter(r => r.source_record_id === 'enhanced_tag:et-1'))
+    })
+
     it('does not bring a deleted tag back through the older collection', async () => {
       held.tag = [twin]
       await read()
@@ -220,6 +233,52 @@ describe.skipIf(!canRun)('Oura Cloud tags and rest periods (#3898)', () => {
     expect(await read({ tombstoneAbsent: true })).toMatchObject({ dayTagsTombstoned: 0, restPeriodsTombstoned: 0, stoppedEarly: null })
     expect(await live()).toHaveLength(2)
     expect((await rests())[0].deleted_at).toBeNull()
+  })
+
+  it('does not undo a delete that lands after a list was read, and a later webhook still revives', async () => {
+    await read()
+    // Each delete arrives once the lists are in hand and before they are written.
+    const racing = Object.assign(Object.create(repo), {
+      upsertSourceDayTags: async (...args: Parameters<typeof repo.upsertSourceDayTags>) => {
+        await repo.tombstoneSourceDayTags(USER, 'oura_cloud', ['enhanced_tag:et-1', 'tag:tg-1'])
+        return repo.upsertSourceDayTags(...args)
+      },
+      upsertSourceRestPeriods: async (...args: Parameters<typeof repo.upsertSourceRestPeriods>) => {
+        await repo.tombstoneSourceRestPeriods(USER, 'oura_cloud', ['rm-1'])
+        return repo.upsertSourceRestPeriods(...args)
+      },
+    }) as typeof repo
+    const { backfillOuraCloud } = await import('@/lib/oura/cloud/backfill')
+    await backfillOuraCloud({ repo: racing, config: CONFIG }, USER, { from: DAY, to: '2026-10-13', dryRun: false, heartRate: false, tz: 'Australia/Brisbane' })
+    expect(await live()).toEqual([])
+    expect((await rests())[0].deleted_at).not.toBeNull()
+
+    for (const [type, id] of [['enhanced_tag', 'et-1'], ['tag', 'tg-1'], ['rest_mode_period', 'rm-1']] as const) await webhook(type, id, 'create')
+    expect(await live()).toEqual(['enhanced_tag:et-1', 'tag:tg-1'])
+    expect((await rests())[0].deleted_at).toBeNull()
+  })
+
+  it('revives from a list read after the delete', async () => {
+    await read()
+    await webhook('enhanced_tag', 'et-1', 'delete')
+    await webhook('rest_mode_period', 'rm-1', 'delete')
+    // Older than the margin on the read mark.
+    await pool.query(`UPDATE source_day_tags SET deleted_at = now() - interval '1 hour' WHERE user_id = $1 AND deleted_at IS NOT NULL`, [USER])
+    await pool.query(`UPDATE source_rest_periods SET deleted_at = now() - interval '1 hour' WHERE user_id = $1`, [USER])
+    await read()
+    expect(await live()).toEqual(['enhanced_tag:et-1', 'tag:tg-1'])
+    expect((await rests())[0].deleted_at).toBeNull()
+  })
+
+  it('leaves a rest period still going when the list lacks it, and tombstones an open tag', async () => {
+    held.rest_mode_period = [{ ...rest, end_day: null, end_time: null, episodes: [] } as never]
+    await read()
+    await pool.query(`UPDATE source_day_tags SET updated_at = now() - interval '1 hour' WHERE user_id = $1`, [USER])
+    await pool.query(`UPDATE source_rest_periods SET updated_at = now() - interval '1 hour' WHERE user_id = $1`, [USER])
+    held.rest_mode_period = [{ ...rest, id: 'rm-2' }]
+    held.tag = [{ ...note, id: 'tg-2', timestamp: `${DAY}T18:00:00` }]
+    expect(await read({ tombstoneAbsent: true })).toMatchObject({ restPeriodsTombstoned: 0, dayTagsTombstoned: 1 })
+    expect((await rests()).map(r => r.deleted_at)).toEqual([null, null])
   })
 
   it('leaves a rest period reaching past the days read', async () => {

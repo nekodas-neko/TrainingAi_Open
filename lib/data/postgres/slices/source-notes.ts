@@ -4,7 +4,7 @@
 // row that would not change is not touched, so `updated_at` moves only for a real change.
 //
 // `comment` and `custom_name` are the person's private text: never log a row or a params list here.
-import { and, eq, gte, inArray, isNull, lt, lte, sql, type SQL } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as s from '../schema'
 import { collapseOnConflict } from '../collapse-conflicts'
@@ -54,8 +54,16 @@ export interface AbsentSourceRecords {
 const second = (d: Date) => Math.floor(d.getTime() / 1000)
 const startsWith = (col: typeof s.sourceDayTags.sourceRecordId, prefix: string) => sql`starts_with(${col}, ${prefix})`
 
+/**
+ * Which tombstoned rows an upsert may bring back. `readStartedAt` is for a writer that read a list
+ * first and writes later: a row deleted after it started is newer than its list and stays deleted.
+ * Without it (a single record just fetched) any tombstone is lifted.
+ */
+const revivable = (deletedAt: typeof s.sourceDayTags.deletedAt | typeof s.sourceRestPeriods.deletedAt, readStartedAt?: Date): SQL =>
+  readStartedAt ? or(isNull(deletedAt), lt(deletedAt, readStartedAt))! : sql`TRUE`
+
 export async function upsertSourceDayTags(
-  db: Db, userId: string, source: string, rows: SourceDayTagRow[], generations: TagGenerations,
+  db: Db, userId: string, source: string, rows: SourceDayTagRow[], generations: TagGenerations, readStartedAt?: Date,
 ): Promise<number> {
   if (rows.length === 0) return 0
   const { olderPrefix, newerPrefix } = generations
@@ -81,8 +89,8 @@ export async function upsertSourceDayTags(
             // A record the source sends again is live again.
             deletedAt: sql`NULL`, updatedAt: sql`now()`,
           },
-          setWhere: sql`${t.deletedAt} IS NOT NULL OR (${t.startDay}, ${t.endDay}, ${t.startAt}, ${t.endAt}, ${t.tagCodes}, ${t.customName}, ${t.comment})
-            IS DISTINCT FROM (excluded.start_day, excluded.end_day, excluded.start_at, excluded.end_at, excluded.tag_codes, excluded.custom_name, excluded.comment)`,
+          setWhere: and(revivable(t.deletedAt, readStartedAt), sql`(${t.deletedAt} IS NOT NULL OR (${t.startDay}, ${t.endDay}, ${t.startAt}, ${t.endAt}, ${t.tagCodes}, ${t.customName}, ${t.comment})
+            IS DISTINCT FROM (excluded.start_day, excluded.end_day, excluded.start_at, excluded.end_at, excluded.tag_codes, excluded.custom_name, excluded.comment))`),
         })
     }
 
@@ -101,9 +109,13 @@ export async function upsertSourceDayTags(
 
     let kept: SourceDayTagRow[] = []
     if (older.length > 0) {
+      // By the instant alone, like the UPDATE above: the two records of one tag may name different
+      // days. The batch's first and last second bound the read.
+      const seconds = older.map(r => second(r.startAt))
       const newer = await tx.select({ startAt: t.startAt }).from(t).where(and(
         eq(t.userId, userId), eq(t.source, source), startsWith(t.sourceRecordId, newerPrefix),
-        inArray(t.startDay, [...new Set(older.map(r => r.startDay))]),
+        gte(t.startAt, new Date(Math.min(...seconds) * 1000)),
+        lt(t.startAt, new Date((Math.max(...seconds) + 1) * 1000)),
       ))
       const taken = new Set(newer.map(r => second(r.startAt)))
       kept = older.filter(r => !taken.has(second(r.startAt)))
@@ -114,7 +126,7 @@ export async function upsertSourceDayTags(
 }
 
 export async function upsertSourceRestPeriods(
-  db: Db, userId: string, source: string, rows: SourceRestPeriodRow[],
+  db: Db, userId: string, source: string, rows: SourceRestPeriodRow[], readStartedAt?: Date,
 ): Promise<number> {
   if (rows.length === 0) return 0
   const t = s.sourceRestPeriods
@@ -127,8 +139,8 @@ export async function upsertSourceRestPeriods(
         startAt: sql`excluded.start_at`, endAt: sql`excluded.end_at`, episodes: sql`excluded.episodes`,
         deletedAt: sql`NULL`, updatedAt: sql`now()`,
       },
-      setWhere: sql`${t.deletedAt} IS NOT NULL OR (${t.startDay}, ${t.endDay}, ${t.startAt}, ${t.endAt}, ${t.episodes})
-        IS DISTINCT FROM (excluded.start_day, excluded.end_day, excluded.start_at, excluded.end_at, excluded.episodes)`,
+      setWhere: and(revivable(t.deletedAt, readStartedAt), sql`(${t.deletedAt} IS NOT NULL OR (${t.startDay}, ${t.endDay}, ${t.startAt}, ${t.endAt}, ${t.episodes})
+        IS DISTINCT FROM (excluded.start_day, excluded.end_day, excluded.start_at, excluded.end_at, excluded.episodes))`),
     })
   return values.length
 }
@@ -154,6 +166,8 @@ async function tombstoneAbsent(db: Db, t: NoteTable, userId: string, source: str
     lte(sql`COALESCE(${t.endDay}, ${t.startDay})`, range.to),
     sql`${t.sourceRecordId} NOT IN (${sql.join(range.keepIds.map(id => sql`${id}`), sql`, `)})`,
   ]
+  // A rest period still going has no last day to lie within the range, so a list without it says nothing.
+  if (t === s.sourceRestPeriods) conditions.push(isNotNull(t.endDay))
   if (range.idPrefix) conditions.push(sql`starts_with(${t.sourceRecordId}, ${range.idPrefix})`)
   if (range.readStartedAt) conditions.push(lt(t.updatedAt, range.readStartedAt))
   if (range.dryRun) {

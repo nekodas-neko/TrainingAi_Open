@@ -309,7 +309,7 @@ async function readOuraCloud(deps: OuraBackfillDeps, userId: string, opts: OuraB
   if (opts.dryRun) report.counts = plannedCounts(writes)
   else {
     report.counts = await writeOuraCloudData(deps.repo, userId, { ...writes, dayTags: [], restPeriods: [] }, deps.rescore, deps.stillRhr)
-    const entries = await writeOuraCloudEntries(deps.repo, userId, writes)
+    const entries = await writeOuraCloudEntries(deps.repo, userId, writes, readStartedAt)
     report.counts = { ...report.counts, dayTags: entries.dayTags, restPeriods: entries.restPeriods }
     report.failed.push(...entries.failed.map(e => e.message))
   }

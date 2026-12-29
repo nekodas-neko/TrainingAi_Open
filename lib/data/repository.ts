@@ -1856,10 +1856,11 @@ export interface WorkoutRepository {
   tombstoneOuraSessions(userId: string, ids: string[]): Promise<number>
   /** #3153: tombstones the sessions on `from`..`to` that Oura's full list for those days no longer has. */
   tombstoneOuraSessionsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }): Promise<number>
-  /** #3898: a source's day tags (connector guide §3i); a tag deleted at the source and sent again is live again. */
-  upsertSourceDayTags(userId: string, source: string, rows: import('./postgres/slices/source-notes').SourceDayTagRow[], generations: import('./postgres/slices/source-notes').TagGenerations): Promise<number>
+  /** #3898: a source's day tags (connector guide §3i); a tag deleted at the source and sent again is live again.
+   *  A writer of a list read earlier passes `readStartedAt`: a row deleted since stays deleted. */
+  upsertSourceDayTags(userId: string, source: string, rows: import('./postgres/slices/source-notes').SourceDayTagRow[], generations: import('./postgres/slices/source-notes').TagGenerations, readStartedAt?: Date): Promise<number>
   /** #3898: a source's rest periods (connector guide §3h). */
-  upsertSourceRestPeriods(userId: string, source: string, rows: import('./postgres/slices/source-notes').SourceRestPeriodRow[]): Promise<number>
+  upsertSourceRestPeriods(userId: string, source: string, rows: import('./postgres/slices/source-notes').SourceRestPeriodRow[], readStartedAt?: Date): Promise<number>
   /** #3898: tombstones tags the source deleted; never a hard delete. */
   tombstoneSourceDayTags(userId: string, source: string, sourceRecordIds: string[]): Promise<number>
   /** #3898: tombstones rest periods the source deleted; never a hard delete. */

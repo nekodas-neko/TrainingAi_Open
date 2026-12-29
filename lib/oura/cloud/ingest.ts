@@ -123,9 +123,10 @@ export class OuraEntryWriteError extends Error {
   }
 }
 
-/** #3898: writes the person's tags and rest periods. One failing does not stop the other. */
+/** #3898: writes the person's tags and rest periods. One failing does not stop the other.
+ *  `readStartedAt`: when the list being written was read, so a delete since then is not undone. */
 export async function writeOuraCloudEntries(
-  writer: OuraEntryWriter, userId: string, writes: Pick<OuraCloudWrites, 'dayTags' | 'restPeriods'>,
+  writer: OuraEntryWriter, userId: string, writes: Pick<OuraCloudWrites, 'dayTags' | 'restPeriods'>, readStartedAt?: Date,
 ): Promise<{ dayTags: number; restPeriods: number; failed: OuraEntryWriteError[] }> {
   const failed: OuraEntryWriteError[] = []
   const attempt = async (entries: string, write: () => Promise<number>) => {
@@ -137,9 +138,9 @@ export async function writeOuraCloudEntries(
     }
   }
   const dayTags = writes.dayTags.length === 0 ? 0 : await attempt('day tags',
-    () => writer.upsertSourceDayTags(userId, OURA_ENTRY_SOURCE, writes.dayTags, OURA_TAG_GENERATIONS))
+    () => writer.upsertSourceDayTags(userId, OURA_ENTRY_SOURCE, writes.dayTags, OURA_TAG_GENERATIONS, readStartedAt))
   const restPeriods = writes.restPeriods.length === 0 ? 0 : await attempt('rest periods',
-    () => writer.upsertSourceRestPeriods(userId, OURA_ENTRY_SOURCE, writes.restPeriods))
+    () => writer.upsertSourceRestPeriods(userId, OURA_ENTRY_SOURCE, writes.restPeriods, readStartedAt))
   return { dayTags, restPeriods, failed }
 }
 
