@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -79,7 +80,7 @@ export function CardioTrends() {
         loading={!data && state.loading}
       >
         {!data ? (
-          <AppText tone="muted">Could not load your trends.</AppText>
+          <AppText tone="muted">{failureLine(state.error, 'Could not load your trends.')}</AppText>
         ) : view === 'zones' ? (
           zoneStacksUnmeasured(
             data.weeklyZoneStacks.map((row) => ({

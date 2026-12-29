@@ -537,7 +537,7 @@ export function FoodLogger({
       name: fields.name?.trim(),
       brand: fields.brand?.trim() || undefined,
       servingSizeG: numberFromTyped(fields.servingSizeG ?? ''),
-      source: savedSource(d.scanSource, d.scanBasis, formBasis(fields), d.source),
+      source: savedSource(d.scanSource, d.scanBasis, formBasis(fields), d.source, latestDraft.current.value.ingredients),
       barcode: d.barcode ?? undefined,
       imageDataUri: d.imageDataUri,
     };

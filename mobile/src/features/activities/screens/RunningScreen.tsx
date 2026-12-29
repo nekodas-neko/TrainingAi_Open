@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { RunCardPill } from '../components/RunCardPill';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -119,7 +120,10 @@ export function RunningScreen({
       const actual = state.resources!.state(runningPlanSpec(today)).data?.prescription;
       if (!actual) {
         throw new Error(
-          'The update was sent, but the new prescription could not be confirmed. Retry refresh.',
+          failureLine(
+            state.resources!.state(runningPlanSpec(today)).error,
+            'The update was sent, but the new prescription could not be confirmed. Retry refresh.',
+          ),
         );
       }
     });
@@ -178,7 +182,7 @@ export function RunningScreen({
         ) : !data ? (
           <StateCard
             title="Running plan unavailable"
-            message="Check your connection and retry."
+            message={failureLine(state.error, 'Check your connection and retry.')}
             action="Retry"
             onAction={state.refresh}
           />

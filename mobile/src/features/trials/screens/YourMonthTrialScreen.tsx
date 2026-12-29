@@ -115,7 +115,7 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
                   <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
                 </Card>
               ) : shown === 'failed' || !figures ? (
-                <ReadFailedCard
+                <ReadFailedCard failure={calendar.error}
                   title="Couldn’t load your month"
                   loading={calendar.refreshing}
                   onRetry={refresh}

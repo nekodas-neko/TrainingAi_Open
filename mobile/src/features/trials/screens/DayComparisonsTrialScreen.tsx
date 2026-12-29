@@ -95,7 +95,7 @@ export function DayComparisonsTrialScreen({ onBack }: { onBack: () => void }) {
   };
   const retryMissing =
     missing.length > 0 && !sharedReading ? (
-      <InlineRetry message="Some of these figures could not be read." what="day comparisons" onRetry={() => missing.forEach((key) => source[key].refresh())} />
+      <InlineRetry failure={missing.map((key) => source[key].error)} message="Some of these figures could not be read." what="day comparisons" onRetry={() => missing.forEach((key) => source[key].refresh())} />
     ) : null;
 
   const weekendTab = () => {

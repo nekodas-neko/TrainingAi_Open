@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock.ts';
 import { z } from 'zod';
 import { ApiError } from '../../account/api/client';
 import { MOBILE_CALLBACKS, type AccountConnection, type MobileClient } from '../../account/session';
@@ -110,7 +111,7 @@ export function ouraMessage(error: unknown) {
     return Object.hasOwn(REASONS, error) ? REASONS[error] : REASONS.failed;
   if (error instanceof ApiError)
     return Object.hasOwn(STATUSES, error.status) ? STATUSES[error.status] : REASONS.failed;
-  return 'TrainingAi could not be reached. Check your connection and try again.';
+  return failureLine(error, 'TrainingAi could not be reached. Check your connection and try again.');
 }
 
 /**

@@ -28,7 +28,7 @@ export function RecordsTab({
   useReportRefreshing(feed.refreshing, onRefreshing);
   if (!feed.data) {
     return feed.error ? (
-      <ReadFailedCard title="Couldn’t load your friends’ records" loading={feed.refreshing} onRetry={feed.refresh} />
+      <ReadFailedCard failure={feed.error} title="Couldn’t load your friends’ records" loading={feed.refreshing} onRetry={feed.refresh} />
     ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -44,7 +44,7 @@ export function RecordsTab({
   const empty = wallEmpty(events, all);
   return (
     <>
-      {feed.error ? <InlineRetry message="Couldn’t update. This is the last copy." onRetry={feed.refresh} what="your friends’ records" /> : null}
+      {feed.error ? <InlineRetry failure={feed.error} message="Couldn’t update. This is the last copy." onRetry={feed.refresh} what="your friends’ records" /> : null}
       {empty ? (
         <StateCard title={empty.title} message={empty.message} />
       ) : (

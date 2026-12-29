@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock.ts';
 import { timeAgo } from '@trainingai/shared/format/time-ago';
 import { z } from 'zod';
 import { toAestDay, daysBetweenDateStrs, formatDateDisplay } from '@trainingai/shared/date-utils';
@@ -43,7 +44,7 @@ export function devicesMessage(error: unknown) {
     return Object.hasOwn(STATUSES, error.status)
       ? STATUSES[error.status]
       : 'TrainingAi could not do that right now. Try again.';
-  return 'TrainingAi could not be reached. Check your connection and try again.';
+  return failureLine(error, 'TrainingAi could not be reached. Check your connection and try again.');
 }
 
 /** "Signed in 6 Oct" — the calendar day in the user's timezone. */

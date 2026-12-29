@@ -15,7 +15,7 @@ test('plate loader and warm-up ladder: a failed records read is told, not only t
   for (const screen of ['PlatesAndWarmUp']) {
     const text = src(`screens/${screen}TrialScreen.tsx`);
     assert.match(text, /estimatesUnreadable\(records, library\)/, screen);
-    assert.match(text, /<InlineRetry message=\{ESTIMATES_UNREADABLE_NOTE\} onRetry=\{refresh\}/, screen);
+    assert.match(text, /<InlineRetry failure=\{[^}]*\} message=\{ESTIMATES_UNREADABLE_NOTE\} onRetry=\{refresh\}/, screen);
   }
   assert.match(ESTIMATES_UNREADABLE_NOTE, /could not be loaded/);
 });
@@ -69,7 +69,7 @@ test('no "pull down to retry" and no "close and open again" without a Retry butt
     'data/friend-compare.ts',
   ];
   for (const file of files) assert.doesNotMatch(src(file), /Pull down to (retry|try again|refresh)|open it again to retry/, file);
-  assert.match(src('screens/SupplementAdherenceTrialScreen.tsx'), /InlineRetry message="Couldn’t load this supplement’s days\."/);
-  assert.match(src('components/ChallengeCards.tsx'), /InlineRetry message="Couldn’t load the scoreboard\."/);
-  assert.equal((src('components/FriendCompareSections.tsx').match(/<CompareFailed onRetry=/g) ?? []).length, 2);
+  assert.match(src('screens/SupplementAdherenceTrialScreen.tsx'), /InlineRetry failure=\{[^}]*\} message="Couldn’t load this supplement’s days\."/);
+  assert.match(src('components/ChallengeCards.tsx'), /InlineRetry failure=\{[^}]*\} message="Couldn’t load the scoreboard\."/);
+  assert.equal((src('components/FriendCompareSections.tsx').match(/<CompareFailed failure=\{[^}]*\} onRetry=/g) ?? []).length, 2);
 });

@@ -151,8 +151,9 @@ export interface NutritionIngredient {
   estimated?: boolean
   /**
    * #5270. True when the figures were copied from a saved food that keeps its stated calories (a
-   * barcode, a name search, or typed by hand), so logging them must not repair the calories from the
-   * macros. Set by code only, never by a model. Stored with a plan meal's ingredients.
+   * barcode, a name search, or typed by hand) — or, on a scanned drink, were checked on the server
+   * with its alcohol (#5267) — so logging them must not repair the calories from the macros. Set by
+   * code only, never by a model. Stored with a plan meal's ingredients.
    */
   statedEnergy?: boolean
   // Client-only stable identity for editable-list rendering (never sent to/from the
@@ -194,6 +195,8 @@ export interface NutritionScanResult {
    * OR-205: `/api/nutrition/scan` sets `'photo'`, `'text'` or `'url'` by which input it read. It set
    * nothing before, so every model scan reached `scanOriginToSource`'s confidence fallback, and the
    * model's self-reported confidence decided the stored `source`.
+   *
+   * #5267: left off a scanned drink whose calories the model repair would cut, so it stores 'manual'.
    */
   origin?: ScanOrigin
   /**

@@ -14,6 +14,9 @@
  */
 export const KCAL_PER_G = { protein: 4, carbs: 4, fat: 9 } as const
 
+/** #5267. Alcohol is not a macro (no target, no column), so it sits beside the three, not among them. */
+export const KCAL_PER_ALCOHOL_G = 7
+
 /** What a macro split costs in calories, by Atwater. The one definition (#4255); the macro wrappers
  *  in `calorie-balance.ts`, `macro-energy.ts` and `goal-recommendation.ts` all call it. */
 export function macroKcal(m: { proteinG: number; carbsG: number; fatG: number }): number {

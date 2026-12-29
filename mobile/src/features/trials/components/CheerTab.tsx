@@ -54,7 +54,7 @@ export function CheerTab({
   const busy = queue.batch.running || queue.busyId !== null;
   if (!queue.items) {
     return feed.error || list.error ? (
-      <ReadFailedCard title="Couldn’t load your friends’ activity" loading={feed.refreshing || list.refreshing} onRetry={refresh} />
+      <ReadFailedCard failure={[feed.error, list.error]} title="Couldn’t load your friends’ activity" loading={feed.refreshing || list.refreshing} onRetry={refresh} />
     ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -63,7 +63,7 @@ export function CheerTab({
   }
   return (
     <>
-      {feed.error || list.error ? <InlineRetry message="Couldn’t update. This is the last copy." onRetry={refresh} what="your friends’ activity" /> : null}
+      {feed.error || list.error ? <InlineRetry failure={[feed.error, list.error]} message="Couldn’t update. This is the last copy." onRetry={refresh} what="your friends’ activity" /> : null}
       {queue.batch.summary && (
         <AppText accessibilityRole="alert" tone={queue.batch.summary.includes(' of ') ? 'danger' : undefined}>
           {queue.batch.summary}

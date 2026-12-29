@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { useState } from 'react';
 import { MEASUREMENT_CM_MAX, MEASUREMENT_CM_MIN, validMeasurementCmOrNull } from '@trainingai/shared/validation/body-metrics';
 import { AppButton, AppText, Card, ChipPicker, LineChart, Stack, StateCard, TextField } from '../../../shared/ui';
@@ -22,6 +23,7 @@ type SetDraft = (next: TapeDraft | ((current: TapeDraft) => TapeDraft)) => void;
 function AddMeasurement({ today, draft, onDraft }: { today: string; draft: TapeDraft; onDraft: SetDraft }) {
   const resources = useWorkoutResources();
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const [failure, setFailure] = useState<unknown>(null);
   // Named, since the picker may have moved on to an unsent figure by the time the answer arrives (#5074).
   const [savedLabel, setSavedLabel] = useState('');
   const value = measurementFromInput(draft.value);
@@ -34,8 +36,9 @@ function AddMeasurement({ today, draft, onDraft }: { today: string; draft: TapeD
       onDraft((current) => (current.measure === draft.measure && current.value === draft.value ? { ...current, value: '' } : current));
       setSavedLabel(TAPE_MEASURES.find(({ key }) => key === draft.measure)!.label);
       setState('saved');
-    } catch {
+    } catch (error) {
       // What was typed stays, so it can be sent again.
+      setFailure(error);
       setState('failed');
     }
   };
@@ -60,7 +63,7 @@ function AddMeasurement({ today, draft, onDraft }: { today: string; draft: TapeD
       />
       {draft.value.trim() !== '' && value === null ? <AppText tone="muted">{`Enter a figure from ${MEASUREMENT_CM_MIN} to ${MEASUREMENT_CM_MAX} cm.`}</AppText> : null}
       {state === 'failed' ? (
-        <AppText tone="muted" accessibilityRole="alert">The measurement didn’t send. Check your connection and try again.</AppText>
+        <AppText tone="muted" accessibilityRole="alert">{failureLine(failure, 'The measurement didn’t send. Check your connection and try again.')}</AppText>
       ) : state === 'saved' ? (
         <AppText tone="muted" accessibilityRole="alert">{`${savedLabel} saved for today.`}</AppText>
       ) : null}

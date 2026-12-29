@@ -67,14 +67,14 @@ export function ChallengesTrialScreen({ onBack }: { onBack: () => void }) {
           {shown === 'off' ? (
             <TrialOff />
           ) : gate === 'failed' ? (
-            <ReadFailedCard title="Couldn’t load your challenges" onRetry={retry} />
+            <ReadFailedCard failure={null} title="Couldn’t load your challenges" onRetry={retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : (
             <>
-              {shown === 'failed' && <ReadFailedCard title="Couldn’t load your challenges" loading={list.refreshing} onRetry={list.refresh} />}
+              {shown === 'failed' && <ReadFailedCard failure={list.error} title="Couldn’t load your challenges" loading={list.refreshing} onRetry={list.refresh} />}
               {shown === 'empty' && <StateCard title="No challenges yet" message="Start one below. Invites from friends arrive on More → Friends." />}
               {invites > 0 && (
                 <Card>

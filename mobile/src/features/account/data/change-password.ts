@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { ApiError } from '../api/client.ts';
 
 /**
@@ -37,6 +38,7 @@ export function passwordBody(form: PasswordForm) {
  * wrong current password, a rule), a fixed line for a limit or an outage. Never the password.
  */
 export function passwordFailure(failure: unknown): string {
+  if (isClockFailure(failure)) return CLOCK_MESSAGE;
   if (failure instanceof ApiError) {
     if (failure.status === 429) return 'Too many attempts. Wait an hour and try again.';
     if (failure.serverMessage && failure.status >= 400 && failure.status < 500)

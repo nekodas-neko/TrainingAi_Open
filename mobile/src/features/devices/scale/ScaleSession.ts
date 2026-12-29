@@ -1,3 +1,4 @@
+import { isClockFailure } from '../../../core/sync/clock.ts';
 import { z } from 'zod';
 import {
   REQUEST_MEASUREMENT_CMD,
@@ -87,6 +88,10 @@ export type ScaleDeps = {
   now?: () => number;
   timers?: Timers;
 };
+
+/** Saved and still to send: marked when the phone's date is what stopped it (#5303). */
+const savedResult = (outbox: ScaleOutbox) =>
+  isClockFailure(outbox.lastFailure()) ? { kind: 'saved' as const, clock: true } : { kind: 'saved' as const };
 
 export class ScaleSession {
   private current: ScaleState;
@@ -215,7 +220,7 @@ export class ScaleSession {
       this.publish(this.counts(outbox));
       // The saved queue reads again and the held weigh-ins are written: the banner stops saying not saved.
       if (outbox && this.current.result?.kind === 'unsaved' && outbox.unsaved() === 0)
-        this.publish({ result: outbox.pending() > 0 ? { kind: 'saved' } : null });
+        this.publish({ result: outbox.pending() > 0 ? savedResult(outbox) : null });
     });
   }
 
@@ -234,6 +239,9 @@ export class ScaleSession {
   }
   retryState(id: string) {
     return this.outbox?.retryState(id) ?? 'synced';
+  }
+  lastFailure() {
+    return this.outbox?.lastFailure() ?? null;
   }
   async retryRejected(id: string) {
     const outbox = this.outbox;
@@ -502,7 +510,7 @@ export class ScaleSession {
         // Still queued after a send means the connection failed, not the scale.
         if (outbox.unsaved() > 0) this.publish({ result: { kind: 'unsaved' } });
         else if (outbox.waitingAhead(reading)) this.publish({ result: { kind: 'ahead' } });
-        else if (outbox.pending() > 0) this.publish({ result: { kind: 'saved' } });
+        else if (outbox.pending() > 0) this.publish({ result: savedResult(outbox) });
       })
       .catch(() => {});
   }

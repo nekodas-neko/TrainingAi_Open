@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE } from '../../../core/sync/clock.ts';
 import { formatKg } from '@trainingai/shared/format/units';
 import type { ScaleState } from './ScaleSession.ts';
 import type { ScaleVerdict } from './ScaleOutbox.ts';
@@ -11,7 +12,7 @@ export type WeighResult =
   | { kind: 'failed' }
   /** The server did not file it, for its time (#5012). */
   | { kind: 'refused' }
-  | { kind: 'saved' }
+  | { kind: 'saved'; clock?: boolean }
   /** Sent and waiting: the server says its date is ahead, so it is tried again later (#5062). */
   | { kind: 'ahead' }
   /** Weighed, but the phone could not read its saved queue, so the reading is in memory only (#4719). */
@@ -64,7 +65,7 @@ export function resultText(result: WeighResult): { title: string; description?: 
     case 'saved':
       return {
         title: 'Weigh-in saved on this phone',
-        description: 'It will be filed when the connection is back',
+        description: result.clock ? CLOCK_MESSAGE : 'It will be filed when the connection is back',
       };
     case 'ahead':
       return {

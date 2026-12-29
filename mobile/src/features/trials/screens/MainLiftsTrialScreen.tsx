@@ -160,7 +160,7 @@ export function MainLiftsTrialScreen({ onBack }: { onBack: () => void }) {
                   {!sex ? <SexQuestion phone={phone} profile={profile} /> : null}
                 </>
               ) : records.error ? (
-                <ReadFailedCard title="Couldn’t load your lifts" loading={records.refreshing} onRetry={refresh} />
+                <ReadFailedCard failure={records.error} title="Couldn’t load your lifts" loading={records.refreshing} onRetry={refresh} />
               ) : (
                 <Card>
                   <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

@@ -10,6 +10,25 @@ export class ClockError extends Error {
   }
 }
 
+/**
+ * #5303: whether a failure is the phone's date. Takes what a screen holds: the error, one that wraps
+ * it (`cause`), the line a store already worded from it, or the errors of several reads.
+ */
+export function isClockFailure(failure: unknown): boolean {
+  if (Array.isArray(failure)) return failure.some(isClockFailure);
+  // Bounded, so a cause that points back at itself ends.
+  for (let next = failure, depth = 0; next && depth < 5; depth++) {
+    if (next === CLOCK_MESSAGE || next instanceof ClockError) return true;
+    next = (next as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** The line a screen shows for a failed read or save: its own `line`, unless the date is why. */
+export function failureLine<T>(failure: unknown, line: T): T | string {
+  return isClockFailure(failure) ? CLOCK_MESSAGE : line;
+}
+
 /** The server's one-day access token. `lib/auth/__tests__` holds it to the server's constant. */
 export const ACCESS_TOKEN_LIFE_SECONDS = 24 * 60 * 60;
 /** Renew this long before the access token runs out (#2076). */

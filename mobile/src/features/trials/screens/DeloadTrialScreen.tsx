@@ -89,7 +89,7 @@ export function DeloadTrialScreen({ onBack }: { onBack: () => void }) {
                 previewLoading ? (
                   waiting
                 ) : (
-                  <ReadFailedCard title="Couldn’t load your program" actionLabel="Retry next deload" loading={programs.refreshing} onRetry={refreshPreview} />
+                  <ReadFailedCard failure={previewReads.map((read) => read.error)} title="Couldn’t load your program" actionLabel="Retry next deload" loading={programs.refreshing} onRetry={refreshPreview} />
                 )
               ) : view.kind !== 'ready' ? (
                 <Card accessible accessibilityLabel={view.label}>
@@ -132,7 +132,7 @@ export function DeloadTrialScreen({ onBack }: { onBack: () => void }) {
                 lookbackLoading ? (
                   waiting
                 ) : (
-                  <ReadFailedCard title="Couldn’t load your deloads" actionLabel="Retry past deloads" loading={refreshing} onRetry={refreshLookback} />
+                  <ReadFailedCard failure={lookbackReads.map((read) => read.error)} title="Couldn’t load your deloads" actionLabel="Retry past deloads" loading={refreshing} onRetry={refreshLookback} />
                 )
               ) : !result.enough ? (
                 <AppText tone="muted">{`${notEnough('deloads', result.count, MIN_DELOADS)}.`}</AppText>

@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { z } from 'zod';
 import { ApiError } from '../../account/api/client.ts';
 import { profileSpec } from '../../health/data/models.ts';
@@ -7,6 +8,7 @@ export const newCodeQuestion = (code: string) =>
   `Your code now, ${code}, stops working straight away. Friends you already have stay.`;
 
 function problem(error: unknown): string {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof ApiError && error.status === 429) {
     return 'You’ve made as many new codes as one day allows. Try again tomorrow. Your code hasn’t changed.';
   }

@@ -164,7 +164,7 @@ export function TargetsAndStreaksTrialScreen({ onBack }: { onBack: () => void })
           </Card>
         ))}
         {failed.length > 0 ? (
-          <InlineRetry
+          <InlineRetry failure={failed.map((name) => streakReads[name].error)}
             message="Some of what streaks need could not be read."
             what="streaks"
             onRetry={() => failed.forEach((name) => streakReads[name].refresh())}
@@ -191,7 +191,7 @@ export function TargetsAndStreaksTrialScreen({ onBack }: { onBack: () => void })
           <AppText variant="caption" tone="muted">{daysLeftText(progress.daysLeft)}</AppText>
           <Stack gap="md">{TARGET_KEYS.map(weekRow)}</Stack>
           {weekFailed.length > 0 ? (
-            <InlineRetry message="Some of this week could not be read." what="this week" onRetry={() => weekFailed.forEach((key) => weekly[key].refresh())} />
+            <InlineRetry failure={weekFailed.map((key) => weekly[key].error)} message="Some of this week could not be read." what="this week" onRetry={() => weekFailed.forEach((key) => weekly[key].refresh())} />
           ) : null}
           <ExpanderRow
             title="Change targets"

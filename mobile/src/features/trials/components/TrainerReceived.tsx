@@ -24,6 +24,7 @@ export function TrainerReceived({
   timezone,
   openPrograms,
   onRetry,
+  failure,
   action,
 }: {
   assignments: readonly ReceivedAssignment[];
@@ -34,6 +35,8 @@ export function TrainerReceived({
   openPrograms: () => void;
   /** Reads the saved programs again. */
   onRetry: () => void;
+  /** The errors of the reads behind `onRetry`. */
+  failure: unknown;
   /** The screen's, so a switch-on in flight stays busy while another part of the screen is open. */
   action: ReturnType<typeof useWorkoutAction>;
 }) {
@@ -84,7 +87,7 @@ export function TrainerReceived({
                 )}
               </Stack>
             ) : (
-              <InlineRetry message="Not on this phone yet. It may have been deleted." onRetry={onRetry} what="received programs" />
+              <InlineRetry failure={failure} message="Not on this phone yet. It may have been deleted." onRetry={onRetry} what="received programs" />
             )}
           </Stack>
         );

@@ -172,4 +172,6 @@ export type SetAsideQueue = {
   // Only a queue that offers a Save (a kept recording left open too long, #4745).
   save?(item: FailedItem): Promise<{ copyLeft: boolean } | void>;
   state(item: FailedItem): RetryState;
+  // What the queue last failed on, so a Retry that is still waiting can say why (#5303).
+  failure?(): unknown;
 };

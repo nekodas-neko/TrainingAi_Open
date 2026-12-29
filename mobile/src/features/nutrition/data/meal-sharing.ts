@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { z } from 'zod';
 import { ApiError } from '../../account/api/client.ts';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
@@ -71,7 +72,7 @@ export async function saveMealSharing(
       [mealSharingSpec.path],
     );
   } catch (cause) {
-    if (wasRefused(cause)) throw cause;
+    if (wasRefused(cause) || isClockFailure(cause)) throw cause;
     // Unknown, not unchanged: drop what the view held and ask the server what it now says.
     await resources.forget(mealSharingSpec);
     await resources.load(mealSharingSpec, true).catch(() => undefined);
@@ -87,6 +88,7 @@ export async function saveMealSharing(
 
 /** What to say when a change did not reach the server. Turning it off is the one that matters. */
 export function mealSharingFailure(next: boolean, cause: unknown) {
+  if (isClockFailure(cause)) return CLOCK_MESSAGE;
   if (cause instanceof MealSharingUnknown) {
     // Said after the re-read has finished (`saveMealSharing` awaits it before throwing).
     return 'We could not confirm that change. The switch shows what your account says now; if that is not what you wanted, try again.';

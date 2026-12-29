@@ -23,7 +23,7 @@ import { TrendRowCard } from '../../health/components/TrendRowCard';
 import { MealLoggingStatus } from './MealLoggingStatus';
 import { mealTypeIconName } from './meal-type-icon-names';
 import { aiFailureText } from '../../account/api/client';
-import { ingredientsToEntries } from '@trainingai/shared/nutrition/food-source';
+import { ingredientsToEntries, scannedFoodSource } from '@trainingai/shared/nutrition/food-source';
 import { splitLoggableIngredients } from '@trainingai/shared/nutrition/quantity-bounds';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { formatKcal } from '@trainingai/shared/format/number';
@@ -100,7 +100,7 @@ export function MealBackfill({
       const entries =
         ingredients.length > 1
           ? ingredientsToEntries(kept, 1, 'ai')
-          : [{ ...scan, source: 'ai', quantityMultiplier: 1 }];
+          : [{ ...scan, source: scannedFoodSource(scan, ingredients), quantityMultiplier: 1 }];
       if (!entries.length) {
         throw new Error('Every ingredient was too small to log.');
       }

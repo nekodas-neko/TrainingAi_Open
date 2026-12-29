@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { plural } from '@trainingai/shared/format/plural';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useState } from 'react';
@@ -128,7 +129,7 @@ function Meals({ userId, onBack }: { userId: string; onBack: () => void }) {
         {unknown && friends.error ? (
           <StateCard
             title="Could not load meals"
-            message="Could not load your friends. Check your connection and retry."
+            message={failureLine(friends.error, 'Could not load your friends. Check your connection and retry.')}
             action="Retry"
             onAction={friends.refresh}
           />

@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { memo, useMemo } from 'react';
 import { hrChartDomain } from '@trainingai/shared/health/hr-smoothing';
 import {
@@ -151,7 +152,7 @@ function HrDayCardImpl({
   if (embedded && readings.length < 2) {
     return (
       <AppText variant="caption" tone="muted">
-        {waiting ? ' ' : failed ? 'Couldn’t load heart rate' : 'No heart-rate data today'}
+        {waiting ? ' ' : failed ? failureLine(state.error, 'Couldn’t load heart rate') : 'No heart-rate data today'}
       </AppText>
     );
   }
@@ -164,7 +165,7 @@ function HrDayCardImpl({
           refresh={state.refresh}
         />
         <AppText variant="caption" tone="muted">
-          {waiting ? ' ' : failed ? 'Couldn’t load today’s heart rate' : (emptyText ?? noHrDataCopy(null, 'day'))}
+          {waiting ? ' ' : failed ? failureLine(state.error, 'Couldn’t load today’s heart rate') : (emptyText ?? noHrDataCopy(null, 'day'))}
         </AppText>
       </Card>
     );

@@ -76,7 +76,7 @@ export function RunsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !logs ? (
-            <ReadFailedCard title="Couldn’t load your runs" loading={runs.refreshing} onRetry={gate === 'failed' ? retry : runs.refresh} />
+            <ReadFailedCard failure={runs.error} title="Couldn’t load your runs" loading={runs.refreshing} onRetry={gate === 'failed' ? retry : runs.refresh} />
           ) : (
             <>
               <SegmentedControl label="What about your runs" value={tab} options={TABS} onChange={setTab} />

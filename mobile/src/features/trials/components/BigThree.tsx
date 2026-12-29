@@ -54,6 +54,7 @@ export function BigThree({
   const [histories, setHistories] = useState<Partial<Record<StrengthLift, readonly HistoryRow[]>>>({});
   const [failed, setFailed] = useState<readonly StrengthLift[]>([]);
   const [token, setToken] = useState(0);
+  const [historyFailure, setHistoryFailure] = useState<string | null>(null);
   useEffect(() => {
     if (refreshToken > 0) setToken((t) => t + 1);
   }, [refreshToken]);
@@ -69,6 +70,7 @@ export function BigThree({
   const retry = () => {
     body.refresh();
     setFailed([]);
+    setHistoryFailure(null);
     setToken((t) => t + 1);
   };
   return (
@@ -76,9 +78,9 @@ export function BigThree({
       {missing.length > 0 ? (
         <AppText tone="muted">{`Needs all three lifts. Log a ${missing.map((lift) => STRENGTH_STANDARDS[lift].label.toLowerCase()).join(' and a ')} (named exactly so) and the total shows here.`}</AppText>
       ) : !rows && body.error ? (
-        <ReadFailedCard title="Couldn’t load your weigh-ins" actionLabel="Retry weigh-ins" loading={body.refreshing} onRetry={retry} />
+        <ReadFailedCard failure={body.error} title="Couldn’t load your weigh-ins" actionLabel="Retry weigh-ins" loading={body.refreshing} onRetry={retry} />
       ) : failed.length > 0 ? (
-        <ReadFailedCard
+        <ReadFailedCard failure={historyFailure}
           title="Couldn’t read the history of every lift"
           message={`The history of ${failed.map((lift) => STRENGTH_STANDARDS[lift].label.toLowerCase()).join(' and ')} could not be read, so no total is shown. Try again.`}
           actionLabel="Retry big three total"
@@ -150,7 +152,10 @@ export function BigThree({
             gate={gate}
             token={token}
             onRead={(read) => setHistories((held) => ({ ...held, [lift]: read }))}
-            onFail={() => setFailed((held) => (held.includes(lift) ? held : [...held, lift]))}
+            onFail={(error) => {
+              setHistoryFailure(error);
+              setFailed((held) => (held.includes(lift) ? held : [...held, lift]));
+            }}
           />
         ) : null,
       )}
@@ -172,7 +177,7 @@ function HistoryReader({
   gate: TrialGate;
   token: number;
   onRead: (rows: readonly HistoryRow[]) => void;
-  onFail: () => void;
+  onFail: (error: string) => void;
 }) {
   const history = useTrialResource(exerciseHistorySpec(name), gate);
   const { refresh } = history;
@@ -183,7 +188,7 @@ function HistoryReader({
   }, [token]);
   useEffect(() => {
     if (history.data) onRead(history.data.entries);
-    else if (history.error) onFail();
+    else if (history.error) onFail(history.error);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [history.data, history.error, lift]);
   return null;

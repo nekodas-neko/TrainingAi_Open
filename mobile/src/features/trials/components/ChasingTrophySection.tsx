@@ -36,7 +36,7 @@ export function ChasingTrophy({
     return mine.error ? (
       <Card>
         {heading}
-        <InlineRetry message={COMPARE_FAILED} onRetry={mine.refresh} what="the shared achievements" />
+        <InlineRetry failure={mine.error} message={COMPARE_FAILED} onRetry={mine.refresh} what="the shared achievements" />
       </Card>
     ) : (
       <Card>
@@ -48,7 +48,7 @@ export function ChasingTrophy({
     return (
       <Card>
         {heading}
-        <InlineRetry
+        <InlineRetry failure={mine.error}
           message={CHASED_JUDGED_LINE}
           onRetry={() => {
             mine.refresh();

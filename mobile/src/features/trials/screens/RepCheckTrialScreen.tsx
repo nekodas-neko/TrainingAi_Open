@@ -247,7 +247,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
                   {job.line}
                 </AppText>
               ) : (
-                <InlineRetry
+                <InlineRetry failure={null}
                   message={job.line ?? READ_FAILED_LINE}
                   onRetry={() => {
                     release();
@@ -302,7 +302,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
                 }))}
               />
               {readFailed ? (
-                <InlineRetry message="Couldn’t load your lifts. Another lift still works." onRetry={refresh} what="loading your lifts" />
+                <InlineRetry failure={[library.error, records.error, tonight.error]} message="Couldn’t load your lifts. Another lift still works." onRetry={refresh} what="loading your lifts" />
               ) : null}
               <Card tone="brand">
                 <Stack direction="row" gap="md" align="flex-start" accessible accessibilityLabel={PRIVACY_NOTE}>

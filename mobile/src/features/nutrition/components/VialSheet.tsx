@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock.ts';
 import { plural } from '@trainingai/shared/format/plural';
 import { daysBetweenDateStrs, isCalendarDate } from '@trainingai/shared/date-utils';
 import { useMemo, useState } from 'react';
@@ -156,7 +157,7 @@ export function VialSheet({
       setError(
         cause instanceof UnconfirmedCreate
           ? cause.message
-          : 'Could not save this vial. Check the fields and retry when connected. Your draft is preserved.',
+          : failureLine(cause, 'Could not save this vial. Check the fields and retry when connected. Your draft is preserved.'),
       );
     } finally {
       setBusy(false);

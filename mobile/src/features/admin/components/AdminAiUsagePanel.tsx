@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { formatCount } from '@trainingai/shared/format/number';
 import { formatMs } from '@trainingai/shared/format/units';
 import { useState } from 'react';
@@ -42,7 +43,7 @@ export function AdminAiUsagePanel() {
         options={AI_USAGE_WINDOWS.map((w) => ({ label: w.label, value: String(w.hours) }))}
       />
       {!s && usage.error ? (
-        <StateCard error title="Could not load" message="Couldn't load AI usage." action="Retry" onAction={usage.refresh} />
+        <StateCard error title="Could not load" message={failureLine(usage.error, "Couldn't load AI usage.")} action="Retry" onAction={usage.refresh} />
       ) : !s ? (
         <LoadingIndicator accessibilityLabel="Loading AI usage" />
       ) : (

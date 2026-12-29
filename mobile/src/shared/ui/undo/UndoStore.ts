@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock.ts';
 /** A refusal whose own words are shown in the notice instead of the generic retry line. */
 export class UndoRefused extends Error {}
 export type UndoAction = {
@@ -68,12 +69,12 @@ export class UndoStore {
         this.expire(id);
       }
       return !this.canceled;
-    } catch {
+    } catch (error) {
       if (!this.canceled && this.state?.id === id)
         this.publish({
           ...presentation,
           id,
-          label: 'Could not save that change.',
+          label: failureLine(error, 'Could not save that change.'),
           phase: 'error',
           error: null,
         });
@@ -105,7 +106,7 @@ export class UndoStore {
         this.publish({
           ...state,
           phase: 'ready',
-          error: error instanceof UndoRefused ? error.message : 'Could not undo. Try again.',
+          error: error instanceof UndoRefused ? error.message : failureLine(error, 'Could not undo. Try again.'),
         });
       return false;
     } finally {

@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock.ts';
 import { formatRatio } from '@trainingai/shared/format/number';
 import { useEffect, useMemo, useRef, useState, memo } from 'react';
 import { Pressable } from '../../../shared/ui/Pressable';
@@ -211,7 +212,7 @@ function HomeBannersImpl({
             type: 'week' as const,
             icon: 'upper' as const,
             label: weekReady ? 'Week in review ready' : 'Week in review couldn’t load',
-            subtitle: weekReady ? 'Training, recovery & records' : 'Tap to retry',
+            subtitle: weekReady ? 'Training, recovery & records' : failureLine(recap.error, 'Tap to retry'),
             open: weekReady ? () => openWeek(week) : recap.refresh,
           },
         ]

@@ -48,7 +48,7 @@ function StatementRow({ statement, last, open }: { statement: Statement; last: b
 }
 
 /** A statement whose read has not arrived or failed: what is missing, never a count that is not known. */
-function MissingRow({ loading, message, what, onRetry, last }: { loading: boolean; message: string; what: string; onRetry: () => void; last: boolean }) {
+function MissingRow({ loading, message, failure, what, onRetry, last }: { loading: boolean; message: string; failure: unknown; what: string; onRetry: () => void; last: boolean }) {
   const { theme } = useTheme();
   return (
     <Stack
@@ -60,7 +60,7 @@ function MissingRow({ loading, message, what, onRetry, last }: { loading: boolea
         borderBottomColor: theme.colors.border,
       }}
     >
-      {loading ? <Skeleton style={{ height: theme.sizes.touchTarget }} /> : <InlineRetry message={message} onRetry={onRetry} what={what} />}
+      {loading ? <Skeleton style={{ height: theme.sizes.touchTarget }} /> : <InlineRetry failure={failure} message={message} onRetry={onRetry} what={what} />}
     </Stack>
   );
 }
@@ -98,11 +98,11 @@ export function WhoSeesWhatScreen({
   const friendCount = friends.data ? acceptedFriends(friends.data.friendships) : null;
   const counts = relationships.data && userId ? trainerCounts(relationships.data, userId) : null;
   const trainerLoading = stillReading(relationships);
-  const rows: { key: string; statement: Statement | null; missing: { loading: boolean; message: string; what: string; retry: () => void } }[] = [
+  const rows: { key: string; statement: Statement | null; missing: { loading: boolean; message: string; what: string; failure: unknown; retry: () => void } }[] = [
     {
       key: 'friends',
       statement: friendCount === null ? null : friendsStatement(friendCount),
-      missing: { loading: stillReading(friends), message: 'Couldn’t load your friends, so the count is not known.', what: 'your friends', retry: friends.refresh },
+      missing: { loading: stillReading(friends), message: 'Couldn’t load your friends, so the count is not known.', what: 'your friends', failure: friends.error, retry: friends.refresh },
     },
     {
       key: 'meals',
@@ -111,18 +111,19 @@ export function WhoSeesWhatScreen({
         loading: friendCount === null ? stillReading(friends) : stillReading(sharing),
         message: friendCount === null ? 'Couldn’t load your friends, so who can see your saved meals is not known.' : 'Couldn’t load your meal-sharing setting.',
         what: friendCount === null ? 'your friends' : 'your meal-sharing setting',
+        failure: friendCount === null ? friends.error : sharing.error,
         retry: friendCount === null ? friends.refresh : sharing.refresh,
       },
     },
     {
       key: 'trainers',
       statement: counts ? trainersStatement(counts.trainers) : null,
-      missing: { loading: trainerLoading, message: 'Couldn’t load your trainers.', what: 'your trainers', retry: relationships.refresh },
+      missing: { loading: trainerLoading, message: 'Couldn’t load your trainers.', what: 'your trainers', failure: relationships.error, retry: relationships.refresh },
     },
     {
       key: 'trainees',
       statement: counts ? traineesStatement(counts.trainees) : null,
-      missing: { loading: trainerLoading, message: 'Couldn’t load the people you train.', what: 'the people you train', retry: relationships.refresh },
+      missing: { loading: trainerLoading, message: 'Couldn’t load the people you train.', what: 'the people you train', failure: relationships.error, retry: relationships.refresh },
     },
   ];
   return (
@@ -146,7 +147,7 @@ export function WhoSeesWhatScreen({
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : nothing ? (
-            <ReadFailedCard title="Couldn’t load who sees what" loading={reads.some((read) => read.refreshing)} onRetry={refresh} />
+            <ReadFailedCard failure={reads.map((read) => read.error)} title="Couldn’t load who sees what" loading={reads.some((read) => read.refreshing)} onRetry={refresh} />
           ) : (
             <>
               <Card padded={false}>
