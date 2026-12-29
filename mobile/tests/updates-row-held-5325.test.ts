@@ -45,7 +45,11 @@ async function open(remembered: object | null) {
   world.disk = new Map(remembered ? [[KEY, JSON.stringify(remembered)]] : []);
   world.reads = {};
   world.home = { ready: false, error: null, store: null, markers: {}, offeredWalks: [], answeredWalks: [] };
-  await memory.loadUpdatesRow({ get: async (k: string) => world.disk.get(k) ?? null } as never);
+  await memory.loadUpdatesRow({
+    get: async (k: string) => world.disk.get(k) ?? null,
+    set: async (k: string, v: string) => void world.disk.set(k, v),
+    remove: async (k: string) => void world.disk.delete(k),
+  } as never);
   const draw = () =>
     dom.act(async () =>
       dom.root.render(dom.h(HomeBanners, { key: visit, openWeek() {}, openReview() {}, openMorning: () => visit })));
@@ -93,4 +97,15 @@ test('the row’s height is kept, and dismissing the last update closes its plac
   await screen.arrive({ user: null });
   assert.deepEqual(held(), []);
   assert.equal(world.disk.has(KEY), false);
+});
+
+test('another account’s row is never held, and signing out forgets it', async () => {
+  const account = (rows: object | null) => ({ get: async () => rows && JSON.stringify(rows) }) as never;
+  await memory.loadUpdatesRow(account(goals));
+  assert.equal(memory.heldRowHeight('2026-03-25', '2026-03-23'), 61);
+  await memory.loadUpdatesRow(account(null));
+  assert.equal(memory.heldRowHeight('2026-03-25', '2026-03-23'), 0);
+  await memory.loadUpdatesRow(account(goals));
+  memory.forgetUpdatesRow();
+  assert.equal(memory.heldRowHeight('2026-03-25', '2026-03-23'), 0);
 });

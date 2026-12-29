@@ -4,9 +4,9 @@ import { FoodItemPushSchema, foodSchema, type Food } from './models.ts';
 import { z } from 'zod';
 import type { FormWords } from '../../../core/validation/refused.ts';
 
-/** What a refused recipe save says (#5324). */
+/** What a refused recipe save says (#5324). A `name` can be the recipe's or an ingredient's. */
 export const MEAL_WORDS: FormWords = {
-  name: { label: 'the recipe name', missing: 'Give the recipe a name.' },
+  name: { label: 'a name', missing: 'Give the recipe and every ingredient a name.' },
   servings: { label: 'the number of servings' },
   'items.*.quantityMultiplier': { label: 'an ingredient amount', sentence: 'Check the ingredient amounts.' },
 };

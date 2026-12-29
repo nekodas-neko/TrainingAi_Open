@@ -2,20 +2,35 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { BannerType } from './banner-data.ts';
 
 // #5325: Home's updates row is built from saved views that are read after the first draw, so it used
-// to arrive late and push the cards under it down. What the last visit showed is read at start-up,
-// ahead of the first screen, and its height is held until this visit's own answer is in.
+// to arrive late and push the cards under it down. What the last visit showed is read before Home
+// draws, and its height is held until this visit's own answer is in. It is the account's own: it is
+// kept in the account's storage and forgotten when the account changes.
 
 const KEY = 'home-updates-row.v1';
 export type UpdatesRow = { height: number; types: BannerType[]; day: string; week: string };
+let owner: ScopedStorage | null = null;
 let held: UpdatesRow | null = null;
+// Moves with every change to what is held, so a slow read cannot put an older value back.
+let revision = 0;
 
-/** Queued at start-up, ahead of the reads the first screen waits for. Never rejects. */
+/** Signed out: nothing is held. */
+export function forgetUpdatesRow() {
+  owner = null;
+  held = null;
+  revision++;
+}
+
+/** Reads this account's last row. Another account's is dropped at once. Never rejects. */
 export async function loadUpdatesRow(storage: ScopedStorage) {
+  if (storage === owner) return;
+  forgetUpdatesRow();
+  owner = storage;
+  const asked = revision;
   try {
     const saved = JSON.parse((await storage.get(KEY)) ?? 'null') as UpdatesRow | null;
-    held = saved && saved.height > 0 && Array.isArray(saved.types) ? saved : null;
+    if (asked === revision && saved && saved.height > 0 && Array.isArray(saved.types)) held = saved;
   } catch {
-    held = null;
+    // Unreadable: nothing is held, and the next row writes over it.
   }
 }
 
@@ -30,9 +45,10 @@ export function heldRowHeight(day: string, week: string) {
 }
 
 /** What the row shows now; null when there is no row. */
-export async function rememberUpdatesRow(storage: ScopedStorage, row: UpdatesRow | null) {
-  if (JSON.stringify(row) === JSON.stringify(held)) return;
+export async function rememberUpdatesRow(row: UpdatesRow | null) {
+  if (!owner || JSON.stringify(row) === JSON.stringify(held)) return;
   held = row;
-  if (row) await storage.set(KEY, JSON.stringify(row));
-  else await storage.remove(KEY);
+  revision++;
+  if (row) await owner.set(KEY, JSON.stringify(row));
+  else await owner.remove(KEY);
 }

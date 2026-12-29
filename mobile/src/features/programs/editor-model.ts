@@ -17,6 +17,8 @@ export const PROGRAM_WORDS: FormWords = {
   'sessions.*.timeBudgetMinutes': { label: 'a session’s time limit' },
   'schedule.restAfterN': { label: 'the number of sessions before a rest' },
 };
+/** A press of Save: how many there have been, and the sessions and slots that were there (#5324). */
+export type PressedSave = { count: number; ids: ReadonlySet<string> };
 export const ProgramDraftSchema = ProgramWriteSchema.extend({
   name: z.string(),
   sessions: z.array(

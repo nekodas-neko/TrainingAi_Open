@@ -53,12 +53,14 @@ export type Scene = {
   saved?: ('full' | 'deload')[];
   /** Holds this read's answer until the test lets it go; `release(false)` fails it instead. */
   held?: 'full' | 'deload';
+  /** A workout of this session is under way. */
+  underWay?: boolean;
 };
 
 export async function open(
   t: { after(fn: () => unknown): void },
   choice: 'lighter' | 'full' | undefined,
-  { plan, rows, mood, slowDeload, saved = [], held, injuries = [] }: Scene = {},
+  { plan, rows, mood, slowDeload, saved = [], held, injuries = [], underWay }: Scene = {},
 ) {
   const db = sqliteFixture();
   t.after(() => dom.act(async () => dom.root.render(null)));
@@ -121,7 +123,9 @@ export async function open(
       signedIn: true, timezone: 'Australia/Brisbane',
       catalog: { program: { ...f.catalog.program, phaseMode: 'ai_dynamic' }, recommendation: null },
     },
-    journal: { data: { workouts: [] } },
+    journal: { data: { workouts: underWay
+      ? [{ status: 'active', sessionId, sessionName: 'Made-up day', intensityMode: 'full', exercises: [] }]
+      : [] } },
   };
   const resources = new WorkoutResources(storage, connection);
   await dom.act(async () =>

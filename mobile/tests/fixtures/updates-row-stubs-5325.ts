@@ -39,10 +39,3 @@ export const offeredToday = () => [];
 export const visibleWalks = () => [];
 export const recordedSpans = () => [];
 export const useActivitySelector = (select: (state: unknown) => unknown) => select({ rows: [], session: null });
-export const useLocalStorage = () => ({
-  device: () => ({
-    get: async (key: string) => world.disk.get(key) ?? null,
-    set: async (key: string, value: string) => void world.disk.set(key, value),
-    remove: async (key: string) => void world.disk.delete(key),
-  }),
-});

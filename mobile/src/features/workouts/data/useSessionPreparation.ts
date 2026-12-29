@@ -14,32 +14,43 @@ import { useWorkoutAction } from './useWorkoutAction';
 import type { ResourceSpec, WorkoutResources } from './WorkoutResources';
 import { failureNotice } from '../../../core/reporting/index.ts';
 
-/** Whether the read behind `spec` is over, answered or not. `ask` names one wait for it. */
+/** How long Start waits for a list the phone already holds a copy of (#5323). */
+export const LIST_WAIT_MS = 5_000;
+
+/**
+ * Whether the wait for the read behind `spec` is over: answered or failed, or `LIST_WAIT_MS` passed
+ * and the phone's copy (`copy`) stands in. With no copy only the read ends it. `ask` names one wait.
+ */
 function useReadFinished(
   resources: WorkoutResources | null,
   spec: ResourceSpec<unknown>,
   ask: string,
   wanted: boolean,
+  copy: boolean,
 ) {
   const [finished, setFinished] = useState('');
+  const [late, setLate] = useState('');
   const specRef = useRef(spec);
   specRef.current = spec;
   useEffect(() => {
     if (!wanted) {
       setFinished('');
+      setLate('');
       return;
     }
     let live = true;
+    const limit = setTimeout(() => setLate(ask), LIST_WAIT_MS);
     // The same request the view's own effect started, or an answer already held.
     void resources?.load(specRef.current).finally(() => {
       if (live) setFinished(ask);
     });
     return () => {
       live = false;
+      clearTimeout(limit);
     };
   }, [resources, ask, wanted]);
   // A copy read moments ago is the answer already: no frame of waiting for it.
-  return finished === ask || !!resources?.isCurrent(spec);
+  return finished === ask || (copy && late === ask) || !!resources?.isCurrent(spec);
 }
 
 export function useSessionPreparation(
@@ -121,9 +132,21 @@ export function useSessionPreparation(
   }, [state.data]);
   // #5323: a read that is still being asked for can be showing the phone's earlier copy, which is
   // neither the list to draw nor one to start from. Nor is an earlier look that found nothing a failure.
-  const deloadFinished = useReadFinished(resources, deloadSpec, `${session?.id}:${ask}`, requested);
+  const deloadFinished = useReadFinished(
+    resources,
+    deloadSpec,
+    `${session?.id}:${ask}`,
+    requested,
+    !!deloadCurrent.data,
+  );
   // "Train full instead" drops the deload at once, so the full list has to be the answer as well.
-  const fullFinished = useReadFinished(resources, fullSpec, session?.id ?? 'missing', tap === false);
+  const fullFinished = useReadFinished(
+    resources,
+    fullSpec,
+    session?.id ?? 'missing',
+    tap === false,
+    !!current.data,
+  );
   const deloadRead = requested && deloadFinished ? read(deloadCurrent.data) : undefined;
   // A prescribed deload already arrives deloaded on the full read; a deload the lifter picks needs
   // its own read. Either way it is the lifter's deload only once its rows are deloaded.

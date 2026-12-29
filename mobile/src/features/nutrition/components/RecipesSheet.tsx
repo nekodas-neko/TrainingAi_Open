@@ -43,7 +43,7 @@ import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { keeperItems } from '../data/retired-foods';
 import { IngredientName } from './IngredientName';
 import { MEAL_WORDS, saveErrorMessage } from '../data/food-values';
-import { refusalSentence } from '../../../core/validation/refused.ts';
+import { REFUSED_FALLBACK, refusalSentence } from '../../../core/validation/refused.ts';
 const editorSchema = z.object({
   name: z.string(),
   servings: z.string(),
@@ -184,7 +184,13 @@ export function RecipesSheet({
         );
       }
     } catch (cause) {
-      setError(saveErrorMessage(cause, 'Could not save this meal.', { food: true }));
+      // The recipe's own rules first; an ingredient's figures keep their own sentences.
+      const refused = refusalSentence(cause, MEAL_WORDS);
+      setError(
+        refused && refused !== REFUSED_FALLBACK
+          ? refused
+          : saveErrorMessage(cause, 'Could not save this meal.', { food: true }),
+      );
     } finally {
       setBusy(false);
     }

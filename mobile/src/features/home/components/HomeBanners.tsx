@@ -47,7 +47,6 @@ import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { updatesStripLabel } from '../data/updates-strip';
 import { heldRowHeight, rememberUpdatesRow } from '../data/updates-row-memory';
 import { View } from 'react-native';
-import { useLocalStorage } from '../../../core/storage/StorageProvider';
 
 function HomeBannersImpl({
   openWeek,
@@ -226,7 +225,6 @@ function HomeBannersImpl({
       : []),
   ];
   // #5325: hold the row's place from the first draw, until every source of it has answered.
-  const device = useLocalStorage().device();
   const thisWeek = weekStartForDay(health.today);
   const answered =
     (home.ready || !!home.error) &&
@@ -244,12 +242,11 @@ function HomeBannersImpl({
     if (!answered) return;
     if (types && !rowHeight) return;
     void rememberUpdatesRow(
-      device,
       types
         ? { height: rowHeight, types: types.split(',') as BannerType[], day: health.today, week: thisWeek }
         : null,
     ).catch(reportError);
-  }, [answered, types, rowHeight, health.today, thisWeek, device]);
+  }, [answered, types, rowHeight, health.today, thisWeek]);
   function dismissWalks() {
     const store = home.store;
     if (!store) return;

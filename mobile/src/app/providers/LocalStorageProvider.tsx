@@ -14,7 +14,6 @@ import { weatherLocation } from '../../integrations/location/weather-location';
 import { ThemeProvider, useTheme } from '../../shared/theme/ThemeProvider';
 import { AppButton, AppText, LoadingIndicator, Notice, Screen } from '../../shared/ui';
 import { reportError } from '../../core/reporting/index';
-import { loadUpdatesRow } from '../../features/home/data/updates-row-memory';
 
 type ReadyStorage = {
   storage: LocalStorage;
@@ -58,8 +57,6 @@ export function LocalStorageProvider({ children }: PropsWithChildren) {
           locate: weatherLocation,
           forecast: fetchWeather,
         });
-        // Not awaited: it is ahead of the first screen's own reads on the one storage queue.
-        void loadUpdatesRow(storage.device());
         await preferences.load();
         // The weather background draws nothing until it has a scene, so the first screen does not wait
         // for it; its store publishes `ready` itself and never rejects.
