@@ -2410,6 +2410,7 @@ CROSS JOIN (SELECT ARRAY[
   'native',
   'native-build-sighting',
   'native-session',
+  'new-block',
   'next-session',
   'next-session-prescription:lost-read',
   'nutrient-days',
