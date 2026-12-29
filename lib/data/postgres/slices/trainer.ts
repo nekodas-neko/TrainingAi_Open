@@ -82,6 +82,16 @@ function view(
   }
 }
 
+/**
+ * The other person on a link `userId` is part of, for `lockUserRows`: NULL for anyone else, so no one
+ * else's row is locked. Every writer of a link takes both people's account rows before a link row,
+ * the order an account deletion takes them in; without that the two can deadlock.
+ */
+function otherPartyOfLink(linkId: string, userId: string, kind: LinkKind = 'trainer'): SQL {
+  return sql`(SELECT CASE WHEN trainer_id = ${userId}::uuid THEN trainee_id ELSE trainer_id END FROM trainer_relationships
+    WHERE id = ${linkId}::uuid AND kind = ${kind} AND (trainer_id = ${userId}::uuid OR trainee_id = ${userId}::uuid))`
+}
+
 // ── The handshake ─────────────────────────────────────────────────────────────
 
 /** #4654: assigned programs a trainer may have live on one trainee at once. */
@@ -166,6 +176,7 @@ export async function acceptTrainer(db: Db, relationshipId: string, userId: stri
  */
 export async function revokeTrainerRelationship(db: Db, relationshipId: string, userId: string): Promise<TrainerRelationship> {
   return db.transaction(async tx => {
+    await lockUserRows(tx, userId, otherPartyOfLink(relationshipId, userId))
     // The status BEFORE the update decides the mask: afterwards every row is 'revoked', and a trainer
     // revoking their own pending request must not get the target's profile back (RV-195). The update
     // is pinned to that status, so a row that moved in between is a 404 rather than an unmasked reply.
@@ -404,14 +415,17 @@ export async function acceptProgramLink(db: Db, linkId: string, userId: string):
 
 /** Either party, from pending or accepted. A trainer link between the two is not touched. */
 export async function revokeProgramLink(db: Db, linkId: string, userId: string): Promise<ProgramLink> {
-  const [r] = await revokeProgramRows(db, and(
-    eq(s.trainerRelationships.id, linkId),
-    or(eq(s.trainerRelationships.trainerId, userId), eq(s.trainerRelationships.traineeId, userId)),
-  )!)
-  if (!r) throw new NotFoundError('Relationship')
-  const otherId = r.trainerId === userId ? r.traineeId : r.trainerId
-  const [other] = await db.select().from(s.users).where(eq(s.users.id, otherId)).limit(1)
-  return programLink(r, other)
+  return db.transaction(async tx => {
+    await lockUserRows(tx, userId, otherPartyOfLink(linkId, userId, 'programs'))
+    const [r] = await revokeProgramRows(tx as unknown as Db, and(
+      eq(s.trainerRelationships.id, linkId),
+      or(eq(s.trainerRelationships.trainerId, userId), eq(s.trainerRelationships.traineeId, userId)),
+    )!)
+    if (!r) throw new NotFoundError('Relationship')
+    const otherId = r.trainerId === userId ? r.traineeId : r.trainerId
+    const [other] = await tx.select().from(s.users).where(eq(s.users.id, otherId)).limit(1)
+    return programLink(r, other)
+  })
 }
 
 export async function listProgramLinks(db: Db, userId: string): Promise<ProgramLinks> {

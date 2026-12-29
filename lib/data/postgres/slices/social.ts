@@ -153,6 +153,12 @@ function senderOfRequestTo(friendshipId: string, userId: string): SQL {
   return sql`(SELECT requester_id FROM friendships WHERE id = ${friendshipId}::uuid AND addressee_id = ${userId}::uuid)`
 }
 
+/** The other end of a friendship `userId` is part of, whichever of the two asked. */
+function otherEndOfFriendship(friendshipId: string, userId: string): SQL {
+  return sql`(SELECT CASE WHEN requester_id = ${userId}::uuid THEN addressee_id ELSE requester_id END FROM friendships
+    WHERE id = ${friendshipId}::uuid AND (requester_id = ${userId}::uuid OR addressee_id = ${userId}::uuid))`
+}
+
 /** #4946. Remembers a no, for the 14 days. A later one moves the time forward. */
 async function recordDecline(tx: Tx, requesterId: string, recipientId: string): Promise<void> {
   const declinedAt = new Date()
@@ -258,7 +264,8 @@ export async function removeFriend(db: Db, friendshipId: string, userId: string)
   // #4702. The id names one row; every row between that pair goes, so a reverse row left by older
   // data cannot keep the ex-friend's access. A row the caller is not part of deletes nothing.
   await db.transaction(async tx => {
-    await lockUserRows(tx, userId, senderOfRequestTo(friendshipId, userId))
+    // #4877: both people, whoever asked: the programs links ended below are rows of both.
+    await lockUserRows(tx, userId, otherEndOfFriendship(friendshipId, userId))
     const [row] = await tx.select().from(s.friendships).where(and(
       eq(s.friendships.id, friendshipId),
       or(eq(s.friendships.requesterId, userId), eq(s.friendships.addresseeId, userId)),

@@ -152,6 +152,16 @@ describe.skipIf(!canRun)('programs-only links (#4877)', () => {
       expect((await links())[0].status).toBe('pending')
     })
 
+    it('does not let a friend of both accept for the receiver', async () => {
+      await befriend(STRANGER, SENDER)
+      await befriend(STRANGER, FRIEND)
+      await ask(SENDER, FRIEND)
+      const id = await linkId(SENDER, FRIEND)
+      expect((await patch(STRANGER, id, 'accept')).status).toBe(404)
+      await expect(repo.acceptProgramLink(id, STRANGER)).rejects.toMatchObject({ name: 'NotFoundError' })
+      expect((await links())[0].status).toBe('pending')
+    })
+
     it('is one way, and each direction is asked for and accepted on its own', async () => {
       await accepted()
       expect((await send(FRIEND, SENDER)).status).toBe(403)
