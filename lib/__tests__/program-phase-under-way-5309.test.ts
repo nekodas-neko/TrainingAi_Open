@@ -9,7 +9,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vites
 import { NextRequest } from 'next/server'
 import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { fixture, TODAY, TZ } from '@/lib/__tests__/helpers/program-fixture-5196'
-import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 
 const canRun = !!process.env.DATABASE_URL
 const U = randomUUID()
