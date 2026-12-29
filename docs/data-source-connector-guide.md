@@ -326,7 +326,7 @@ StressDaySeries { series: { t /* bucket midpoint, ms */, level /* −1..+1, nega
 ### 3h. Rest periods — **a span the person marked as resting or ill** (#3898; stored, no reader yet)
 
 ```ts
-// table source_rest_periods (lib/data/postgres/schema.ts: sourceRestPeriods) — no TS shape yet, nothing reads it
+// table source_rest_periods; written as SourceRestPeriodRow (lib/data/postgres/slices/source-notes.ts), nothing reads it
 { source, sourceRecordId, startDay, endDay | null, startAt | null, endAt | null,
   episodes: { at, tags: string[] }[], deletedAt | null }
 ```
@@ -340,7 +340,7 @@ StressDaySeries { series: { t /* bucket midpoint, ms */, level /* −1..+1, nega
 - **Stored, no reader yet.** The owner keeps all data (20 Nov) but uses the app's own check-in as the rest
   and illness signal (#3902), so no score, baseline or screen reads this table. A use is its own
   `type: tuning` proposal. Not to be confused with `rest_days`, the app's own rest days.
-- **Oura's mapping** (step 2 of #3898 writes it; the table only makes room): `rest_mode_period` →
+- **Oura's mapping** (`lib/oura/cloud/documents.ts`): `rest_mode_period` →
   `id` → `sourceRecordId`, `start_day`/`end_day`/`start_time`/`end_time` → `startDay`/`endDay`/`startAt`/`endAt`,
   `episodes` → `episodes`.
 - **Who else could fill it:** any source with an "ill", "rest" or "recovery" mode the person turns on.
@@ -348,7 +348,7 @@ StressDaySeries { series: { t /* bucket midpoint, ms */, level /* −1..+1, nega
 ### 3i. Day tags — **a tag or note at an instant or over a span** (#3898; stored, no reader yet)
 
 ```ts
-// table source_day_tags (lib/data/postgres/schema.ts: sourceDayTags) — no TS shape yet, nothing reads it
+// table source_day_tags; written as SourceDayTagRow (lib/data/postgres/slices/source-notes.ts), nothing reads it
 { source, sourceRecordId, startDay, endDay | null, startAt, endAt | null,
   tagCodes: string[], customName | null, comment | null, deletedAt | null }
 ```
@@ -360,9 +360,16 @@ StressDaySeries { series: { t /* bucket midpoint, ms */, level /* −1..+1, nega
 - **One shape holds both generations of Oura's tag**, so neither loses a field: the newer `enhanced_tag`
   (one code, an optional duration, a custom name, a comment) and the older `tag` (a day, one timestamp,
   free text, a list of codes). `tagCodes` is a list so the older tag's several codes fit.
-- **Ids are not guaranteed distinct across the two Oura collections.** The writer (step 2) must keep the
-  two from colliding on `sourceRecordId` (the newer tag supersedes the older one, so it wins a clash) and
-  must not rely on this table to tell them apart.
+- **Ids are not guaranteed distinct across the two Oura collections**, so each record id carries its
+  collection: `tag:<id>` and `enhanced_tag:<id>`.
+- **One entry, one live row.** The spec marks `tag` deprecated in favour of `enhanced_tag` and states no
+  relation between their ids, so an entry both list is matched by its instant, to the second. The
+  `enhanced_tag` row is kept; the `tag` row is not stored, or is tombstoned if it arrived first. A
+  deleted `enhanced_tag` still counts, so a deletion is not undone by the older collection.
+- **A tag time without an offset** is the person's wall clock: the writer applies their timezone.
+  `startDay` / `endDay` are Oura's own either way.
+- **The daily reconcile** tombstones a tag or rest period that a non-empty list for its days no longer
+  has. A span reaching past the days read is left to the delete webhook.
 - **`deletedAt`** is the tombstone: Oura can delete a tag. The writer sets it; nothing hard-deletes.
 - **Stored, no reader yet.** The tags would feed "what stressed me" (#2177) later, as its own proposal.
   `oura_tags` is the BLE-era, Oura-shaped table with no writer; it is left alone here.

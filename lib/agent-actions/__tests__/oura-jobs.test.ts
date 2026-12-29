@@ -18,8 +18,8 @@ import { AgentActionRequest, agentJobLosesData, runAgentJob, type AgentJobContex
 const OWNER = '00000000-0000-4000-8000-000000002859'
 const ctx = { repo: {} as AgentJobContext['repo'], userId: OWNER, tz: 'Australia/Brisbane' }
 const req = (job: string, params: unknown) => ({ job, actor: 'orchestrator', targetUserId: OWNER, params })
-const report = { dryRun: true, from: '2026-10-01', to: '2026-10-12', documents: {}, dropped: 0, workoutsTombstoned: 2, sessionsTombstoned: 1, forbidden: [], notShared: [], refusedDespiteGrant: [], stoppedEarly: null,
-  counts: { dailyRows: 12, bodyRows: 12, sleepWritten: 12, sleepSkippedOverlap: 0, sleepTombstoned: 0, workouts: 2, heartRatePoints: 3000 } }
+const report = { dryRun: true, from: '2026-10-01', to: '2026-10-12', documents: {}, dropped: 0, workoutsTombstoned: 2, sessionsTombstoned: 1, dayTagsTombstoned: 3, restPeriodsTombstoned: 1, failed: [], forbidden: [], notShared: [], refusedDespiteGrant: [], stoppedEarly: null,
+  counts: { dailyRows: 12, bodyRows: 12, sleepWritten: 12, sleepSkippedOverlap: 0, sleepTombstoned: 0, workouts: 2, heartRatePoints: 3000, dayTags: 5, restPeriods: 1 } }
 
 describe('oura-cloud-backfill (#2859)', () => {
   beforeEach(() => {
@@ -62,7 +62,7 @@ describe('oura-cloud-backfill (#2859)', () => {
     expect('pending' in out.finish).toBe(true)
     release({ ok: true, report: { ...report, dryRun: false } })
     const finish = await (out.finish as { pending: Promise<unknown> }).pending
-    expect(finish).toEqual({ outcome: 'succeeded', affectedRows: 12 + 12 + 12 + 0 + 2 + 3000 + 2 + 1, daysMoved: 12, error: null })
+    expect(finish).toEqual({ outcome: 'succeeded', affectedRows: 12 + 12 + 12 + 0 + 2 + 3000 + 2 + 1 + 5 + 1 + 3 + 1, daysMoved: 12, error: null })
   })
 
   it('refuses a backwards range before starting anything', async () => {

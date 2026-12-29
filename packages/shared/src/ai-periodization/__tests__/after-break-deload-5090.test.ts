@@ -1,5 +1,6 @@
 // #5090 (owner, 23 Dec): missed reps and hard sets from before a break of 14 days or more no longer
-// count towards suggesting a deload. Loads and phase moves keep reading what they read.
+// count towards suggesting a deload. Phase moves keep reading what they read.
+// #5292 (owner, 28 Dec): a lift's own figures, which set its load, follow the same rule.
 // #5136 (owner, 28 Dec): the plan prompt follows the same rule.
 import { describe, it, expect } from 'vitest'
 import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '../../date-utils'
@@ -103,13 +104,13 @@ describe('the emergency deload after a break (#5090)', () => {
     expect(emergencyDeloadTrigger(signals)?.kind).toBe('effort')
   })
 
-  it('away 20 days: nothing from before counts towards a deload, and the loads still read it', async () => {
+  it('away 20 days: nothing from before counts towards a deload, and the phase rules still read it', async () => {
     const signals = await read(repoWith([20, 27, 34]))
     expect(emergencyDeloadTrigger(signals)).toBeNull()
     expect(signals.deloadEvidence).toEqual({ rpeTrend: null, repCompletionRate: null })
     expect(signals.rpeTrend!.delta).toBeGreaterThan(2)
     expect(signals.repCompletionRate).toBeCloseTo(0.6, 6)
-    expect(signals.exercises[0].repCompletionRate).toBeCloseTo(0.6, 6)
+    expect(signals.exercises[0].repCompletionRate).toBeNull()
   })
 
   it('back from a break, the sessions since it count again', async () => {

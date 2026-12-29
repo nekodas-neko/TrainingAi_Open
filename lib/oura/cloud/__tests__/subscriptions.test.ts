@@ -77,7 +77,7 @@ describe('Oura webhook subscription renewal (#2859)', () => {
   it('subscribes to delete for exactly the types the webhook acts on', () => {
     const deletes = WANTED_SUBSCRIPTIONS.filter(w => w.eventType === 'delete').map(w => w.dataType)
     expect(deletes).toEqual([...OURA_DELETE_TYPES])
-    expect(deletes).toEqual(['sleep', 'workout', 'session'])
+    expect(deletes).toEqual(['sleep', 'workout', 'session', 'enhanced_tag', 'tag', 'rest_mode_period'])
   })
 
   it('does nothing on a second run', async () => {

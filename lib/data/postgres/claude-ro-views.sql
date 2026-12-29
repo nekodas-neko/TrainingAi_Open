@@ -1872,6 +1872,7 @@ SELECT
 FROM public.sleep_verdicts t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
+-- source_day_tags: withholding "comment", "custom_name"
 CREATE VIEW claude_ro.source_day_tags AS
 SELECT
   t.id,
@@ -1883,8 +1884,6 @@ SELECT
   t.start_at,
   t.end_at,
   t.tag_codes,
-  t.custom_name,
-  t.comment,
   t.deleted_at,
   t.created_at,
   t.updated_at
@@ -2631,7 +2630,9 @@ SELECT * FROM (VALUES
   ('assistant_keys', 'key_hash'),
   ('feedback_submissions', 'screenshot_data'),
   ('saved_meals', 'image_data_uri'),
-  ('food_items', 'image_data_uri')
+  ('food_items', 'image_data_uri'),
+  ('source_day_tags', 'comment'),
+  ('source_day_tags', 'custom_name')
 ) AS t(table_name, column_name);
 
 DO $$

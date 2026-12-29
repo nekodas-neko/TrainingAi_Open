@@ -21,11 +21,11 @@ export const OURA_API_BASE = 'https://api.ouraring.com'
  * and the ring battery reads as not shared until the user connects again. `stress` is not in the spec
  * either: Oura refused `daily_resilience` under every scope we guessed (`daily`, then `heart_health`)
  * with "Token is not authorized access stress scope", so it is asked for on the same precedent
- * (#3873, owner yes 19 Nov). Whether Oura's consent screen accepts it is known only from a real
- * connect; if it refuses, removing it restores the old list. A grant stored before it lacks it, and
- * resilience is skipped as not shared, not reported. `email` and `tag` are asked for too (owner, 20 Nov:
- * every permission Oura offers, so the one reconnect #3873 needs covers whatever is used later). Nothing
- * reads either yet: tags and rest mode are fetched in a later batch, and the email is never read or stored.
+ * (#3873, owner yes 19 Nov). A real connect on 28 Dec 2026 was granted `stress` and `tag`, and
+ * resilience arrives. A grant stored before `stress` was asked for lacks it, and resilience is
+ * skipped as not shared, not reported. `email` and `tag` are asked for too (owner, 20 Nov: every
+ * permission Oura offers). `tag` covers the tags, which are stored with no reader yet (#3898); the
+ * email is never read or stored.
  * A change here reaches a user only on their next connect.
  *
  * `personal` is kept although nothing stores what it shares (age, sex, height, weight; #3081). The

@@ -16,8 +16,8 @@ import { OuraUnavailableError } from './client'
 import { ouraOAuthConfig, type OuraOAuthConfig } from './config'
 import { describeRefusal, fetchOuraDocuments, fetchOuraHeartRate, fetchOuraRingBattery, OuraForbiddenError, OuraRateLimitedError, OuraUnauthorizedError } from './data'
 import { markRingBatteryRefused } from './ring-battery-backoff'
-import { isOuraTypeShared, mapHeartRateRows, mapOuraDocuments, mapRingBatteryRows, OURA_DOCUMENT_TYPE_NAMES, type OuraDocument, type OuraDocumentType, type OuraSeriesType } from './documents'
-import { NO_WRITES, plannedCounts, reattributeAfterHeartRate, refreshStillRhrAfterHeartRate, writeOuraCloudData, type OuraBatteryStore, type OuraCloudWriteCounts, type OuraCloudWriter, type OuraWorkoutHrReattribute } from './ingest'
+import { isOuraEntryType, isOuraTypeShared, mapHeartRateRows, mapOuraDocuments, mapRingBatteryRows, ouraTagRecordId, OURA_DOCUMENT_TYPE_NAMES, OURA_ENTRY_SOURCE, type OuraDocument, type OuraDocumentType, type OuraEntryType, type OuraSeriesType } from './documents'
+import { NO_WRITES, plannedCounts, reattributeAfterHeartRate, refreshStillRhrAfterHeartRate, writeOuraCloudData, writeOuraCloudEntries, type OuraBatteryStore, type OuraCloudWriteCounts, type OuraCloudWriter, type OuraWorkoutHrReattribute } from './ingest'
 import { stampOuraData } from './freshness'
 import { stillRhrRefresher, type StillRhrRefresh } from './still-rhr'
 import { reportOuraCloudIssue } from './report'
@@ -50,9 +50,9 @@ export interface OuraBackfillOptions {
   /** The user's timezone: day boundaries for the heart-rate window. */
   tz: string
   /**
-   * #3087, #3153: tombstone a stored workout or session on a day whose list of that type was read
-   * completely when Oura's list for that day no longer has it: the catch-up for a missed `workout`
-   * or `session` delete event. The daily reconcile sets it, and so does the `oura-cloud-backfill` agent
+   * #3087, #3153, #3898: tombstone a stored workout, session, tag or rest period on a day whose
+   * list of that type was read completely when Oura's list for that day no longer has it: the
+   * catch-up for a missed delete event. The daily reconcile sets it, and so does the `oura-cloud-backfill` agent
    * job (#3389). On a dry run nothing is written and the report counts what would be tombstoned.
    */
   tombstoneAbsent?: boolean
@@ -78,6 +78,11 @@ export interface OuraBackfillReport {
   workoutsTombstoned: number
   /** #3153: stored sessions tombstoned the same way (on a dry run, would be). */
   sessionsTombstoned: number
+  /** #3898: stored tags and rest periods tombstoned the same way (on a dry run, would be). */
+  dayTagsTombstoned: number
+  restPeriodsTombstoned: number
+  /** #3898: tag or rest-mode reads and writes that failed. The rest of the run went on. */
+  failed: string[]
   /** Types Oura refused (403: membership or consent), and why the run stopped early, if it did. */
   forbidden: string[]
   /**
@@ -134,8 +139,8 @@ export function validBackfillRange(from: string, to: string): boolean {
 }
 
 /** The types whose rows the reconcile tombstones when a whole read of their day no longer lists them. */
-type AbsentTombstoneType = 'workout' | 'session'
-const isAbsentTombstoneType = (t: OuraDocumentType): t is AbsentTombstoneType => t === 'workout' || t === 'session'
+type AbsentTombstoneType = 'workout' | 'session' | OuraEntryType
+const isAbsentTombstoneType = (t: OuraDocumentType): t is AbsentTombstoneType => t === 'workout' || t === 'session' || isOuraEntryType(t)
 
 /**
  * How long a read waits for the one ahead of it before going anyway. A read that never ends (its
@@ -190,7 +195,7 @@ async function readOuraCloud(deps: OuraBackfillDeps, userId: string, opts: OuraB
   const granted = await getOuraGrantedScopes(deps.repo, userId)
 
   const report: OuraBackfillReport = {
-    dryRun: opts.dryRun, from: opts.from, to: opts.to, documents: {}, dropped: 0, counts: NO_WRITES, workoutsTombstoned: 0, sessionsTombstoned: 0, forbidden: [], notShared: [], refusedDespiteGrant: [], stoppedEarly: null,
+    dryRun: opts.dryRun, from: opts.from, to: opts.to, documents: {}, dropped: 0, counts: NO_WRITES, workoutsTombstoned: 0, sessionsTombstoned: 0, dayTagsTombstoned: 0, restPeriodsTombstoned: 0, failed: [], forbidden: [], notShared: [], refusedDespiteGrant: [], stoppedEarly: null,
   }
   // Oura's 429 carries a Retry-After. A short one is waited out and the same request made again; a
   // long or missing one stops the run, and the stop is reported (`startOuraConnectBackfill`).
@@ -270,7 +275,9 @@ async function readOuraCloud(deps: OuraBackfillDeps, userId: string, opts: OuraB
         docs.push(...fresh)
         report.documents[type] = (report.documents[type] ?? 0) + fresh.length
         report.dropped += got.dropped
-        if (isAbsentTombstoneType(type) && got.complete && got.dropped === 0 && daysBetweenDateStrs(from, to) > 0) {
+        // #3898: for a tag or rest period an empty answer tombstones nothing.
+        if (isAbsentTombstoneType(type) && got.complete && got.dropped === 0 && daysBetweenDateStrs(from, to) > 0 &&
+            !(isOuraEntryType(type) && got.docs.length === 0)) {
           readWhole.push({ type, from, to: shiftDateStr(to, -1), keepIds: got.docs.flatMap(d => d.type === type ? [d.doc.id] : []) })
         }
       } catch (err) {
@@ -287,20 +294,43 @@ async function readOuraCloud(deps: OuraBackfillDeps, userId: string, opts: OuraB
           stop(err, why)
           break read
         }
+        // #3898: a fault on the person's own entries costs only that collection. A 429 is app-wide
+        // and still stops the run.
+        if (isOuraEntryType(type) && err instanceof OuraUnavailableError && !(err instanceof OuraRateLimitedError)) {
+          report.failed.push(type)
+          continue read
+        }
         if (stop(err)) break read
         throw err
       }
     }
   }
-  const writes = mapOuraDocuments(docs)
-  report.counts = opts.dryRun ? plannedCounts(writes) : await writeOuraCloudData(deps.repo, userId, writes, deps.rescore, deps.stillRhr)
-  // #2861: documents that landed count as data received; an empty read does not.
-  if (!opts.dryRun && opts.stampData !== false && docs.length > 0) await stampOuraData(deps.repo, userId)
+  const writes = mapOuraDocuments(docs, opts.tz)
+  if (opts.dryRun) report.counts = plannedCounts(writes)
+  else {
+    report.counts = await writeOuraCloudData(deps.repo, userId, { ...writes, dayTags: [], restPeriods: [] }, deps.rescore, deps.stillRhr)
+    const entries = await writeOuraCloudEntries(deps.repo, userId, writes, readStartedAt)
+    report.counts = { ...report.counts, dayTags: entries.dayTags, restPeriods: entries.restPeriods }
+    report.failed.push(...entries.failed.map(e => e.message))
+  }
+  // #2861: documents that landed count as data received; an empty read does not. A tag or rest
+  // period is typed into the app, not sent by the ring, so it does not count.
+  if (!opts.dryRun && opts.stampData !== false && docs.some(d => !isOuraEntryType(d.type))) await stampOuraData(deps.repo, userId)
   if (opts.tombstoneAbsent) {
     for (const { type, ...whole } of readWhole) {
       const range = opts.dryRun ? { ...whole, readStartedAt, dryRun: true } : { ...whole, readStartedAt }
       if (type === 'workout') report.workoutsTombstoned += await deps.repo.tombstoneOuraWorkoutsAbsent(userId, range)
-      else report.sessionsTombstoned += await deps.repo.tombstoneOuraSessionsAbsent(userId, range)
+      else if (type === 'session') report.sessionsTombstoned += await deps.repo.tombstoneOuraSessionsAbsent(userId, range)
+      else {
+        try {
+          if (type === 'rest_mode_period') report.restPeriodsTombstoned += await deps.repo.tombstoneSourceRestPeriodsAbsent(userId, OURA_ENTRY_SOURCE, range)
+          else report.dayTagsTombstoned += await deps.repo.tombstoneSourceDayTagsAbsent(userId, OURA_ENTRY_SOURCE, {
+            ...range, idPrefix: ouraTagRecordId(type, ''), keepIds: range.keepIds.map(id => ouraTagRecordId(type, id)),
+          })
+        } catch {
+          report.failed.push(`${type} tombstone`)
+        }
+      }
     }
   }
 
@@ -392,6 +422,9 @@ export function reportBackfillGaps(userId: string, report: OuraBackfillReport): 
   }
   if (report.dropped > 0) {
     reportOuraCloudIssue('connect-backfill:dropped', `${report.dropped} documents or rows did not match the spec`, { userId })
+  }
+  if (report.failed.length > 0) {
+    reportOuraCloudIssue('connect-backfill:entries-failed', `not stored: ${report.failed.join(', ')}`, { userId })
   }
   const heartRateSkipped = report.stoppedEarly != null || report.notShared.includes('heartrate') ||
     report.forbidden.includes('heartrate') || report.refusedDespiteGrant.includes('heartrate')

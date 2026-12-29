@@ -277,7 +277,7 @@ function makeIngestFor(today: string, opts: { omit?: string[]; scored?: string[]
       }))),
     upsertOuraSessions: vi.fn(async () => 0),
   })
-  const empty: OuraCloudWrites = { daily: [], body: [], sleep: [], deletedSleepIds: [], retypedSleepIds: [], workouts: [], sleepPeriods: [], cloudDaily: [], sessions: [] } as unknown as OuraCloudWrites
+  const empty: OuraCloudWrites = { daily: [], body: [], sleep: [], deletedSleepIds: [], retypedSleepIds: [], workouts: [], sleepPeriods: [], cloudDaily: [], sessions: [], dayTags: [], restPeriods: [] } as unknown as OuraCloudWrites
   const write = (w: Partial<OuraCloudWrites>) =>
     writeOuraCloudData(ctx.repo as unknown as Parameters<typeof writeOuraCloudData>[0], 'u1', { ...empty, ...w }, target)
   const sleepDoc = (date: string) => write({ sleep: [{ date } as unknown as OuraCloudWrites['sleep'][number]] })
@@ -560,7 +560,7 @@ describe("a readiness document's contributors (#3905)", () => {
     const started: Promise<void>[] = []
     const target = { ...c.target, deferReadiness: (job: () => Promise<void>) => { events.push('job'); started.push(job()) } }
     vi.mocked(c.repo.upsertOuraSessions).mockImplementation(async () => { events.push('last write'); return 0 })
-    const empty = { daily: [], body: [], sleep: [], deletedSleepIds: [], retypedSleepIds: [], workouts: [], sleepPeriods: [], cloudDaily: [], sessions: [] }
+    const empty = { daily: [], body: [], sleep: [], deletedSleepIds: [], retypedSleepIds: [], workouts: [], sleepPeriods: [], cloudDaily: [], sessions: [], dayTags: [], restPeriods: [] }
     const docs = {
       sleep: { ...empty, sleep: [{ date: today }] },
       readiness: {
