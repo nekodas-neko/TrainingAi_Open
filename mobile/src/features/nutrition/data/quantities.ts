@@ -73,10 +73,10 @@ export function applyTypedQuantity(
   unit: QtyUnit,
   servingSizeG: number | null | undefined,
   current: number,
-): { text: string; quantity: number; problem: string | null } {
+): { text: string; quantity: number; problem?: string } {
   const problem = quantityProblem(raw, unit, servingSizeG);
   const next = problem ? null : qtyFromInput(finishedAmount(raw), unit, servingSizeG);
-  return { text: raw, quantity: next ?? current, problem };
+  return { text: raw, quantity: next ?? current, ...(problem ? { problem } : {}) };
 }
 
 // What a quantity box shows: the typed text while the quantity and unit are still the ones that text

@@ -290,8 +290,16 @@ test('a refused edit amount reads as a sentence, not the schema issue list (#433
 test('the edit-serving amount is checked against the store limits before any write (#4336)', async () => {
   const { editedServings } = await import('../src/features/nutrition/data/quantities.ts');
   assert.deepEqual(editedServings('1,5'), { quantity: 1.5, error: null });
-  for (const raw of ['', '0', '0.', 'abc', '101', '0.001'])
-    assert.match(editedServings(raw).error ?? '', /^Enter an amount of servings between 0\.01 and 100\.$/, raw);
+  // #5343: each refusal says what is wrong, not the whole range every time.
+  for (const [raw, sentence] of [
+    ['', 'Enter an amount of servings.'],
+    ['abc', 'Enter a number, such as 14 or 1.5.'],
+    ['0', 'The smallest amount is 0.01 servings.'],
+    ['0.', 'The smallest amount is 0.01 servings.'],
+    ['0.001', 'The smallest amount is 0.01 servings.'],
+    ['101', 'The largest amount is 100 servings.'],
+  ])
+    assert.deepEqual(editedServings(raw), { quantity: null, error: sentence }, raw);
   assert.equal(editedServings('100').quantity, 100);
 });
 
