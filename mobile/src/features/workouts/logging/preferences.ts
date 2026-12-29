@@ -50,6 +50,33 @@ export function loadLabel(kg: string | number, unit: 'kg' | 'lb' = 'kg') {
   return `${tenths === 0 ? 0 : tenths} lb`;
 }
 
+/** "80 kg" when the lightest and heaviest read the same, else "80–85 kg": one unit, at the end. */
+export function loadRangeLabel(kgs: readonly number[], unit: 'kg' | 'lb' = 'kg') {
+  const low = loadLabel(Math.min(...kgs), unit);
+  const high = loadLabel(Math.max(...kgs), unit);
+  return low === high ? low : `${low.replace(/ (kg|lb)$/, '')}–${high}`;
+}
+
+/**
+ * #5346. A lift's load in one line of the day's history: its one weight, or the range when its sets
+ * differ. A bodyweight lift reads "BW", with what was added or (below zero) taken off by assistance.
+ */
+export function historyLoadLabel(
+  lift: { exerciseType: string | null; weightKg: number | null; setWeights: readonly number[] },
+  unit: 'kg' | 'lb' = 'kg',
+) {
+  const bodyweight = lift.exerciseType === 'bodyweight';
+  const kgs = lift.setWeights.length ? lift.setWeights : lift.weightKg === null ? [] : [lift.weightKg];
+  if (!kgs.length) return bodyweight ? 'BW' : '—';
+  if (!bodyweight) return loadRangeLabel(kgs, unit);
+  const low = Math.min(...kgs);
+  const high = Math.max(...kgs);
+  if (low === 0 && high === 0) return 'BW';
+  const signed = (kg: number) => `${kg > 0 ? '+' : ''}${loadLabel(kg, unit)}`;
+  if (loadLabel(low, unit) === loadLabel(high, unit)) return `BW ${signed(low)}`;
+  return low >= 0 ? `BW +${loadRangeLabel(kgs, unit)}` : `BW ${signed(low)} to ${signed(high)}`;
+}
+
 /**
  * An estimated 1RM as `oneRmText` reads it, in the unit the lift is logged in (#4223): a pound lift's
  * "13.75 kg" reads "30.3 lb", next to its sets. A kilogram lift, a bodyweight rep max and a missing

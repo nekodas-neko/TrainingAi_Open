@@ -22,6 +22,7 @@ export function NumericStepper({
   hideLabel = false,
   onBlur,
   unit,
+  error,
 }: {
   label: string;
   accessibilityLabel?: string;
@@ -37,6 +38,8 @@ export function NumericStepper({
   onBlur?: () => void;
   /** Shown after the number in the inline form, so a bare "60" says what it counts. */
   unit?: string;
+  /** Why the typed text cannot be used; drawn under the box. Not used by the inline form. */
+  error?: string;
 }) {
   const { theme } = useTheme();
   const number = Number(value.trim().replace(',', '.'));
@@ -103,6 +106,7 @@ export function NumericStepper({
         label={label}
         accessibilityLabel={accessibilityLabel}
         value={value}
+        error={error}
         onChangeText={onChange}
         onBlur={onBlur}
         editable={!disabled}

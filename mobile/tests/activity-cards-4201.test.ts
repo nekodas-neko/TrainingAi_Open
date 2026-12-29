@@ -72,7 +72,7 @@ test('the step-target line and bar appear only with a target', () => {
 
 test('the HR card shows average, max, calories, the chart on zone bands, and zone minutes', () => {
   const hr = build({ hr: hrWindow }).heartRate!;
-  assert.deepEqual(hr.tiles.map((t) => t.label), ['Average', 'Max', 'Calories']);
+  assert.deepEqual(hr.tiles.map((t) => t.label), ['Average', 'Max', 'Calories (est.)']);
   assert.equal(hr.chart!.axisLabels[0], '0');
   assert.ok(hr.chart!.bands.length > 0);
   assert.ok(hr.chart!.bands.every((b) => b.from >= hr.chart!.domain[0] && b.to <= hr.chart!.domain[1]));
@@ -163,7 +163,7 @@ const hrLabels = (c: ReturnType<typeof screen>) => c.heartRate!.tiles.map((t) =>
 test('screen wiring: weight, birth date and sex together give Calories', () => {
   assert.deepEqual(doneScreenInputs({ profile: { user }, latestWeightKg: 70, now }).profile,
     { heightCm: 170, sex: 'male', ageYears: 39, weightKg: 70 });
-  assert.deepEqual(hrLabels(screen({ profile: { user }, latestWeightKg: 70, now })), ['Average', 'Max', 'Calories']);
+  assert.deepEqual(hrLabels(screen({ profile: { user }, latestWeightKg: 70, now })), ['Average', 'Max', 'Calories (est.)']);
 });
 
 test('screen wiring: no cached weight gives no Calories', () => {

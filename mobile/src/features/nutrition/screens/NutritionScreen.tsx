@@ -26,7 +26,6 @@ import {
   Icon,
   IconButton,
   ListRow,
-  Notice,
   NumericStepper,
   PageLayout,
   Picker,
@@ -54,7 +53,9 @@ import { MacroLine, MealMacroLine, NutritionStatus } from '../components/Nutriti
 import { foodAmount } from '../data/display';
 import { parseDecimalInput } from '../../../shared/decimal-input';
 import { saveErrorMessage } from '../data/food-values';
-import { editedServings } from '../data/quantities';
+import { editedServings, scaleLimits } from '../data/quantities';
+import { amountProblem, finishedAmount } from '../../../shared/amount-problem';
+import { amountToShow } from '@trainingai/shared/nutrition/quantity-bounds';
 import { NutritionEnergyCard } from '../components/NutritionEnergyCard';
 import { NutritionSettings, NutritionTargets } from '../components/NutritionSettings';
 import { RecipesSheet } from '../components/RecipesSheet';
@@ -172,7 +173,6 @@ function NutritionScreenImpl({
   const [library, setLibrary] = useState(false);
   const [edit, setEdit] = useState<FoodLog | null>(null);
   const [quantity, setQuantity] = useState('1');
-  const [quantityError, setQuantityError] = useState<string | null>(null);
   const [bucket, setBucket] = useState('');
   const undo = useUndo();
   const reduced = useReducedMotion();
@@ -250,8 +250,7 @@ function NutritionScreenImpl({
   }
   function openFood(log: FoodLog) {
     setEdit(log);
-    setQuantity(String(log.quantityMultiplier));
-    setQuantityError(null);
+    setQuantity(String(amountToShow(log.quantityMultiplier)));
     setBucket(log.mealTypeId);
   }
   async function removeFood(logs: FoodLog[]) {
@@ -386,6 +385,16 @@ function NutritionScreenImpl({
       </Card>
     );
   });
+  // #5343. The edit sheet's amount. A box left as it opened saves the stored quantity, not the
+  // rounded figure shown for it (#5344).
+  const untouched = !!edit && quantity === String(amountToShow(edit.quantityMultiplier));
+  const typedServings = editedServings(quantity);
+  const editProblem = untouched ? null : typedServings.error;
+  const editAmount = untouched ? edit!.quantityMultiplier : typedServings.quantity;
+  const groupProblem = groupEdit
+    ? amountProblem(groupScale, scaleLimits(groupEdit.map((x) => x.quantityMultiplier), 'times'))
+    : null;
+  const scale = parseDecimalInput(finishedAmount(groupScale)) ?? 0;
   return (
     <PageLayout
       fillBottom
@@ -634,27 +643,24 @@ function NutritionScreenImpl({
               min={QUANTITY_MULTIPLIER_MIN}
               max={QUANTITY_MULTIPLIER_MAX}
               step={0.5}
-              onChange={(raw) => {
-                setQuantity(raw);
-                setQuantityError(null);
-              }}
+              error={editProblem ?? undefined}
+              onChange={setQuantity}
             />
-            {quantityError && <Notice title="Check the amount" message={quantityError} error />}
             <Picker
               label="Meal group"
               value={bucket}
               options={n.view.mealTypes.map((mt) => ({ value: mt.id, label: mt.name }))}
               onChange={setBucket}
             />
-            <MacroLine value={edit.foodItem} portion={parseDecimalInput(quantity.replace(/[.,]$/, '')) ?? 0} />
+            {!editProblem && <MacroLine value={edit.foodItem} portion={editAmount ?? 0} />}
             <Stack direction="row">
               <AppButton
                 title="Save"
+                disabled={editAmount === null}
                 onPress={() => {
-                  const edited = editedServings(quantity);
-                  if (edited.quantity === null) return setQuantityError(edited.error);
+                  if (editAmount === null) return;
                   void change(`log:${edit.id}`, async () => {
-                    await n.store!.editLog(edit, edited.quantity, bucket);
+                    await n.store!.editLog(edit, editAmount, bucket);
                     setEdit(null);
                   });
                 }}
@@ -662,12 +668,12 @@ function NutritionScreenImpl({
               <AppButton
                 title="Duplicate"
                 variant="secondary"
+                disabled={editAmount === null}
                 onPress={() => {
-                  const edited = editedServings(quantity);
-                  if (edited.quantity === null) return setQuantityError(edited.error);
+                  if (editAmount === null) return;
                   void change(`log:${edit.id}`, async () => {
                     await n.store!.logFoods(
-                      [{ ...edit.foodItem, quantityMultiplier: edited.quantity }],
+                      [{ ...edit.foodItem, quantityMultiplier: editAmount }],
                       date,
                       bucket,
                     );
@@ -700,6 +706,7 @@ function NutritionScreenImpl({
               min={QUANTITY_MULTIPLIER_MIN}
               max={QUANTITY_MULTIPLIER_MAX}
               step={0.5}
+              error={groupProblem ?? undefined}
               onChange={setGroupScale}
             />
             <Picker
@@ -708,12 +715,13 @@ function NutritionScreenImpl({
               options={n.view.mealTypes.map((mt) => ({ value: mt.id, label: mt.name }))}
               onChange={setBucket}
             />
-            <MacroLine value={totals(groupEdit)} portion={Number(groupScale)} />
+            {!groupProblem && <MacroLine value={totals(groupEdit)} portion={scale} />}
             <AppButton
               title="Save meal portion"
+              disabled={!!groupProblem}
               onPress={() =>
                 void change(`group:${groupKey(groupEdit)}`, async () => {
-                  await n.store!.editGroup(groupEdit, Number(groupScale), bucket);
+                  await n.store!.editGroup(groupEdit, scale, bucket);
                   setGroupEdit(null);
                 })
               }
@@ -721,12 +729,13 @@ function NutritionScreenImpl({
             <AppButton
               title="Duplicate meal"
               variant="secondary"
+              disabled={!!groupProblem}
               onPress={() =>
                 void change(`group:${groupKey(groupEdit)}`, async () => {
                   await n.store!.logFoods(
                     groupEdit.map((log) => ({
                       ...log.foodItem,
-                      quantityMultiplier: log.quantityMultiplier * Number(groupScale),
+                      quantityMultiplier: log.quantityMultiplier * scale,
                     })),
                     date,
                     bucket,

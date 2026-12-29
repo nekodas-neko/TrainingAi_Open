@@ -25,6 +25,7 @@ const special: Record<string, string> = {
   takeStaleDraft: `() => false`,
   logOnceThenClose: `() => async () => {}`,
   pressLock: `() => async () => {}`,
+  useAmountBlocked: `() => [false, () => {}]`,
   energySpec: `() => ({})`,
   randomUUID: `() => 'made-up-id'`,
   failureNotice: `(notice) => notice`,

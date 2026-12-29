@@ -83,9 +83,12 @@ export type ActivityCards = {
   steps: { value: string; source: string; target: { pct: number; line: string } | null } | null;
   /** Time, Distance, Pace: only the ones with a value. */
   tiles: CardTile[];
-  heartRate: { tiles: CardTile[]; chart: HrChart | null; zones: ZoneLegend[] | null } | null;
+  heartRate: { tiles: CardTile[]; chart: HrChart | null; zones: ZoneLegend[] | null; note: string | null } | null;
   stepRate: { avgSpm: number; series: CadenceSeriesPoint[] } | null;
 };
+
+export const CALORIES_ESTIMATE_NOTE =
+  'This estimate uses heart rate. The saved one uses the activity and time, so it can differ.';
 
 export function activityCards(input: {
   typeLabel: string;
@@ -120,7 +123,10 @@ export function activityCards(input: {
   const hrTiles: CardTile[] = [];
   if (summary.avgHr != null) hrTiles.push({ label: 'Average', value: formatCount(summary.avgHr), unit: 'bpm' });
   if (summary.maxHr != null) hrTiles.push({ label: 'Max', value: formatCount(summary.maxHr), unit: 'bpm' });
-  if (summary.kcal != null && summary.kcal > 0) hrTiles.push({ label: 'Calories', value: formatCount(summary.kcal), unit: 'kcal' });
+  // #5345. From heart rate. The server works out its own figure from the activity and its time when
+  // this is saved, so the two can differ and the card says which this is.
+  const estimate = summary.kcal != null && summary.kcal > 0;
+  if (estimate) hrTiles.push({ label: 'Calories (est.)', value: formatCount(summary.kcal), unit: 'kcal' });
   const chart = summary.hrSeries ? hrChart(summary.hrSeries, summary.zones, session.startMs, session.endMs) : null;
   const zones = zoneLegend(summary.timeInZoneSec);
 
@@ -140,7 +146,10 @@ export function activityCards(input: {
         }
       : null,
     tiles,
-    heartRate: hrTiles.length || chart || zones ? { tiles: hrTiles, chart, zones } : null,
+    heartRate:
+      hrTiles.length || chart || zones
+        ? { tiles: hrTiles, chart, zones, note: estimate ? CALORIES_ESTIMATE_NOTE : null }
+        : null,
     stepRate:
       summary.cadenceSpm != null && summary.cadenceSeries && summary.cadenceSeries.length > 1
         ? { avgSpm: Math.round(summary.cadenceSpm), series: summary.cadenceSeries }
