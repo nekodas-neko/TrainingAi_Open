@@ -29,7 +29,10 @@ import { savedForm } from '../../workouts/data/draft-rules.ts';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { foodSchema, type SavedMeal, type Scan } from '../data/models';
 import { useNutrition } from '../data/NutritionProvider';
-import { ingredientAmountLabel } from '../data/quantities';
+import { ingredientAmountLabel, scaleLimits } from '../data/quantities';
+import { amountProblem, finishedAmount } from '../../../shared/amount-problem';
+import { useAmountBlocked } from '../../../shared/amount-blocked';
+import { parseDecimalInput } from '../../../shared/decimal-input';
 import { QuantityStepper } from './QuantityStepper';
 import { recipeDuplicate, recipeTotals, scanRecipe } from '../data/recipes';
 import { IngredientPicker } from './IngredientPicker';
@@ -141,6 +144,16 @@ export function RecipesSheet({
     return food ? [{ ...item, food }] : [];
   });
   const aggregate = recipeTotals(d.items, known);
+  // #5343. An ingredient box holds text that cannot be saved.
+  const [amountBlocked, onAmountProblem] = useAmountBlocked();
+  // Why the typed portions cannot be logged.
+  const portionsProblem = selected
+    ? amountProblem(
+        portions,
+        scaleLimits(selected.items.map((i) => i.quantityMultiplier), 'portions', selected.servings),
+      )
+    : null;
+  const portionCount = parseDecimalInput(finishedAmount(portions)) ?? 0;
   // #4431. One write per press: a second tap before the first resolves does nothing.
   const lock = useRef(pressLock()).current;
   const save = (force = false) => lock(() => saveNow(force), 'editor');
@@ -311,7 +324,7 @@ export function RecipesSheet({
               <AppButton
                 title="Save meal"
                 busy={busy}
-                disabled={!draft.ready || !d.name.trim() || !d.items.length}
+                disabled={!draft.ready || !d.name.trim() || !d.items.length || amountBlocked}
                 onPress={() => void save()}
               />
             </Stack>
@@ -406,13 +419,11 @@ export function RecipesSheet({
                 </Stack>
                 <QuantityStepper
                   label={`${item.food.name} grams`}
-                  shown={String(Math.round(item.food.servingSizeG * item.quantityMultiplier))}
                   quantity={item.quantityMultiplier}
                   unit="g"
                   servingSizeG={item.food.servingSizeG}
-                  min={0.1}
-                  max={5000}
                   step={5}
+                  onProblem={onAmountProblem}
                   onQuantity={(q) =>
                     draft.setValue({
                       ...d,
@@ -580,7 +591,9 @@ export function RecipesSheet({
                 style={{ height: theme.sizes.chartHeight * 2, borderRadius: theme.radii.card }}
               />
             )}
-            <MacroLine value={selected.totals} portion={Number(portions) / selected.servings} />
+            {!portionsProblem && (
+              <MacroLine value={selected.totals} portion={portionCount / selected.servings} />
+            )}
             <AppText variant="caption" tone="muted">
               One portion is 1/{selected.servings} of the whole recipe.
             </AppText>
@@ -590,6 +603,7 @@ export function RecipesSheet({
               min={0.25}
               max={50}
               step={0.5}
+              error={portionsProblem ?? undefined}
               onChange={setPortions}
             />
             <Picker
@@ -600,13 +614,13 @@ export function RecipesSheet({
             />
             <AppButton
               title="Log meal"
-              disabled={!bucket}
+              disabled={!bucket || !!portionsProblem}
               busy={busy}
               onPress={() =>
                 void lock(async () => {
                   setBusy(true);
                   try {
-                    await onLog(selected, bucket, Number(portions));
+                    await onLog(selected, bucket, portionCount);
                     setSelected(null);
                   } catch (failure) {
                     setError(failureNotice('Could not log this meal.', failure));
@@ -622,7 +636,7 @@ export function RecipesSheet({
                 title={item.foodItem.name}
                 subtitle={ingredientAmountLabel(
                   item.foodItem.servingSizeG,
-                  (item.quantityMultiplier / selected.servings) * Number(portions),
+                  (item.quantityMultiplier / selected.servings) * portionCount,
                 )}
               />
             ))}

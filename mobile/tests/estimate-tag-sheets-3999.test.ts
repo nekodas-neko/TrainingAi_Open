@@ -61,9 +61,9 @@ test('Log Food: the review lists the mark, and new grams drop it', async () => {
   world.preset = { step: 'review', ingredients: [made('Made-up sauce')] };
   await draw(FoodLogger, { date: '2026-10-11', onRecipes: () => {} });
   assert.equal(names.get('Made-up sauce'), true);
-  await change('Made-up sauce grams', 'onChange', '100');
+  await change('Made-up sauce grams', 'onValue', 100);
   assert.equal(names.get('Made-up sauce'), true, 'the same weight is no change');
-  await change('Made-up sauce grams', 'onChange', '80');
+  await change('Made-up sauce grams', 'onValue', 80);
   assert.equal(world.draft.ingredients[0].weightG, 80);
   assert.equal(names.get('Made-up sauce'), undefined);
 });

@@ -37,6 +37,7 @@ export const dom = await loadDom([
   },
   { from: src('components/FoodLoggerFields.tsx'), to: stubs, specifiers: ['../../../shared/ui'] },
   { from: src('components/QuantityStepper.tsx'), to: stubs, specifiers: ['../../../shared/ui/NumericStepper'] },
+  { from: here('../../src/shared/ui/DecimalStepper.tsx'), to: stubs, specifiers: ['./NumericStepper'] },
 ]);
 const { FoodLogger } = await import(logger);
 export const { TYPED_COMMIT_MS } = await import(src('components/FoodLoggerFields.tsx'));

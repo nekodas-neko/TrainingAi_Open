@@ -1,6 +1,5 @@
 import { feedback } from '../../../integrations/feedback/haptics';
 import { decodeMealLabelScan } from '@trainingai/shared/nutrition/label-payload';
-import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
 import { heldIngredientsSchema, withWeight } from '../data/estimated-ingredient';
 import { IngredientName } from './IngredientName';
 import { logDayLabel, logFoodTitle } from '../data/log-food-copy';
@@ -20,7 +19,7 @@ import {
   Disclosure,
   Grid,
   ListRow,
-  NumericStepper,
+  DecimalStepper,
   Picker,
   ProgressBar,
   SegmentedControl,
@@ -51,6 +50,8 @@ import {
   type Scan,
 } from '../data/models';
 import { numberFromTyped } from '../../../shared/decimal-input';
+import { useAmountBlocked } from '../../../shared/amount-blocked';
+import { REVIEW_INGREDIENT_GRAMS } from '../data/ingredient-grams';
 import { type QtyUnit } from '../data/quantities';
 import { QuantityStepper } from './QuantityStepper';
 import { draftTotals, ingredientItems, sharedMealDraft } from '../data/recipes';
@@ -271,6 +272,8 @@ export function FoodLogger({
   const heldMealQuery = useRef('');
   const [unit, setUnit] = useState<QtyUnit>('serving');
   const [chipEpoch, setChipEpoch] = useState(0);
+  // #5343. An amount box holds text that cannot be logged: the sheet's buttons wait for it.
+  const [amountBlocked, onAmountProblem] = useAmountBlocked();
   const [barcode, setBarcode] = useState('');
   const [scanner, setScanner] = useState(false);
   const candidates = d.scanCandidates;
@@ -705,7 +708,7 @@ export function FoodLogger({
               <AppButton
                 title={d.step === 'review' ? 'Next' : 'Log food'}
                 busy={busy}
-                disabled={!draft.ready}
+                disabled={!draft.ready || amountBlocked}
                 onPress={() => {
                   if (d.step === 'review') {
                     try {
@@ -842,6 +845,7 @@ export function FoodLogger({
               <AppButton
                 title="Save shared recipe to My foods"
                 variant="surface"
+                disabled={amountBlocked}
                 onPress={() =>
                   void saveRecipeLock(async () => {
                   try {
@@ -885,20 +889,23 @@ export function FoodLogger({
                 {d.ingredients.map((ingredient, index) => (
                   <Stack key={index}>
                     <IngredientName variant="label" text={ingredient.name} estimated={ingredient.estimated} />
-                    <NumericStepper
+                    <DecimalStepper
                       label={`${ingredient.name} grams`}
-                      value={String(ingredient.weightG)}
-                      min={0.1}
-                      max={5000}
+                      value={ingredient.weightG}
+                      min={REVIEW_INGREDIENT_GRAMS.min}
+                      max={REVIEW_INGREDIENT_GRAMS.max}
                       step={5}
-                      onChange={(weight) => {
+                      limits={REVIEW_INGREDIENT_GRAMS}
+                      onProblem={onAmountProblem}
+                      onValue={(weight) => {
+                        if (weight == null) return;
                         flushTyped();
                         const cur = latestDraft.current.value;
                         // #5331. A total typed just before ends the ingredient list: nothing left
                         // to weigh, and an empty list would total zero.
                         if (!cur.ingredients[index]) return;
                         const ingredients = cur.ingredients.map((item, i) =>
-                          i === index ? withWeight(item, Number(weight)) : item,
+                          i === index ? withWeight(item, weight) : item,
                         );
                         const computed = draftTotals(cur.scanSource, ingredients);
                         update({
@@ -966,18 +973,12 @@ export function FoodLogger({
             <QuantityStepper
               key={`${unit}:${chipEpoch}`}
               label={unit === 'g' ? 'Grams' : 'Servings'}
-              shown={
-                unit === 'g'
-                  ? String(Number(d.quantity) * numberFromTyped(d.fields.servingSizeG ?? ''))
-                  : d.quantity
-              }
               quantity={Number(d.quantity)}
               unit={unit}
               servingSizeG={numberFromTyped(d.fields.servingSizeG ?? '')}
-              min={QUANTITY_MULTIPLIER_MIN}
-              max={unit === 'g' ? 5000 : QUANTITY_MULTIPLIER_MAX}
               step={unit === 'g' ? 5 : 0.5}
               onQuantity={(q) => update({ quantity: String(q) })}
+              onProblem={onAmountProblem}
             />
             <Stack direction="row" wrap>
               {[0.5, 1, 1.5, 2].map((q) => (
@@ -996,7 +997,9 @@ export function FoodLogger({
             <AppText variant="caption" tone="muted">
               {logDayLabel(date, n.today)}
             </AppText>
-            {date === n.today &&
+            {/* No preview while the box holds an amount that will not be logged. */}
+            {!amountBlocked &&
+              date === n.today &&
               n.view.totals &&
               energy.data?.balance?.budgetKcal != null &&
               (() => {
@@ -1019,7 +1022,7 @@ export function FoodLogger({
                   </Card>
                 );
               })()}
-            <MacroLine value={amount.value} portion={amount.portion} />
+            {!amountBlocked && <MacroLine value={amount.value} portion={amount.portion} />}
           </>
         )}
       </Sheet>

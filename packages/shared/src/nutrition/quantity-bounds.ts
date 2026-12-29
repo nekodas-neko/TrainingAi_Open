@@ -2,11 +2,28 @@
 // the sync push (`pushMutations`) and the saved-meal validator all refuse a value outside it, and the
 // look-alike merge (`food-merge.ts`) must not write one, since a log stored out of range is dead-lettered
 // by the push the next time a device edits it.
+import { roundTo } from '../stats'
+
 export const QUANTITY_MULTIPLIER_MIN = 0.01
 export const QUANTITY_MULTIPLIER_MAX = 100
 
 export const quantityMultiplierInRange = (q: unknown): q is number =>
   typeof q === 'number' && q >= QUANTITY_MULTIPLIER_MIN && q <= QUANTITY_MULTIPLIER_MAX
+
+/**
+ * #5344. A stored quantity as an amount box shows it: grams when `servingG` is the food's serving,
+ * servings when it is left at 1. A quantity is typed to four places, so 14 g of a 50 g serving
+ * comes back as 14.000000000000002. This is the shortest amount (0 to 4 places) that stores as the
+ * same quantity. For the box only: what is saved stays the quantity.
+ */
+export function amountToShow(quantity: number, servingG = 1): number {
+  const exact = quantity * servingG
+  for (let places = 0; places < 4; places++) {
+    const shown = roundTo(exact, places)
+    if (roundTo(shown / servingG, 4) === roundTo(quantity, 4)) return shown
+  }
+  return roundTo(exact, 4)
+}
 
 /**
  * #4319. Whether an ingredient of `weightG` is at least the smallest quantity the write accepts when

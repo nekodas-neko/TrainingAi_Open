@@ -25,7 +25,8 @@ export const Icon = () => null;
 export const ListRow = () => null;
 export const Picker = () => null;
 export const ProgressBar = () => null;
-export const SegmentedControl = () => null;
+export const SegmentedControl = ({ options = [], onChange }: Props) =>
+  h('div', null, options.map((o: Props) => h('button', { key: o.value, onClick: () => onChange(o.value) }, o.label)));
 export const StatusIndicator = ({ error }: Props) => (error ? h('p', { role: 'status' }, error) : null);
 export const TargetBars = () => null;
 export const IngredientName = () => null;
@@ -41,7 +42,16 @@ const input = ({ label, value, onChangeText }: Props) =>
     onChange: (e: { target: { value: string } }) => onChangeText(e.target.value),
   });
 export const TextField = input;
-export const NumericStepper = ({ label, value, onChange }: Props) => input({ label, value, onChangeText: onChange });
+export const NumericStepper = ({ label, value, onChange, onBlur, error }: Props) =>
+  h('div', null,
+    h('input', {
+      'aria-label': label,
+      value,
+      onBlur,
+      onChange: (e: { target: { value: string } }) => onChange(e.target.value),
+    }),
+    error ? h('p', { 'data-error': label }, error) : null);
+export { DecimalStepper } from '../../src/shared/ui/DecimalStepper.tsx';
 
 export const useTheme = () => ({
   theme: { status: {}, colors: {}, macros: {}, spacing: {}, radii: {} },

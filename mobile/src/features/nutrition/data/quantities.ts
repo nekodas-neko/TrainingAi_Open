@@ -1,9 +1,9 @@
 export type QtyUnit = 'serving' | 'g';
 import { parseDecimalInput } from '../../../shared/decimal-input';
+import { amountProblem, finishedAmount } from '../../../shared/amount-problem';
 import {
   QUANTITY_MULTIPLIER_MAX,
   QUANTITY_MULTIPLIER_MIN,
-  quantityMultiplierInRange,
 } from '@trainingai/shared/nutrition/quantity-bounds';
 const round2 = (n: number) => Math.round(n * 100) / 100;
 // Four places, not two: on a 0.01 grid 14 g of a 1,000 g serving became 10 g (#4319).
@@ -31,21 +31,58 @@ export function ingredientAmountLabel(
   return `${servings} ${servings === 1 ? 'serving' : 'servings'}`;
 }
 
-// The box shows what was typed. The quantity follows only once the text is a finished amount in range,
-// so "0", "0." and "" on the way to "0.5" leave the last quantity standing instead of snapping back (#4336).
+// The smallest and largest a box takes, in the unit on screen. The store's limits are in servings.
+export function quantityLimits(unit: QtyUnit, servingSizeG: number | null | undefined) {
+  const serving = unit === 'g' ? (servingSizeG ?? 0) : 1;
+  return {
+    min: Math.ceil(QUANTITY_MULTIPLIER_MIN * serving * 100 - 1e-9) / 100,
+    max: QUANTITY_MULTIPLIER_MAX * serving,
+  };
+}
+
+/** The portions (or times) that keep every row of a meal, `rows` servings per `per`, in range. */
+export function scaleLimits(rows: number[], unit: string, per = 1) {
+  return {
+    min: Math.max(...rows.map((q) => (QUANTITY_MULTIPLIER_MIN * per) / q)),
+    max: Math.min(...rows.map((q) => (QUANTITY_MULTIPLIER_MAX * per) / q)),
+    unit,
+  };
+}
+
+/** #5343. Why the typed amount cannot be logged, in the box's unit, or null. */
+export function quantityProblem(
+  raw: string,
+  unit: QtyUnit,
+  servingSizeG: number | null | undefined,
+): string | null {
+  const serving = unit === 'g' ? (servingSizeG ?? 0) : 1;
+  if (!(serving > 0)) return 'This food has no serving size, so use Servings.';
+  return amountProblem(raw, {
+    unit: unit === 'g' ? 'g' : 'servings',
+    min: QUANTITY_MULTIPLIER_MIN * serving,
+    max: QUANTITY_MULTIPLIER_MAX * serving,
+    tooSmall: (n) => n <= 0 || round4(n / serving) < QUANTITY_MULTIPLIER_MIN,
+  });
+}
+
+// The box shows what was typed. The quantity follows only once the text is a usable amount, so "0",
+// "0." and "" on the way to "0.5" leave the last quantity standing instead of snapping back (#4336);
+// `problem` says why, and the button that would log it is off meanwhile (#5343).
 export function applyTypedQuantity(
   raw: string,
   unit: QtyUnit,
   servingSizeG: number | null | undefined,
   current: number,
-): { text: string; quantity: number } {
-  return { text: raw, quantity: qtyFromInput(raw, unit, servingSizeG) ?? current };
+): { text: string; quantity: number; problem: string | null } {
+  const problem = quantityProblem(raw, unit, servingSizeG);
+  const next = problem ? null : qtyFromInput(finishedAmount(raw), unit, servingSizeG);
+  return { text: raw, quantity: next ?? current, problem };
 }
 
 // What a quantity box shows: the typed text while the quantity and unit are still the ones that text
 // produced, otherwise the stored amount. A unit switch changes the unit but not the quantity, so the
 // unit is part of the test (otherwise "2" typed in Servings would stay in the Grams box).
-export type TypedQuantity = { text: string; quantity: number; unit: QtyUnit };
+export type TypedQuantity = { text: string; quantity: number; unit: QtyUnit; problem?: string | null };
 export function quantityBoxText(
   typed: TypedQuantity | null,
   quantity: number,
@@ -60,10 +97,7 @@ export function quantityBoxText(
 export function editedServings(
   raw: string,
 ): { quantity: number; error: null } | { quantity: null; error: string } {
-  const n = parseDecimalInput(raw);
-  if (n !== null && quantityMultiplierInRange(n)) return { quantity: n, error: null };
-  return {
-    quantity: null,
-    error: `Enter an amount of servings between ${QUANTITY_MULTIPLIER_MIN} and ${QUANTITY_MULTIPLIER_MAX}.`,
-  };
+  const error = quantityProblem(raw, 'serving', null);
+  if (error) return { quantity: null, error };
+  return { quantity: parseDecimalInput(finishedAmount(raw))!, error: null };
 }
