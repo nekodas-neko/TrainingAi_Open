@@ -120,6 +120,37 @@ export async function logExerciseWithRepo(
   // The day's sessions, read ahead of the periodization read only for a log with no workout id (#4581); the
   // session lookup below reuses them, so that path makes the same queries as before.
   let todaySessions: Awaited<ReturnType<typeof repo.getDayLog>> | undefined;
+  const [y, m, d] = rawDate.split('/').map(Number);
+  const startOfDay = aestMidnight(y, m, d, tz);
+  /**
+   * LA-21. The fallback here used to be local midnight outright, and it is where **7 of the owner's
+   * 11 implausible sessions came from** — each recorded `started_at` at exactly 00:00 local and
+   * `completed_at` between 08:53 and 14:05, so the session read as an 8-to-14-hour workout. Those
+   * durations are now culled from statistics, which means a real workout currently contributes no
+   * duration-derived number at all. Recording a plausible start is what makes it count again.
+   *
+   * The ladder is the same one `loggedAt` uses forty lines below, for the same reason: prefer the
+   * timing the payload actually carries.
+   *
+   *   1. `workoutStartedAt` — the device's own session anchor, and what a normal submit sends.
+   *   2. **the first set's start** — already in the payload (`setStartTimes`), and it is *inside* the
+   *      session, so at worst it loses the warm-up rather than hours.
+   *   3. `now`, but only when the log is for TODAY. Logging an exercise happens during the session,
+   *      so `now` is inside it.
+   *   4. midnight, for a back-dated log, where we genuinely do not know — and the cull is then the
+   *      honest outcome rather than a fabricated span.
+   *
+   * **Why the fallback fires at all:** `workout-screen.tsx` sends `workoutStartMs ?? undefined`, and
+   * the store's abandoned-session guard sets `workoutStartMs` to null. So the guard that protects
+   * against a days-old session is itself what leaves the next log with no anchor.
+   */
+  const firstSetStartMs = setStartTimes?.find((t): t is number => typeof t === 'number');
+  const isForToday = rawDate === todayInTz(tz).replace(/-/g, '/');
+  const sessionStart = workoutStartedAt ? new Date(workoutStartedAt)
+    : firstSetStartMs != null ? new Date(firstSetStartMs)
+    : isForToday ? new Date()
+    : startOfDay;
+
   /** #4581: the phase read failed for a reason that does not pass, so the set was stored without it (reported by the caller). */
   let phaseReadSkipped = false;
 
@@ -144,10 +175,12 @@ export async function logExerciseWithRepo(
   } else if (programWithPhases) {
     const { program: activeProg, phases: phaseList } = programWithPhases;
     // #5195: the day the workout was trained, not the day it arrived (a held upload crosses midnight). Where
-    // the program stands in its phases is counted from the workouts stored now; that has no date to read.
+    // the program stands in its phases is counted below, from the workouts trained before this one.
     const workoutDay = trainedDay(payload, tz);
     if (phaseList.length > 0) {
-      const sessionCounts = await repo.countAllSessionsSinceStart(userId, activeProg.id, late ? { includeDeleted: true } : undefined);
+      // #5202: and from the workouts trained before this one only, so one held on the phone does not take the
+      // phase that workouts trained after it, and uploaded first, have moved the program to.
+      const sessionCounts = await repo.countAllSessionsSinceStart(userId, activeProg.id, { includeDeleted: !!late, before: sessionStart });
       // Keyed by program-session id (WK-15). Prefer the payload's program-session id; fall
       // back to resolving the session name against the active program for older clients that
       // send only a name.
@@ -265,37 +298,6 @@ export async function logExerciseWithRepo(
       phaseReadSkipped = true;
     }
   }
-
-  const [y, m, d] = rawDate.split('/').map(Number);
-  const startOfDay = aestMidnight(y, m, d, tz);
-  /**
-   * LA-21. The fallback here used to be local midnight outright, and it is where **7 of the owner's
-   * 11 implausible sessions came from** — each recorded `started_at` at exactly 00:00 local and
-   * `completed_at` between 08:53 and 14:05, so the session read as an 8-to-14-hour workout. Those
-   * durations are now culled from statistics, which means a real workout currently contributes no
-   * duration-derived number at all. Recording a plausible start is what makes it count again.
-   *
-   * The ladder is the same one `loggedAt` uses forty lines below, for the same reason: prefer the
-   * timing the payload actually carries.
-   *
-   *   1. `workoutStartedAt` — the device's own session anchor, and what a normal submit sends.
-   *   2. **the first set's start** — already in the payload (`setStartTimes`), and it is *inside* the
-   *      session, so at worst it loses the warm-up rather than hours.
-   *   3. `now`, but only when the log is for TODAY. Logging an exercise happens during the session,
-   *      so `now` is inside it.
-   *   4. midnight, for a back-dated log, where we genuinely do not know — and the cull is then the
-   *      honest outcome rather than a fabricated span.
-   *
-   * **Why the fallback fires at all:** `workout-screen.tsx` sends `workoutStartMs ?? undefined`, and
-   * the store's abandoned-session guard sets `workoutStartMs` to null. So the guard that protects
-   * against a days-old session is itself what leaves the next log with no anchor.
-   */
-  const firstSetStartMs = setStartTimes?.find((t): t is number => typeof t === 'number');
-  const isForToday = rawDate === todayInTz(tz).replace(/-/g, '/');
-  const sessionStart = workoutStartedAt ? new Date(workoutStartedAt)
-    : firstSetStartMs != null ? new Date(firstSetStartMs)
-    : isForToday ? new Date()
-    : startOfDay;
 
   let wsId = workoutSessionId;
   if (wsId) {

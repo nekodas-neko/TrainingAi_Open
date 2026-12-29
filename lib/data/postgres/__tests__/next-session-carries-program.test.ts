@@ -19,7 +19,7 @@ const aiDynamic = read('packages/shared/src/ai-periodization/ai-dynamic.ts')
 
 /** `getNextSession`'s body: from its signature to the next method at the same indent. */
 function getNextSessionBody(): string {
-  const start = adapter.indexOf('async getNextSession(userId: string, timezone = DEFAULT_TZ)')
+  const start = adapter.indexOf('async getNextSession(userId: string, timezone = DEFAULT_TZ')
   expect(start, 'getNextSession not found').toBeGreaterThan(-1)
   const rest = adapter.slice(start)
   const end = rest.search(/\n  (?:async |private )/)

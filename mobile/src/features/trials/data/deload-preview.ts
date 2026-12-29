@@ -33,6 +33,8 @@ export type ProgramWeek = {
   blockComplete?: boolean | undefined;
   /** Sessions counted since the program started; an older server leaves it out. */
   sessionsCount?: number | undefined;
+  /** How many of those sessions make a cycle; an older server leaves it out. */
+  sessionsPerCycle?: number | undefined;
   programName?: string | null | undefined;
 } | null;
 
@@ -118,7 +120,8 @@ export function deloadPreview(
   }
   const set = phaseSets?.find((candidate) => candidate.id === program.phaseSetId);
   const phases = (set?.phases ?? []).slice().sort((a, b) => a.position - b.position);
-  const perCycle = program.sessionsPerCycle ?? 0;
+  // The server's figure first: an automatic program's cycle is each of its sessions once (#5196).
+  const perCycle = week?.sessionsPerCycle ?? program.sessionsPerCycle ?? 0;
   const placed = week?.mode === 'cycle' && week.cycleTotal !== undefined && week.cycleCurrent !== undefined;
   const cannot = (why: string): DeloadPreview => {
     const line = `${program.name} is on automatic phases, but it cannot be laid out because ${why}.`;

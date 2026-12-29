@@ -24,6 +24,8 @@ const repo = {
   getActiveProgram: vi.fn(async (_u: string) => null as unknown),
   listProgramPhases: vi.fn(async (_u: string, _p: string) => [] as unknown[]),
   countSessionsSinceStart: vi.fn(async (_u: string, _p: string) => 0),
+  getProgramPhaseState: vi.fn(async (_u: string, _p: string) => ({ phases: [] as unknown[], sessionCounts: new Map<string, number>() })),
+  getNextSession: vi.fn(async (_u: string, _tz: string) => ({} as { upNextSessionId?: string })),
   getHrForWindow: vi.fn(async (_u: string, _f: Date, _t: Date) => [] as unknown[]),
   getOuraDailySummary: vi.fn(async (_u: string, _f: string, _t: string) => [] as unknown[]),
   getOuraDailyDerived: vi.fn(async (_u: string, _f: string, _t: string) => [] as unknown[]),
@@ -232,5 +234,28 @@ describe('buildReadinessPayload characterization (issue 2151)', () => {
     repo.getWorkoutSessionsFrom.mockResolvedValue(sessions())
     repo.getActiveProgram.mockResolvedValue(program('manual'))
     await check()
+  })
+})
+
+// #5196: "already in a deload phase" is asked of the session up next, not of all workouts together.
+describe('the early-deload gate on an automatic program (#5196)', () => {
+  it('stays open while the session up next is not in the deload, whatever the workouts add up to', async () => {
+    const phases = [
+      { id: 'a', phaseSetId: 's', position: 0, name: 'Build', durationCycles: 2, phaseType: 'normal' },
+      { id: 'b', phaseSetId: 's', position: 1, name: 'Deload', durationCycles: 1, phaseType: 'deload' },
+    ]
+    repo.listBodyMetrics.mockResolvedValue(bodyHistory(21, { hrv: true, rhr: true }).map((m, i) => (i < 3 ? { ...m, hrvMs: 10, restingHeartRate: 95, steps: 300, activeCalories: 10 } : { ...m, hrvMs: 70, restingHeartRate: 50 })))
+    repo.listSleepSessions.mockResolvedValue(sleepHistory(21, 1.5))
+    repo.getWorkoutSessionsFrom.mockResolvedValue(sessions())
+    repo.getActiveProgram.mockResolvedValue({
+      ...program('automatic'), startedAt: dayIso(60), sessionsPerCycle: 2,
+      sessions: [{ id: 'push', name: 'Push', position: 0 }, { id: 'pull', name: 'Pull', position: 1 }],
+    })
+    repo.listProgramPhases.mockResolvedValue(phases)
+    // Together: 4 workouts, two cycles of two, so the deload. Pull, up next, has none.
+    repo.countSessionsSinceStart.mockResolvedValue(4)
+    repo.getProgramPhaseState.mockResolvedValue({ phases, sessionCounts: new Map([['push', 4]]) })
+    repo.getNextSession.mockResolvedValue({ upNextSessionId: 'pull' })
+    expect((await run()).earlyDeloadRecommended).toBe(true)
   })
 })

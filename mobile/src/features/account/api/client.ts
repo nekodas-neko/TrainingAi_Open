@@ -1,6 +1,7 @@
 import { AI_DAILY_LIMIT_MESSAGE, AI_PAUSED_CODE, AI_PAUSED_MESSAGE, aiPausedMessage } from '@trainingai/shared/ai-paused-notice';
 import { reportError } from '../../../core/reporting/index.ts';
 import { connectivity } from '../../../core/sync/Connectivity.ts';
+import { EXPIRED_LIMITS, isClockFarOff, type ClockLimits } from '../../../core/sync/clock.ts';
 import { isAllowedLocalHttp } from '../../../core/network/local-backend.ts';
 import { REFRESH_TOKEN_RE } from '@trainingai/shared/auth/refresh-token';
 import { APP_BUILD_HEADER, APP_VERSION_HEADER } from '@trainingai/shared/native-min-build';
@@ -42,6 +43,12 @@ export class ApiError extends Error {
     this.path = path;
     this.validation = validation;
     this.serverMessage = serverMessage;
+  }
+}
+/** A sign-in reply whose token is already past its time on this phone's clock. */
+export class ExpiredOnArrival extends Error {
+  constructor() {
+    super('Invalid session response.');
   }
 }
 /** The server took a push but refused this item for good, in the body of a 200. */
@@ -500,6 +507,55 @@ export function createApiClient(
       }
       return `data:${type};base64,${btoa(binary)}`;
     },
+    /**
+     * #5263. True only when our own server's `Date` is far from this phone's clock. Asks the public,
+     * signed-out `/api/version`, so nothing is spent; throws when the server could not be reached.
+     */
+    async clockIsWrong(limits: ClockLimits = EXPIRED_LIMITS): Promise<boolean> {
+      const controller = new AbortController();
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      // As in `request`: an aborted fetch does not always settle on Android (#3913).
+      const expired = new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => {
+          controller.abort();
+          const error = new Error('The request timed out.');
+          error.name = 'TimeoutError';
+          reject(error);
+        }, 15_000);
+      });
+      const attempt = async () => {
+        const sentAt = Date.now();
+        const url = new URL('/api/version', base);
+        // A new address each time, so no cache in between can answer with an old date.
+        url.search = new URLSearchParams({ at: String(sentAt) }).toString();
+        const response = await (fetcher ?? fetch)(url, {
+          method: 'GET',
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'error',
+          headers: { Accept: 'application/json', ...appIdentityHeaders() },
+          signal: controller.signal,
+        });
+        const receivedAt = Date.now();
+        connectivity.reached();
+        // A captive portal or proxy page has a date of its own: only our answer counts.
+        const body = (await response.json().catch(() => null)) as { version?: unknown } | null;
+        return (
+          response.ok &&
+          typeof body?.version === 'string' &&
+          isClockFarOff(response.headers, sentAt, receivedAt, limits)
+        );
+      };
+      try {
+        return await Promise.race([attempt(), expired]);
+      } catch (error) {
+        connectivity.failed(error);
+        reportError(error, { apiPath: '/api/version' });
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+      }
+    },
     async exchange(token: string, verifier: string, device?: DeviceInfo): Promise<SessionToken> {
       const value = (await request('/api/auth/exchange-mobile-token', 'POST', {
         token,
@@ -619,10 +675,12 @@ function sessionResponse(value: Record<string, unknown> | null): SessionToken {
     !value.accessToken ||
     value.accessToken.length > 16_384 ||
     typeof value.expiresAt !== 'number' ||
-    !Number.isSafeInteger(value.expiresAt) ||
-    value.expiresAt <= Date.now() / 1000
+    !Number.isSafeInteger(value.expiresAt)
   ) {
     throw new Error('Invalid session response.');
+  }
+  if (value.expiresAt <= Date.now() / 1000) {
+    throw new ExpiredOnArrival();
   }
   if (value.refreshToken === undefined) {
     return { accessToken: value.accessToken, expiresAt: value.expiresAt };

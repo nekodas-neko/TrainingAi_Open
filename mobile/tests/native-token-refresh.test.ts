@@ -137,7 +137,10 @@ test('concurrent requests share one refresh', async () => {
   await Promise.all([launch, results]);
   assert.equal(f.refreshes().length, 1);
   assert.equal(f.controller.state.status, 'signedIn');
-  const used = f.calls.filter((c) => c.path !== '/api/auth/native-session/refresh');
+  // #5263: the clock check before a refresh is signed out, so it is not one of these.
+  const used = f.calls.filter(
+    (c) => c.path !== '/api/auth/native-session/refresh' && c.path !== '/api/version',
+  );
   assert.equal(used.length, 4);
   assert.ok(used.every((c) => c.authorization === 'Bearer access-1'));
 });

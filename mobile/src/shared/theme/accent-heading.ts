@@ -20,18 +20,39 @@ export function accentWash(accent: string, colors: Pick<Theme['colors'], 'raised
 
 /**
  * The colour for a heading or label drawn in a card's accent. Dark gets the accent back unchanged.
- * Light darkens it, keeping the hue, until it reaches 4.5:1 on the card's strongest wash.
+ * Light darkens it, keeping the hue, until it reaches 4.5:1 on the card's strongest wash: its own,
+ * or that of `card` when it is drawn on a card with another accent.
  */
 export function accentHeadingColor(
   accent: string,
   theme: Pick<Theme, 'mode' | 'colors'>,
   minimum = 4.5,
+  card = accent,
 ): string {
   if (theme.mode === 'dark' || !/^#[\da-f]{6}$/i.test(accent)) return accent;
-  const wash = accentWash(accent, theme.colors);
+  const wash = accentWash(card, theme.colors);
   let color = accent.toLowerCase();
   for (let keep = 99; keep >= 0 && contrast(color, wash) < minimum; keep -= 1) {
     color = blendHex(accent, '#000000', keep / 100);
   }
   return color;
+}
+
+/**
+ * The colour a word or icon is drawn in on a card washed with `card` (#5130). Neutrals keep theirs:
+ * what sits on a filled button or a picture (`onBrand`, `onScene`), the muted greys and `disabled`.
+ */
+export function onCardColor<C>(
+  color: C,
+  card: string | boolean,
+  theme: Pick<Theme, 'mode' | 'colors'>,
+): C | string {
+  if (typeof card !== 'string' || typeof color !== 'string') return color;
+  const c = theme.colors;
+  const neutral = [
+    c.text, c.muted, c.mutedOnAccent, c.disabled, c.background, c.surface,
+    c.onBrand, c.onPrimary, c.onScene, c.onSignal,
+  ];
+  if (neutral.includes(color.toLowerCase())) return color;
+  return accentHeadingColor(color, theme, 4.5, card);
 }

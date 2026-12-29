@@ -17,13 +17,17 @@ const getFirstWorkoutDateForProgram = vi.fn(async (_userId: string, _ids: string
 const getHrForWindow = vi.fn(async (_userId: string, _from: Date, _to: Date) =>
   [] as Array<{ timestamp: Date; bpm: number; source: string }>)
 const listSleepSessions = vi.fn(async (_userId: string, _from: string, _to: string) => [] as unknown[])
+// #5196: an automatic program's position is its sessions' own counts, read with the session up next.
+const counts = new Map<string, number>()
+const getProgramPhaseState = vi.fn(async (u: string, p: string) => ({ phases: await listProgramPhases(u, p), sessionCounts: counts }))
+const getNextSession = vi.fn(async (_u: string, _tz: string) => ({ upNextSessionId: 's1' }))
 
 const TZ = 'Australia/Brisbane'
 let sessionUser: { id: string; timezone?: string } | null = { id: 'u-1', timezone: TZ }
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
 const repo = () => ({
   getActiveProgram, listProgramPhases, countSessionsSinceStart, getFirstWorkoutDateForProgram,
-  getHrForWindow, listSleepSessions,
+  getHrForWindow, listSleepSessions, getProgramPhaseState, getNextSession,
 })
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo(), getRepositoryAsync: async () => repo() }))
 
@@ -39,6 +43,7 @@ beforeEach(() => {
   getActiveProgram.mockResolvedValue(null)
   listProgramPhases.mockResolvedValue([])
   countSessionsSinceStart.mockResolvedValue(0)
+  counts.clear()
   getFirstWorkoutDateForProgram.mockResolvedValue(null)
   getHrForWindow.mockResolvedValue([])
   listSleepSessions.mockResolvedValue([])
@@ -56,12 +61,12 @@ describe('GET /api/program-week', () => {
   })
 
   it('reports cycle mode from the phase engine when the program is automatic', async () => {
-    getActiveProgram.mockResolvedValue({ id: 'p1', name: 'Bankai', phaseMode: 'automatic', sessionsPerCycle: 3, sessions: [] })
+    getActiveProgram.mockResolvedValue({ id: 'p1', name: 'Bankai', phaseMode: 'automatic', sessionsPerCycle: 3, sessions: [{ id: 's1', position: 0 }] })
     listProgramPhases.mockResolvedValue([
       { name: 'Accumulation', durationCycles: 2, phaseType: 'normal' },
       { name: 'Deload', durationCycles: 1, phaseType: 'deload' },
     ])
-    countSessionsSinceStart.mockResolvedValue(7)   // 7/3 = 2 complete cycles → into the deload phase
+    counts.set('s1', 2)   // two cycles of the session done → into the deload phase
 
     const json = await (await programWeek()).json()
     expect(json.mode).toBe('cycle')
@@ -71,15 +76,16 @@ describe('GET /api/program-week', () => {
   })
 
   it('also reports how many sessions have been counted, so a mid-cycle position is not lost (#4832)', async () => {
-    getActiveProgram.mockResolvedValue({ id: 'p1', name: 'Bankai', phaseMode: 'automatic', sessionsPerCycle: 6, sessions: [] })
+    getActiveProgram.mockResolvedValue({ id: 'p1', name: 'Bankai', phaseMode: 'automatic', sessionsPerCycle: 6, sessions: [{ id: 's1', position: 0 }, { id: 's2', position: 1 }] })
     listProgramPhases.mockResolvedValue([
       { name: 'Accumulation', durationCycles: 5, phaseType: 'normal' },
       { name: 'Deload', durationCycles: 1, phaseType: 'deload' },
     ])
-    countSessionsSinceStart.mockResolvedValue(29)
+    counts.set('s1', 4).set('s2', 5)
 
     const json = await (await programWeek()).json()
-    expect(json.sessionsCount).toBe(29)
+    // Four cycles of the session up next, and the other one already done in the fifth.
+    expect(json).toMatchObject({ sessionsCount: 9, sessionsPerCycle: 2 })
     // Every earlier field is as it was.
     expect(json).toMatchObject({ mode: 'cycle', cycleCurrent: 5, cycleTotal: 6, phaseName: 'Accumulation', blockComplete: false, programName: 'Bankai' })
   })
@@ -87,9 +93,9 @@ describe('GET /api/program-week', () => {
   it('never reports a cycle past the program total', async () => {
     // `cycleCurrent` is clamped, so training on past the last cycle reads "3 of 3" rather than
     // "5 of 3" — the shape a progress bar cannot render.
-    getActiveProgram.mockResolvedValue({ id: 'p1', name: 'P', phaseMode: 'automatic', sessionsPerCycle: 1, sessions: [] })
+    getActiveProgram.mockResolvedValue({ id: 'p1', name: 'P', phaseMode: 'automatic', sessionsPerCycle: 1, sessions: [{ id: 's1', position: 0 }] })
     listProgramPhases.mockResolvedValue([{ name: 'A', durationCycles: 3, phaseType: 'normal' }])
-    countSessionsSinceStart.mockResolvedValue(99)
+    counts.set('s1', 99)
 
     const json = await (await programWeek()).json()
     expect(json.cycleCurrent).toBe(3)

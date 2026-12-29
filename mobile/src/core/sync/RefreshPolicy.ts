@@ -1,5 +1,7 @@
 import { connectivity, type Connectivity } from './Connectivity.ts';
 
+const MAX_BACKOFF_MS = 5 * 60_000;
+
 export class RefreshPolicy {
   private checkedAt: number | null = null;
   private retryAt = 0;
@@ -22,7 +24,8 @@ export class RefreshPolicy {
     const stale =
       this.checkedAt === null || now < this.checkedAt || now - this.checkedAt >= this.staleAfter;
     if (!stale) return false;
-    if (now >= this.retryAt) return true;
+    // #5263: further off than any backoff means the clock was set back since, so it is over.
+    if (now >= this.retryAt || this.retryAt - now > MAX_BACKOFF_MS) return true;
     // #3913: a backoff from before the connection came back is void, once.
     if (this.voided || this.network.generation() === this.failedIn) return false;
     this.voided = true;
@@ -40,7 +43,7 @@ export class RefreshPolicy {
     this.checkedAt = null;
     this.failedIn = this.network.generation();
     this.failures++;
-    this.retryAt = this.now() + Math.min(30_000 * 2 ** (this.failures - 1), 5 * 60_000);
+    this.retryAt = this.now() + Math.min(30_000 * 2 ** (this.failures - 1), MAX_BACKOFF_MS);
   }
 
   invalidate() {

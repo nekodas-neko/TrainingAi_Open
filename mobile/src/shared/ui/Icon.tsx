@@ -110,8 +110,11 @@ import Salad from 'lucide-react-native/icons/salad';
 import Cookie from 'lucide-react-native/icons/cookie';
 import ThumbsUp from 'lucide-react-native/icons/thumbs-up';
 import type { LucideProps } from 'lucide-react-native';
+import { useContext } from 'react';
 import { Platform } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
+import { onCardColor } from '../theme/accent-heading';
+import { OnAccentContext } from './accent-context';
 
 const icons = {
   grip: GripVertical,
@@ -247,11 +250,12 @@ export function Icon({
   style?: LucideProps['style'];
 }) {
   const { theme } = useTheme();
+  const onAccent = useContext(OnAccentContext);
   const Glyph = icons[name];
   return (
     <Glyph
       size={size ?? theme.sizes.icon}
-      color={color ?? theme.colors[tone === 'brand' ? 'brandText' : tone]}
+      color={onCardColor(color ?? theme.colors[tone === 'brand' ? 'brandText' : tone], onAccent, theme)}
       strokeWidth={strokeWidth ?? theme.icons.strokeWidth}
       style={style}
       aria-hidden

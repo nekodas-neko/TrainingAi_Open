@@ -48,6 +48,7 @@ const getDayExerciseNames = vi.fn(async (_u: string, _d: string, _tz: string) =>
 const listPersonalRecords = vi.fn(async (_u: string) => new Map<string, number>())
 const getExerciseEstimates = vi.fn(async (_u: string) => [] as Array<{ exerciseName: string; estimated1rm: number }>)
 const getSessionPeriodization = vi.fn(async (_u: string, _s: string) => null as Row | null)
+const getNextSession = vi.fn(async (_u: string, _tz: string) => ({} as Row))
 const reconcileSessionsInPhase = vi.fn(async (_u: string, _p: string) => undefined)
 const getMoodLog = vi.fn(async (_u: string, _d: string) => null as Row | null)
 const getDayCheckin = vi.fn(async (_u: string, _d: string, _p: string) => null as Row | null)
@@ -78,7 +79,7 @@ vi.mock('@/lib/data', () => {
   // Built inside the returned function: `vi.mock` is hoisted above the consts above.
   const repo = async () => ({
     getActiveProgram, listProgressionStyles, listExerciseLibrary, listExerciseEquipment, listProgramPhases,
-    countAllSessionsSinceStart, getProgramPhaseState, getLastExerciseLogsBatch, getLastRealOneRmBatch,
+    countAllSessionsSinceStart, getProgramPhaseState, getNextSession, getLastExerciseLogsBatch, getLastRealOneRmBatch,
     getDayExerciseNames, listPersonalRecords, getExerciseEstimates, getSessionPeriodization,
     reconcileSessionsInPhase, getMoodLog, getDayCheckin, listInjuries, getRecentSessionsOfType, getLastCompletedWorkoutBySession,
     getExerciseMuscleAssignments, getOuraDailyDerived, updatePrescriptionExercisesCache,
@@ -282,8 +283,9 @@ describe('GET /api/workout-data?tab=meta — program structure', () => {
     expect(listExerciseEquipment).not.toHaveBeenCalled()
   })
 
-  // The leader is the session furthest through the program, not the first one listed.
-  it('reports the furthest-progressed session as the program phase status', async () => {
+  // #5196: the program's phase is that of the session up next, not of the one furthest through.
+  it('reports the up-next session’s phase as the program phase status', async () => {
+    getNextSession.mockResolvedValue({ upNextSessionId: OTHER_SESSION })
     getActiveProgram.mockResolvedValue(program({ phaseMode: 'automatic' }))
     listProgramPhases.mockResolvedValue([{ id: 'ph-1' }])
     buildAutomaticPhaseStatus

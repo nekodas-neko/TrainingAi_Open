@@ -1,7 +1,13 @@
-import { ApiError, backendOrigin, createApiClient, REFRESH_TOKEN_RE } from './api/client.ts';
+import { ApiError, backendOrigin, createApiClient, ExpiredOnArrival, REFRESH_TOKEN_RE } from './api/client.ts';
 import type { AccountProfile, DeviceInfo, SessionToken } from './api/client.ts';
 import { clearAccountCaches, noteAccountWipe } from '../../core/account-caches.ts';
 import { failureNotice } from '../../core/reporting/index.ts';
+import {
+  CLOCK_MESSAGE,
+  ClockError,
+  RENEWAL_LIMITS,
+  RENEW_BEFORE_SECONDS,
+} from '../../core/sync/clock.ts';
 import { pacedPush, uploadPacer } from '../../core/sync/UploadPacer.ts';
 import {
   type UnsentChanges,
@@ -33,8 +39,6 @@ export const STUCK_ATTEMPT_GRACE = 90 * 1000;
 /** How long to wait for the callback after the app returns to the foreground mid sign-in. */
 export const FOREGROUND_CALLBACK_WAIT = 2 * 1000;
 const RANDOM_RE = /^[A-Za-z0-9_-]{43}$/;
-/** Renew this long before the one-day access token runs out (#2076). */
-const RENEW_BEFORE_SECONDS = 5 * 60;
 /** After a renewal that could not reach the server, wait this long before renewing early again. */
 const RENEW_BACKOFF_MS = 30_000;
 /** How a renewal ended. `transient` holds the error when the server could not be reached or was
@@ -326,6 +330,10 @@ export class AccountSession {
       this.record('ran_out_store_failed', error);
     }
   }
+  /** #5263. No answer is no proof: whatever asked carries on as it would have. */
+  private clockWrong() {
+    return this.api.clockIsWrong().catch(() => false);
+  }
   /** A session can make requests while its access token is live, or while it can renew one. */
   private usable(session: SavedSession | null): session is SavedSession {
     return !!session && (session.expiresAt > nowSeconds() || !!session.refreshToken);
@@ -342,13 +350,14 @@ export class AccountSession {
       return null;
     }
     const lapsed = current.expiresAt <= nowSeconds();
+    let renewed: Renewal = {};
     if (
       current.refreshToken &&
       current.expiresAt - nowSeconds() < RENEW_BEFORE_SECONDS &&
       // Early renewal backs off after a failure; a lapsed token always tries.
       (lapsed || Date.now() >= this.renewBackoffUntil)
     ) {
-      await this.renew(current.accessToken);
+      renewed = await this.renew(current.accessToken);
     }
     const session = this.session;
     if (!session || (userId !== undefined && session.userId !== userId)) {
@@ -358,6 +367,7 @@ export class AccountSession {
       return session.accessToken;
     }
     if (session.refreshToken) {
+      if (renewed.transient instanceof ClockError) throw renewed.transient;
       throw new Error('Could not renew the session. Check the connection and retry.');
     }
     return null;
@@ -399,6 +409,17 @@ export class AccountSession {
     this.record('renew_started');
     let token: SessionToken;
     try {
+      // #5263: a refresh token works once, and with a wrong clock the pair it buys looks expired
+      // and is thrown away. So the clock is checked first. No backoff: once the date is put right
+      // the next request renews.
+      if (await this.api.clockIsWrong(RENEWAL_LIMITS)) {
+        this.record('renew_clock_wrong');
+        return { transient: new ClockError() };
+      }
+      // Signed out, or replaced, while the clock was being checked.
+      if (this.session?.refreshToken !== presented) {
+        return {};
+      }
       token = await this.api.refreshSession(presented);
     } catch (error) {
       this.record('renew_failed', error);
@@ -631,8 +652,8 @@ export class AccountSession {
       if (generation !== this.generation) {
         return;
       }
-      if (
-        raw &&
+      const wellFormed =
+        !!raw &&
         raw.origin === this.origin &&
         typeof raw.accessToken === 'string' &&
         raw.accessToken.length > 0 &&
@@ -644,11 +665,18 @@ export class AccountSession {
             REFRESH_TOKEN_RE.test(raw.refreshToken) &&
             typeof raw.refreshExpiresAt === 'number' &&
             Number.isSafeInteger(raw.refreshExpiresAt))) &&
-        (raw.expiresAt > nowSeconds() ||
-          (raw.refreshToken !== undefined && raw.refreshExpiresAt! > nowSeconds())) &&
         (raw.userId === null || typeof raw.userId === 'string') &&
-        (raw.timezone == null || typeof raw.timezone === 'string')
-      ) {
+        (raw.timezone == null || typeof raw.timezone === 'string');
+      // #5263: one that only looks expired because the date is wrong is kept.
+      const keep =
+        wellFormed &&
+        (raw.expiresAt! > nowSeconds() ||
+          (raw.refreshToken !== undefined && raw.refreshExpiresAt! > nowSeconds()) ||
+          (await this.clockWrong()));
+      if (generation !== this.generation) {
+        return;
+      }
+      if (keep) {
         this.session = raw as SavedSession;
       } else {
         if (raw && raw.origin === this.origin && raw.userId && this.expired(raw)) {
@@ -776,7 +804,13 @@ export class AccountSession {
       if (error instanceof ApiError && error.code === 'account_pending' && this.ranOut) {
         await this.setRanOut(false);
       }
-      const message = cancelled
+      const clock = error instanceof ExpiredOnArrival && (await this.clockWrong());
+      if (generation !== this.generation) {
+        return;
+      }
+      const message = clock
+        ? CLOCK_MESSAGE
+        : cancelled
         ? 'Apple sign-in cancelled.'
         : error instanceof ApiError && error.code === 'account_pending'
           ? 'Your account is awaiting approval.'
@@ -901,11 +935,17 @@ export class AccountSession {
       if (generation !== this.generation) {
         return;
       }
+      const clock = error instanceof ExpiredOnArrival && (await this.clockWrong());
+      if (generation !== this.generation) {
+        return;
+      }
       this.publish(
         'signedOut',
-        error instanceof ApiError && error.status === 429
-          ? 'Too many sign-in attempts. Wait a few minutes and try again.'
-          : 'Could not exchange or save the session. Start sign-in again.',
+        clock
+          ? CLOCK_MESSAGE
+          : error instanceof ApiError && error.status === 429
+            ? 'Too many sign-in attempts. Wait a few minutes and try again.'
+            : 'Could not exchange or save the session. Start sign-in again.',
       );
     }
   }
@@ -997,7 +1037,9 @@ export class AccountSession {
       } else {
         this.publish(
           'signedIn',
-          error instanceof ApiError && error.status === 403
+          error instanceof ClockError
+            ? CLOCK_MESSAGE
+            : error instanceof ApiError && error.status === 403
             ? 'Your account cannot access this backend. Contact the account administrator or sign out.'
             : error instanceof ApiError && error.status === 429
               ? 'Too many requests. Wait a moment, then retry.'
@@ -1053,7 +1095,15 @@ export class AccountSession {
       this.platform.clearAccountData?.();
     } catch {}
   }
-  private signOutExpired() {
+  private async signOutExpired() {
+    const session = this.session;
+    const generation = this.generation;
+    const wrong = await this.clockWrong();
+    if (generation !== this.generation || this.session !== session) return;
+    if (wrong) {
+      this.publish('signedIn', CLOCK_MESSAGE, this.current.profile);
+      return;
+    }
     return this.session?.userId
       ? this.signOut(null, 'ranOut')
       : this.signOut('Your session expired. Sign in again.');

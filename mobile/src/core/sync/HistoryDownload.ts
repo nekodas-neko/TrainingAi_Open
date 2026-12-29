@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CLOCK_MESSAGE, ClockError } from './clock.ts';
 import type { ScopedStorage } from '../storage/LocalStorage.ts';
 import { withDeadline } from './deadline.ts';
 import { isLocalWriteFailure } from '../storage/write-failure.ts';
@@ -304,7 +305,10 @@ export class HistoryDownload {
       this.stoppedFor = failure;
       this.publish({
         status: 'failed',
-        error: failureText[failure === 'unreadable' ? 'offline' : failure],
+        error:
+          error instanceof ClockError
+            ? CLOCK_MESSAGE
+            : failureText[failure === 'unreadable' ? 'offline' : failure],
       });
       await this.save('failed').catch(() => undefined);
     }
