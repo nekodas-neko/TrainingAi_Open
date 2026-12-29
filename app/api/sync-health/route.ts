@@ -10,6 +10,7 @@ import { isPlausibleCadence, MIN_PLAUSIBLE_SPM, MAX_PLAUSIBLE_SPM } from "@train
 import { ingestDayRejection, INGEST_FUTURE_TOLERANCE_MS } from "@trainingai/shared/validation/ingest-clock";
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service';
+import { settleBodyBatteryDaysSoon } from '@/lib/health/body-battery-settle'
 import {
   HR_UPLOAD_CHUNK, INTERVAL_UPLOAD_CHUNK, SYNC_DAYS_COLD, type ActivityInterval,
   historyDayRejection, importPastToleranceStartMs,
@@ -420,6 +421,7 @@ export async function POST(req: NextRequest) {
 
   // #3779: Health Connect's steps, workouts and heart rate may finish a walking-plan day.
   settleWalkingPlanSoon(repo, userId, tz);
+  settleBodyBatteryDaysSoon(repo, userId);
 
   return NextResponse.json({ ok: true, enrichmentCandidates, rejected, heartRateAccepted, intervalsAccepted, exercisesTombstoned, exercisesRevived });
 }

@@ -12,6 +12,8 @@ import { OURA_DAILY_REPORT_INTERVAL_MS, reportOuraCloudIssue, resetOuraCloudRepo
 
 const reportServerError = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/observability', () => ({ reportServerError }))
+// #3925: the Body Battery settle runs behind this route on the real repository; its own tests cover it.
+vi.mock('@/lib/health/body-battery-settle', () => ({ settleBodyBatteryDaysSoon: () => undefined }))
 
 const CONFIG = { clientId: 'cid', clientSecret: 'cs', redirectUri: 'https://x/api/oura/callback' }
 // Local midday in Brisbane, so "today" is unambiguous whatever the machine's clock (dates rule).

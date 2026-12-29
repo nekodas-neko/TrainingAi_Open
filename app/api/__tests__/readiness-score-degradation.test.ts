@@ -21,6 +21,8 @@ vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: 'u1', timezone: TZ } })),
 }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
+// #3925: the Body Battery settle runs behind this route on the real repository; its own tests cover it.
+vi.mock('@/lib/health/body-battery-settle', () => ({ settleBodyBatteryDaysSoon: () => undefined }))
 vi.mock('@/lib/data', () => ({
   getRepository: async () => ({
     listBodyMetrics:         async () => repo.bodyMetrics,
