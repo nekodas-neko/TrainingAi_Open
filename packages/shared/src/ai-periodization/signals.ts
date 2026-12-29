@@ -65,6 +65,7 @@ export interface PrescriptionSignals {
     // RPE autoregulation inputs (null when insufficient recent data):
     // rpeDelta = avg (actual RPE − expected RPE) over this exercise's recent sets;
     // repCompletionRate = actual ÷ prescribed reps last session.
+    // #5292: all of these, and the tapped answer, read nothing from before a break of 14 days or more.
     // #4061: a tapped answer on the lift's latest log stands in for the rated delta (`effortRpeDelta`).
     rpeDelta: number | null
     repCompletionRate: number | null
@@ -128,7 +129,8 @@ export interface PrescriptionSignals {
   /**
    * #5090: the same two figures without the sessions from before a break of 14 days or more. The
    * emergency deload and the plan prompt (#5136) read it, and it is set only when a session was left
-   * out; loads and phase moves keep reading `rpeTrend` and `repCompletionRate`.
+   * out; phase moves keep reading `rpeTrend` and `repCompletionRate`. Each lift's own figures in
+   * `exercises` leave those sessions out themselves (#5292).
    */
   deloadEvidence?: Pick<PrescriptionSignals, 'rpeTrend' | 'repCompletionRate'>
   weeklyTargets: Record<string, number>
@@ -530,24 +532,44 @@ export async function aggregateSignals(
     }
   })
 
+  // #5090: what was done before a break of 14 days or more. The lift's own effort figure, rep
+  // completion and tapped answer leave it out (#5292), so it no longer lowers or holds a weight or
+  // adds to one; the emergency deload and the plan prompt read `deloadEvidence` below. A workout list
+  // that cannot be read leaves everything counting, as before.
+  const counted = last5.slice(0, 3)
+  let beforeBreak: string | null = null
+  if (counted.length > 0) {
+    const from = counted.reduce((a, s) => (s.startedAt < a ? s.startedAt : a), counted[0].startedAt)
+    const workouts = await (async () => repo.getBudgetWorkoutsFrom(userId, from))()
+      .catch(err => { console.error('[signals] workout days read failed, no break applied:', err); return null })
+    beforeBreak = workouts && lastDayBeforeBreak(workouts.flatMap(w => completedDay(w.completedAt, tz) ?? []), today)
+  }
+  // A workout never finished, started after that day, is not from before the break.
+  const sinceBreak = (s: { startedAt: Date; completedAt?: Date | null }) =>
+    !beforeBreak || toAestDay(s.completedAt ?? s.startedAt, tz) > beforeBreak
+  const kept = counted.filter(sinceBreak)
+  const keptIds = kept.map(s => s.id)
+  let keptRpeTrend: PrescriptionSignals['rpeTrend'] = null
+
   // RPE trend from last 3 program-scoped sessions — both a program-wide aggregate (for the
   // emergency-deload safety net) and a per-exercise delta (for RPE autoregulation).
   let rpeTrend: PrescriptionSignals['rpeTrend'] = null
   let perExRpeDelta = new Map<string, number>()
   let latestEfforts = new Map<string, LatestEffortAnswer>()
-  if (last5.length >= 1) {
-    const last3Ids = last5.slice(0, 3).map(s => s.id)
-    const setLogs = await repo.getSetLogsForSessions(last3Ids)
+  if (counted.length > 0) {
+    const setLogs = await repo.getSetLogsForSessions(counted.map(s => s.id))
     rpeTrend = rpeTrendFromSets(setLogs)
+    const keptSetLogs = kept.length === counted.length ? setLogs : setLogs.filter(l => keptIds.includes(l.workoutSessionId))
+    keptRpeTrend = kept.length === counted.length ? rpeTrend : rpeTrendFromSets(keptSetLogs)
     // Per-exercise: reps-aware expected RPE so a hard AMRAP set (reps ≈ max) reads as ~on-target,
     // and (Q-514) floor-clamped sets dropped rather than neutralised — `expectedRpe` answers 5 for
     // a set the model actually expects at ~0.6, so their delta measures the clamp, not the athlete.
     // `rpeTrendFromSets` above deliberately keeps every set: it is the emergency-deload safety net,
     // and the same bias makes it fire slightly EARLY, which is the safe direction.
-    perExRpeDelta = perExerciseRpeDelta(setLogs)
+    perExRpeDelta = perExerciseRpeDelta(keptSetLogs)
     // #4061: the answer on each lift's latest log in the same sessions. A repository without the read,
     // or a failed one, reads as no answer, so the plan falls back to the rated delta as before.
-    const read = await (async () => repo.getLatestExerciseEfforts?.(userId, last3Ids, exerciseNames))()
+    const read = await (async () => repo.getLatestExerciseEfforts?.(userId, keptIds, exerciseNames))()
       .catch(err => { console.error('[signals] effort answers read failed (ignored):', err); return undefined })
     if (read instanceof Map) latestEfforts = read
   }
@@ -605,35 +627,16 @@ export async function aggregateSignals(
   if (state.lastSessionRanPrescription && state.sessionsInPhase > 0 && last5.length > 0) {
     const completion = repCompletionFromSetLogs(await repo.getSetLogsForSessions([last5[0].id]))
     repCompletionRate = completion.rate
-    perExCompletion = completion.perExercise
+    if (sinceBreak(last5[0])) perExCompletion = completion.perExercise
   }
 
   // #5090: hard sets and missed reps from before a break no longer suggest a deload, nor reach the
-  // plan prompt (#5136). A workout list
-  // that cannot be read leaves them counting, as they did before.
+  // plan prompt (#5136).
   let deloadEvidence: PrescriptionSignals['deloadEvidence']
-  if (rpeTrend !== null || repCompletionRate !== null) {
-    const counted = last5.slice(0, 3)
-    const from = counted.reduce((a, s) => (s.startedAt < a ? s.startedAt : a), counted[0].startedAt)
-    const workouts = await (async () => repo.getBudgetWorkoutsFrom(userId, from))()
-      .catch(err => { console.error('[signals] workout days read failed, no break applied:', err); return null })
-    const beforeBreak = workouts && lastDayBeforeBreak(
-      workouts.flatMap(w => completedDay(w.completedAt, tz) ?? []), today,
-    )
-    if (beforeBreak) {
-      // A workout never finished, started after that day, is not from before the break.
-      const sinceBreak = (s: { startedAt: Date; completedAt?: Date | null }) =>
-        toAestDay(s.completedAt ?? s.startedAt, tz) > beforeBreak
-      const kept = counted.filter(sinceBreak)
-      const completionKept = sinceBreak(last5[0])
-      if (kept.length < counted.length || !completionKept) {
-        deloadEvidence = {
-          rpeTrend: kept.length === counted.length ? rpeTrend
-            : kept.length === 0 ? null
-            : rpeTrendFromSets(await repo.getSetLogsForSessions(kept.map(s => s.id))),
-          repCompletionRate: completionKept ? repCompletionRate : null,
-        }
-      }
+  if (kept.length < counted.length && (rpeTrend !== null || repCompletionRate !== null)) {
+    deloadEvidence = {
+      rpeTrend: keptRpeTrend,
+      repCompletionRate: sinceBreak(last5[0]) ? repCompletionRate : null,
     }
   }
 

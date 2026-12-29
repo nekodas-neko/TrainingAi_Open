@@ -226,7 +226,8 @@ const LIVE_READERS: Record<string, Carrier> = {
     why: 'reads each lift\'s latest answer and folds it into the lift\'s rpeDelta (#4061)',
     lines: [
       'effortAnswer?: -1 | 0 | 1',
-      'const read = await (async () => repo.getLatestExerciseEfforts?.(userId, last3Ids, exerciseNames))()',
+      // #5292: only the workouts since a break of 14 days or more.
+      'const read = await (async () => repo.getLatestExerciseEfforts?.(userId, keptIds, exerciseNames))()',
       'const effortAnswer = tappedEffort(latestEfforts.get(ex.name))',
       '...(effortAnswer !== undefined && { effortAnswer }),',
     ],
