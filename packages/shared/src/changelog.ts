@@ -6,6 +6,23 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.561.0",
+    date: "2026-12-30",
+    changes: [
+      "Automatic programs: when a program has finished its last phase, Home now says so and offers a new block. Until you start one, workouts are ordinary ones labelled Between blocks. New Preview build.",
+      "Body Battery: a finished day is now stored from the whole day. Before, it kept whatever the app last read, often a morning value. Heart rate, a workout or sleep that arrives later updates it.",
+      "Meal plans: a planned meal now shows the calories that logging it adds. Before, it could show more. A scanned or described meal does the same on its review screen.",
+      "Automatic programs: the phase and weights a workout started with now stay on screen until it ends. Before, they moved to the next session after your first set. New Preview build.",
+      "Coach: it no longer offers to change sessions per cycle on an automatic program, where that did nothing.",
+      "TrainingAi Preview, food: an amount that is too small or too large now says why, and Save waits. Before, the old amount was logged without a word. New Preview build.",
+      "TrainingAi Preview, food: a scanned ingredient under half a gram is now saved with the right calories for its weight. Before, choosing it again logged far too few. New Preview build.",
+      "TrainingAi Preview, workouts: after you choose to deload or train in full, Start waits for the final list. A program that can't be saved says what to correct. In history, a lift whose sets had different weights shows the range. New Preview build.",
+      "TrainingAi Preview, activities: the calories on a recording you haven't saved yet are marked as an estimate. New Preview build.",
+      "TrainingAi Preview, assistant keys: a key can now be limited to one day's nutrition totals. New Preview build.",
+      "Behind the scenes: the server is ready for sending a program to a friend. The Preview app gets it in the build after this release.",
+    ],
+  },
+  {
     version: "1.560.0",
     date: "2026-12-29",
     changes: [
