@@ -49,6 +49,16 @@ describe('a scanned drink on the phone (#5267)', () => {
     }
   });
 
+  it('saves a mixed meal as one food without cutting it, and its ingredients by their own source', () => {
+    // A meal of food and drink keeps its origin; the meal as one food would be cut to 84 kcal.
+    const scan = answer([RUM, COLA], 153, 21, 'photo');
+    assert.equal(scanSource(scan), 'ai');
+    const whole = savedSource(scanSource(scan), scanBasis(scan), scanBasis(scan), 'ai', [RUM, COLA]);
+    assert.equal(whole, 'manual');
+    assert.equal(normaliseFood({ ...scan, source: whole, quantityMultiplier: 1 }, uuid()).calories, 153);
+    assert.deepEqual(ingredientEntries([RUM, COLA], 1, scanSource(scan)).map((e) => e.source), ['manual', 'ai']);
+  });
+
   it('keeps them in My foods, as a saved recipe', () => {
     const items = ingredientItems([LAGER], 1, uuid);
     assert.equal(recipeTotals(items, []).calories, 150);

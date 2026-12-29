@@ -96,41 +96,48 @@ function cappedAlcoholPer100g(ing: ScannedIngredient): number {
 }
 
 /**
- * #5267. The model's alcohol figure used up: the returned ingredients carry checked calories and no
- * `alcoholPer100g`. A reply with no alcohol in it comes back with its figures untouched.
- *
- * In a reply with alcohol, each ingredient is checked on its own, against its macros plus 7 kcal per
- * gram of alcohol. The model's calories stand when they are within the 40% limit both ways it is
- * applied (`sumIngredients` measures against the macros, `sanitiseNutrition` against the stated
- * figure); otherwise code's figure replaces them. An alcoholic ingredient is then marked
- * `statedEnergy`, so no later total or log cuts it back to its macros. The rest are settled the same
- * way because a drink's meal can be stored as sent, with no second repair.
+ * #5267. The model's alcohol figure used up: it comes back on no ingredient. An ingredient's alcohol
+ * counts only when the model's own calories support it — stated, and within the 40% limit of its
+ * macros plus 7 kcal per gram, both ways the limit is applied (`sumIngredients` measures against the
+ * figure from the food, `sanitiseNutrition` against the stated one). That ingredient is marked
+ * `statedEnergy`, so no later total or log cuts it back to its macros. Any other alcohol counts as
+ * none. So code never writes more calories than the model said: an invented alcohol figure cannot
+ * add any.
  */
-export function settleAlcohol(ingredients: ScannedIngredient[]): {
-  ingredients: NutritionIngredient[]
-  /** Grams of alcohol in the whole list, after the cap. */
-  alcoholG: number
-} {
-  const plain = ingredients.map(({ alcoholPer100g: _used, ...rest }) => rest)
-  const alcohol = ingredients.map(cappedAlcoholPer100g)
-  const alcoholG = ingredients.reduce((sum, ing, i) => sum + alcohol[i] * pos(ing.weightG) / 100, 0)
-  if (!(alcoholG > 0)) return { ingredients: plain, alcoholG: 0 }
+export function settleAlcohol(ingredients: ScannedIngredient[]): NutritionIngredient[] {
+  return ingredients.map(scanned => {
+    const { alcoholPer100g: _used, ...ing } = scanned
+    const alcohol = cappedAlcoholPer100g(scanned)
+    if (!(alcohol > 0)) return ing
+    const expected = macroKcal({
+      proteinG: pos(ing.proteinPer100g), carbsG: pos(ing.carbsPer100g), fatG: pos(ing.fatPer100g),
+    }) + KCAL_PER_ALCOHOL_G * alcohol
+    const stated = pos(ing.caloriesPer100g)
+    const supported = stated > 0 && Math.abs(stated - expected) <= ATWATER_DEVIATION_LIMIT * Math.min(stated, expected)
+    return supported ? { ...ing, statedEnergy: true } : ing
+  })
+}
 
-  return {
-    alcoholG,
-    ingredients: plain.map((ing, i) => {
-      const expected = macroKcal({
-        proteinG: pos(ing.proteinPer100g), carbsG: pos(ing.carbsPer100g), fatG: pos(ing.fatPer100g),
-      }) + KCAL_PER_ALCOHOL_G * alcohol[i]
-      const stated = pos(ing.caloriesPer100g)
-      const off = Math.abs(stated - expected)
-      const kept = stated > 0 && off <= ATWATER_DEVIATION_LIMIT * Math.min(stated, expected)
-      const kcal = kept ? stated : expected
-      return alcohol[i] > 0
-        ? { ...ing, caloriesPer100g: Math.round(kcal), statedEnergy: true }
-        : { ...ing, caloriesPer100g: tenth(kcal) }
-    }),
-  }
+/**
+ * #5267. A scanned meal's totals, repaired. The food in it is pooled and repaired exactly as a meal
+ * without a drink is; the drinks (`settleAlcohol`) are added beside it with their calories as checked.
+ */
+export function sanitiseScanMeal(fields: RawNutrition, ingredients: NutritionIngredient[]): RawNutrition {
+  const totals = sumIngredients(ingredients)
+  const drinks = ingredients.filter(i => i.statedEnergy)
+  if (drinks.length === 0) return sanitiseNutrition({ ...fields, ...totals })
+  const rest = ingredients.filter(i => !i.statedEnergy)
+  const drink = sumIngredients(drinks)
+  const food = rest.length > 0 ? sanitiseNutrition({ ...sumIngredients(rest), confidence: fields.confidence }) : null
+  return sanitiseNutrition({
+    ...fields,
+    servingSizeG: totals.servingSizeG,
+    calories: drink.calories + pos(food?.calories),
+    proteinG: drink.proteinG + pos(food?.proteinG),
+    carbsG: drink.carbsG + pos(food?.carbsG),
+    fatG: drink.fatG + pos(food?.fatG),
+    confidence: food ? food.confidence : fields.confidence,
+  }, { statedEnergy: true })
 }
 
 export interface RawNutrition {
@@ -215,11 +222,8 @@ export function macroCalorieWarning(
   }
 }
 
-/**
- * `statedEnergy` marks figures read from the food database, whose calories are the label's (#5261).
- * `alcoholG` is a scan's capped alcohol (`settleAlcohol`): its energy counts beside the macros' (#5267).
- */
-export function sanitiseNutrition(r: RawNutrition, { statedEnergy = false, alcoholG = 0 } = {}): RawNutrition {
+/** `statedEnergy` marks figures read from the food database, whose calories are the label's (#5261). */
+export function sanitiseNutrition(r: RawNutrition, { statedEnergy = false } = {}): RawNutrition {
   let protein  = pos(r.proteinG)
   let carbs    = pos(r.carbsG)
   let fat      = pos(r.fatG)
@@ -250,7 +254,6 @@ export function sanitiseNutrition(r: RawNutrition, { statedEnergy = false, alcoh
 
   // Expected calories from macros (Atwater factors)
   const calFromMacros = protein * KCAL_PER_G.protein + carbs * KCAL_PER_G.carbs + fat * KCAL_PER_G.fat
-    + KCAL_PER_ALCOHOL_G * pos(alcoholG)
 
   // A model can invent either figure, so calories more than 40% off the macros give way to them.
   // A database label cannot be judged that way: alcohol, sugar alcohols and macros nobody filled in

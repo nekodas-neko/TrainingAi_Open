@@ -1,7 +1,9 @@
 // #5267 — a drink that is photographed or described keeps its alcohol's calories. The model is a
 // made-up reply; every food, drink and figure here is invented.
 import { describe, it, expect, vi, beforeAll } from 'vitest'
-import { sanitiseFoodItemNutrition, sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
+import {
+  sanitiseFoodItemNutrition, sanitiseNutrition, sanitiseScanMeal, settleAlcohol, sumIngredients, type ScannedIngredient,
+} from '@trainingai/shared/nutrition/scan-totals'
 import { ingredientsToEntries, planIngredientSource, scanOriginToSource } from '@trainingai/shared/nutrition/food-source'
 import { scanResultToEntries } from '@trainingai/shared/nutrition/log-food'
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients'
@@ -85,6 +87,7 @@ describe('a scanned drink keeps its alcohol calories (#5267)', () => {
   it('keeps them when each ingredient of a mixed drink is logged on its own, from either source', async () => {
     const r = await scan(RUM, COLA)
     expect(r.calories).toBe(153)
+    expect(r.origin).toBe('text')
     const entries = ingredientsToEntries(r.ingredients!, 1) // the web passes no source: 'ai'
     expect(entries.map(e => [e.calories, e.source])).toEqual([[69, 'manual'], [84, 'ai']])
     for (const e of entries) expect(sanitiseFoodItemNutrition(e, e.source).calories).toBe(e.calories)
@@ -106,20 +109,44 @@ describe('a scanned drink keeps its alcohol calories (#5267)', () => {
     expect(planIngredientSource(r.ingredients![0])).toBe('manual')
   })
 
-  it('works the calories out itself, at 7 kcal a gram, when the model\'s own figure does not fit', async () => {
-    // 3.2 g carbs and 0.4 g protein are 14.4 kcal, 4 g alcohol 28: 42.4 per 100 g.
-    for (const invented of [0, 900]) {
-      const r = await scan(['Q5267 lager', 375, invented, 0.4, 3.2, 0, 4])
-      expect(r.calories).toBe(158)
+  it('saves a drink whose calories leave the alcohol out as it did before', async () => {
+    // 3.2 g carbs and 0.4 g protein are 14.4 kcal; the model says 14 and also says 4 g of alcohol.
+    const r = await scan(['Q5267 lager', 375, 14, 0.4, 3.2, 0, 4])
+    expect(r).toMatchObject({ calories: 53, origin: 'text' })
+    expect(r.ingredients![0].statedEnergy).toBeUndefined()
+  })
+
+  it.each([
+    ['a cola said to be 30 g alcohol', ['Q5267 cola', 375, 42, 0, 10.6, 0, 30], 158],
+    ['a banana from the reference table, the same', ['banana', 120, 89, 1.1, 22.8, 0.3, 30], 107],
+    ['plain water', ['Q5267 water', 500, 0, 0, 0, 0, 30], 0],
+    ['an alcohol-free beer said to be 4 g', ['Q5267 zero beer', 330, 20, 0.3, 4.5, 0, 4], 66],
+    ['invented calories beside an impossible alcohol figure', ['Q5267 spirit', 100, 1000, 0, 0, 0, 1000], 0],
+  ] as [string, Ing, number][])('never adds calories for an invented alcohol figure: %s', async (_label, ing, calories) => {
+    const r = await scan(ing)
+    expect(r.calories).toBe(calories)
+    expect(r.ingredients![0].statedEnergy).toBeUndefined()
+    expect(r.origin).toBe('text')
+  })
+
+  it('counts no alcohol the model did not already count: 500 made-up ingredients', () => {
+    const next = random(5267)
+    for (let i = 0; i < 500; i++) {
+      const ing = madeUp(next, 1000)
+      const { alcoholPer100g: _claimed, ...plain } = ing
+      const [settled] = settleAlcohol([ing])
+      // The model's figure is never rewritten upwards: the total is today's, or the model's own.
+      expect(settled.caloriesPer100g).toBe(ing.caloriesPer100g)
+      expect(sumIngredients([settled]).calories).toBeLessThanOrEqual(
+        Math.max(sumIngredients([plain]).calories, Math.round(ing.caloriesPer100g * ing.weightG / 100)))
     }
   })
 
-  it('caps an impossible alcohol figure, so it cannot carry invented calories through', async () => {
-    const r = await scan(['Q5267 spirit', 100, 1000, 0, 0, 0, 1000])
-    expect(r.calories).toBe(490) // 70 g × 7
-    // Never more alcohol than the macros leave room for in 100 g.
-    const packed = await scan(['Q5267 syrup', 100, 700, 0, 80, 0, 60])
-    expect(packed.calories).toBe(460) // 80 × 4 + 20 × 7
+  it('believes no more than 70 g of alcohol in 100 g, nor more than the macros leave room for', () => {
+    const counted = (ing: Ing) => settleAlcohol([ingredient(ing)])[0].statedEnergy === true
+    expect(counted(['Q5267 spirit', 100, 490, 0, 0, 0, 1000])).toBe(true) // 70 × 7
+    expect(counted(['Q5267 syrup', 100, 460, 0, 80, 0, 60])).toBe(true) // 80 × 4 + 20 × 7
+    expect(counted(['Q5267 syrup', 100, 740, 0, 80, 0, 60])).toBe(false)
   })
 
   it('stores a drink the repair would not cut as before, under its origin', async () => {
@@ -128,13 +155,72 @@ describe('a scanned drink keeps its alcohol calories (#5267)', () => {
     expect(r.calories).toBe(90)
   })
 
-  it('checks the other foods of a drink\'s meal one by one, as each would be saved', async () => {
-    const r = await scan(['Q5267 steak', 200, 900, 26, 0, 16, 0], ['Q5267 red wine', 150, 85, 0, 2.6, 0, 10.5])
-    expect(r.ingredients![0].caloriesPer100g).toBe(248) // 26 × 4 + 16 × 9
-    expect(r.ingredients![0].statedEnergy).toBeUndefined()
-    expect(r.calories).toBe(624) // 496 + 128
+  it('keeps the food in a drink\'s meal pooled, as a meal without the drink is', async () => {
+    // The sauce's own figure is far off its macros; with the rice it is within the limit.
+    const curry: Ing[] = [['Q5267 rice', 300, 130, 3, 28, 0], ['Q5267 sauce', 100, 190, 4, 6, 5]]
+    const alone = await scan(...curry)
+    const withTrace = await scan(...curry, ['Q5267 vanilla', 4, 288, 0, 13, 0, 35])
+    expect(alone.calories).toBe(580)
+    expect(withTrace.calories).toBe(580 + 12)
+    expect(withTrace.ingredients!.slice(0, 2)).toEqual(alone.ingredients)
+  })
+
+  it('stores only the drink of a mixed meal as manual', async () => {
+    const r = await scan(['Q5267 steak', 200, 250, 26, 0, 16], ['Q5267 red wine', 150, 85, 0, 2.6, 0, 10.5])
+    expect(r.origin).toBe('text')
+    const entries = ingredientsToEntries(r.ingredients!, 1, scanOriginToSource(r.origin))
+    expect(entries.map(e => [e.calories, e.source])).toEqual([[500, 'ai'], [128, 'manual']])
+  })
+
+  it('keeps a sweet cider the save would pass and a saved meal would cut', async () => {
+    // 250 kcal on 160 kcal of carbs: 36% off the stated figure, 56% off the macros.
+    const r = await scan(['Q5267 sweet cider', 500, 50, 0, 8, 0, 4])
+    expect(r.calories).toBe(250)
+    expect(r.origin).toBeUndefined()
+    const food = { ...saved(r), name: 'Q5267 sweet cider', source: scanOriginToSource(r.origin) }
+    const meal = savedMealToIngredients({ servings: 1, items: [{ quantityMultiplier: 1, foodItem: food }] } as never)
+    expect(sumIngredients(meal).calories).toBe(250)
+    const [planned] = r.ingredients!
+    expect(planIngredientSource(planned)).toBe('manual')
+    const [entry] = ingredientsToEntries([planned], 1)
+    expect(entry.source).toBe('manual')
   })
 })
+
+describe('the food beside a drink totals as it does alone (#5267)', () => {
+  it('500 made-up meals', () => {
+    const next = random(8267)
+    for (let i = 0; i < 500; i++) {
+      // Small enough that the meal stays under the 3000 kcal cap.
+      const food = Array.from({ length: 1 + Math.floor(next() * 4) }, () => madeUp(next, 0, 60))
+      const drink: ScannedIngredient = {
+        name: 'Q5267 drink', weightG: 20 + Math.round(next() * 300), caloriesPer100g: 0,
+        proteinPer100g: 0, carbsPer100g: Math.round(next() * 10), fatPer100g: 0, alcoholPer100g: 4 + Math.round(next() * 30),
+      }
+      drink.caloriesPer100g = drink.carbsPer100g * 4 + drink.alcoholPer100g! * 7
+      const meal = settleAlcohol([...food, drink])
+      const poured = sumIngredients(meal.slice(-1)).calories
+      // What `main` computes for the food alone: the pooled sum, then the repair.
+      const before = sanitiseNutrition({ ...sumIngredients(settleAlcohol(food)), confidence: 'high' }).calories!
+      expect(sanitiseScanMeal({ confidence: 'high' }, meal).calories).toBe(before + poured)
+      expect(ingredientsToEntries(meal, 1).slice(0, -1)).toEqual(ingredientsToEntries(food, 1))
+    }
+  })
+})
+
+/** A repeatable stream of numbers in [0, 1). */
+function random(seed: number): () => number {
+  return () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647 }
+}
+
+/** Any ingredient a model might send: calories and macros need not agree. */
+function madeUp(next: () => number, maxAlcohol: number, maxWeightG = 500): ScannedIngredient {
+  return {
+    name: 'Q5267 thing', weightG: Math.round(next() * maxWeightG), caloriesPer100g: Math.round(next() * 900),
+    proteinPer100g: Math.round(next() * 30), carbsPer100g: Math.round(next() * 60), fatPer100g: Math.round(next() * 30),
+    ...(maxAlcohol ? { alcoholPer100g: Math.round(next() * maxAlcohol) } : {}),
+  }
+}
 
 /**
  * Made-up replies with no alcohol. The figures below are what the route answered before this change
