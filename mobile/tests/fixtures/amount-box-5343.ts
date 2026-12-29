@@ -5,6 +5,13 @@ import { here } from './dom-harness.ts';
 const leaf = here('./amount-leaf-5343.ts');
 const ui = (name: string) => here(`../../src/shared/ui/${name}.tsx`);
 export const amountRedirects = [
+  // The collapsing section runs for real: closing it is what dropped a refused amount.
+  {
+    from: ui('Disclosure'),
+    to: here('./disclosure-leaf-5343.ts'),
+    specifiers: ['./useReducedMotion', './layoutMotion', './Stack', 'react-native', './Pressable',
+      './DisclosureIcon', './ExpanderRow', './AppText', './IconButton', '../theme/ThemeProvider', './pressFeedback'],
+  },
   {
     from: ui('NumericStepper'),
     to: leaf,

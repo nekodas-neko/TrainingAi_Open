@@ -12,7 +12,7 @@ export type AmountLimits = {
 
 // #5343. Why a typed amount cannot be used, as one sentence, or null when it can. A trailing point or
 // comma is a decimal on the way, so "1." reads as 1.
-export function amountProblem(raw: string, { min, max, unit, tooSmall = (n) => n < min }: AmountLimits): string | null {
+export function amountProblem(raw: string, { min, max, unit, tooSmall = (n) => n < min - 1e-9 }: AmountLimits): string | null {
   const text = raw.trim();
   if (!text) return unit === 'g' ? 'Enter an amount in grams.' : `Enter an amount of ${unit}.`;
   const n = parseDecimalInput(finishedAmount(text));

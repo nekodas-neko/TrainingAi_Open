@@ -9,7 +9,7 @@ import { amountRedirects, button, errorUnder, input, leave, typeInto } from './f
 const stubs = here('./amount-sheet-stubs-5343.ts');
 // Read before the redirects are in place, so from the stand-ins that import nothing native.
 const provided = new Set([
-  ...Object.keys(await import('./fixtures/ingredient-sheets-stubs-3999.ts')), 'NumericStepper', 'DecimalStepper',
+  ...Object.keys(await import('./fixtures/ingredient-sheets-stubs-3999.ts')), 'NumericStepper', 'DecimalStepper', 'AmountDisclosure',
 ]);
 function redirect(path: string) {
   const from = here(`../../src/features/${path}`);
@@ -70,6 +70,11 @@ async function refused(label: string, typed: string, answer: string, title: stri
   assert.equal(button(title).disabled, true, `${title} waits`);
 }
 
+const toggle = (title: string) =>
+  [...(globalThis as any).document.querySelectorAll('button[aria-expanded]')].find(
+    (b: any) => b.textContent === title,
+  ) as any;
+
 test('a saved meal’s ingredient box: refused amounts hold Save meal; 14 g of 50 g reads 14', async () => {
   world.preset = { name: 'Made-up bowl', items: [{ foodItemId: 'f1', food, quantityMultiplier: 1 }] };
   world.plans = { id: 's1', name: 'Made-up bowl', servings: 1, mealTypeIds: [], items: [] };
@@ -85,6 +90,21 @@ test('a saved meal’s ingredient box: refused amounts hold Save meal; 14 g of 5
   assert.equal(input(box).value, '14');
   assert.equal(world.draft.items[0].quantityMultiplier, 0.28);
   assert.equal(button('Save meal').disabled, false);
+});
+
+test('“Save a copy” waits for a refused amount too', async () => {
+  world.preset = { name: 'Made-up bowl', items: [{ foodItemId: 'f1', food, quantityMultiplier: 1 }] };
+  world.plans = null;
+  (world as any).meals = [
+    { id: 's1', name: 'Made-up bowl', servings: 1, mealTypeIds: [], items: [],
+      totals: { calories: 120, proteinG: 3, carbsG: 20, fatG: 2 } },
+  ];
+  await draw(RecipesSheet, { date: '2026-10-11', onLog: async () => {} });
+  await dom.click('Build a meal');
+  await dom.click('Save meal');
+  assert.equal(button('Save a copy').disabled, false);
+  await refused('Made-up sauce grams', '0.4', 'The smallest amount is 0.5 g.', 'Save a copy');
+  delete (world as any).meals;
 });
 
 test('logging a saved meal: the portions box says its limit, and takes a comma', async () => {
@@ -116,6 +136,7 @@ test('a plan being built: its grams box holds Save plan', async () => {
   };
   world.plans = { plans: [], activePlanId: null };
   await draw(MealPlansSheet, { startSetup: true });
+  await act(async () => void toggle('Edit ingredients').click());
   await refused('Made-up sauce (g)', '0', 'The smallest amount is 0.1 g.', 'Save plan');
   await type('Made-up sauce (g)', '80');
   assert.equal(button('Save plan').disabled, false);
@@ -131,4 +152,32 @@ test('a saved plan meal: its grams box holds Save changes', async () => {
   await type('Made-up sauce (g)', '80,5');
   assert.equal(input('Made-up sauce (g)').value, '80,5');
   assert.equal(button('Save changes').disabled, false);
+});
+
+test('a plan’s ingredient list, and the day around it, cannot be closed over a refused amount', async () => {
+  world.preset = {};
+  world.plans = { plans: [plan], activePlanId: 'p1' };
+  await draw(MealPlansSheet, { initialPlan: plan });
+  await dom.click('Made-up bowl');
+  world.preset = {
+    step: 6,
+    restrictionsLoaded: true,
+    draft: {
+      planName: 'Made-up plan', allergies: [], droppedPins: [], macrosAdjusted: false,
+      targetCalories: 1, targetCarbsG: 1,
+      variants: [{ ...variant, dayType: 'training' }, { ...variant, dayType: 'rest' }],
+    },
+  };
+  world.plans = { plans: [], activePlanId: null };
+  await draw(MealPlansSheet, { startSetup: true });
+  await act(async () => void toggle('Edit ingredients').click());
+  await type('Made-up sauce (g)', '0');
+  for (const title of ['Edit ingredients', 'training days']) {
+    await act(async () => void toggle(title).click());
+    assert.equal(!!input('Made-up sauce (g)'), true, `${title} stays open`);
+  }
+  assert.equal(button('Save plan').disabled, true);
+  await type('Made-up sauce (g)', '80');
+  await act(async () => void toggle('Edit ingredients').click());
+  assert.equal(!!input('Made-up sauce (g)'), false);
 });

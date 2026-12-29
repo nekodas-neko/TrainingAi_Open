@@ -87,8 +87,8 @@ export type ActivityCards = {
   stepRate: { avgSpm: number; series: CadenceSeriesPoint[] } | null;
 };
 
-export const CALORIES_UNTIL_SAVED =
-  'Calories are an estimate until saved. The saved figure uses the activity and time, not heart rate.';
+export const CALORIES_ESTIMATE_NOTE =
+  'This estimate uses heart rate. The saved one uses the activity and time, so it can differ.';
 
 export function activityCards(input: {
   typeLabel: string;
@@ -148,7 +148,7 @@ export function activityCards(input: {
     tiles,
     heartRate:
       hrTiles.length || chart || zones
-        ? { tiles: hrTiles, chart, zones, note: estimate ? CALORIES_UNTIL_SAVED : null }
+        ? { tiles: hrTiles, chart, zones, note: estimate ? CALORIES_ESTIMATE_NOTE : null }
         : null,
     stepRate:
       summary.cadenceSpm != null && summary.cadenceSeries && summary.cadenceSeries.length > 1

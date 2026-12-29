@@ -20,6 +20,7 @@ export { Notice } from './Notice';
 export { PlaceholderCard } from './PlaceholderCard';
 export { Screen } from './Screen';
 export { Disclosure } from './Disclosure';
+export { AmountDisclosure } from './AmountDisclosure';
 export { ExpanderRow } from './ExpanderRow';
 export { PickerField } from './PickerField';
 export { DisclosureIcon } from './DisclosureIcon';

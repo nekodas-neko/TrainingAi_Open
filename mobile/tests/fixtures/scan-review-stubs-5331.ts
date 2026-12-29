@@ -19,6 +19,7 @@ export const Stack = box;
 export const Grid = box;
 export const SheetFooter = ({ children }: Props) => h('div', null, children);
 export const Disclosure = ({ children }: Props) => h(Fragment, null, children);
+export { AmountDisclosure } from '../../src/shared/ui/AmountDisclosure.tsx';
 export const AppText = ({ children }: Props) => h('p', null, children);
 export const Badge = ({ label }: Props) => h('p', null, label);
 export const Icon = () => null;

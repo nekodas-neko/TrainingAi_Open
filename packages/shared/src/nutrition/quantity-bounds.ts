@@ -14,7 +14,9 @@ export const quantityMultiplierInRange = (q: unknown): q is number =>
  * #5344. A stored quantity as an amount box shows it: grams when `servingG` is the food's serving,
  * servings when it is left at 1. A quantity is typed to four places, so 14 g of a 50 g serving
  * comes back as 14.000000000000002. This is the shortest amount (0 to 4 places) that stores as the
- * same quantity. For the box only: what is saved stays the quantity.
+ * same quantity. A serving under 1 g does not
+ * always read back: four places of grams are too few for it. For the box only: what is saved stays
+ * the quantity.
  */
 export function amountToShow(quantity: number, servingG = 1): number {
   const exact = quantity * servingG

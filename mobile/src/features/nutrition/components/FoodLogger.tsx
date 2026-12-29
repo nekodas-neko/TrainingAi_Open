@@ -16,7 +16,7 @@ import {
   AppText,
   Badge,
   Card,
-  Disclosure,
+  AmountDisclosure,
   Grid,
   ListRow,
   DecimalStepper,
@@ -51,7 +51,7 @@ import {
 } from '../data/models';
 import { numberFromTyped } from '../../../shared/decimal-input';
 import { useAmountBlocked } from '../../../shared/amount-blocked';
-import { REVIEW_INGREDIENT_GRAMS } from '../data/ingredient-grams';
+import { reviewIngredientGrams } from '../data/ingredient-grams';
 import { type QtyUnit } from '../data/quantities';
 import { QuantityStepper } from './QuantityStepper';
 import { draftTotals, ingredientItems, sharedMealDraft } from '../data/recipes';
@@ -885,18 +885,19 @@ export function FoodLogger({
             )}
             <ReviewFields value={reviewFields} typed={typed} commit={commitFields} />
             {!!d.ingredients.length && (
-              <Disclosure title="Ingredients" defaultOpen>
-                {d.ingredients.map((ingredient, index) => (
+              <AmountDisclosure title="Ingredients" defaultOpen onProblem={onAmountProblem}>
+                {(report) =>
+                  d.ingredients.map((ingredient, index) => (
                   <Stack key={index}>
                     <IngredientName variant="label" text={ingredient.name} estimated={ingredient.estimated} />
                     <DecimalStepper
                       label={`${ingredient.name} grams`}
                       value={ingredient.weightG}
-                      min={REVIEW_INGREDIENT_GRAMS.min}
-                      max={REVIEW_INGREDIENT_GRAMS.max}
+                      min={reviewIngredientGrams(d.ingredients.length).min}
+                      max={reviewIngredientGrams(d.ingredients.length).max}
                       step={5}
-                      limits={REVIEW_INGREDIENT_GRAMS}
-                      onProblem={onAmountProblem}
+                      limits={reviewIngredientGrams(d.ingredients.length)}
+                      onProblem={report}
                       onValue={(weight) => {
                         if (weight == null) return;
                         flushTyped();
@@ -923,8 +924,9 @@ export function FoodLogger({
                       }}
                     />
                   </Stack>
-                ))}
-              </Disclosure>
+                  ))
+                }
+              </AmountDisclosure>
             )}
             {d.source !== 'manual' && (
               <RefineEstimate

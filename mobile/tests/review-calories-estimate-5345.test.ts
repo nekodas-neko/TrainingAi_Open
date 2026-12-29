@@ -37,7 +37,7 @@ test('the review card calls its calories an estimate and says why the saved one 
     estWorkoutKcalFromHr({ durationMin: 20, avgBpm: 140, ageYears: 40, weightKg: 70, sex: 'female' })!,
   );
   assert.match(shown, new RegExp(`Calories \\(est\\.\\) ${kcal} kcal`));
-  assert.match(shown, /Calories are an estimate until saved\. The saved figure uses the activity and time, not heart rate\./);
+  assert.match(shown, /This estimate uses heart rate\. The saved one uses the activity and time, so it can differ\./);
 });
 
 test('with no calories figure there is no line about one', () => {

@@ -73,8 +73,8 @@ test('a scanned ingredient takes a decimal, and holds Next while its grams canno
   const box = 'Q5343 sauce grams';
   for (const [typed, answer] of [
     ['', 'Enter an amount in grams.'],
-    ['0', 'The smallest amount is 0.5 g.'],
-    ['0.4', 'The smallest amount is 0.5 g.'],
+    ['0', 'The smallest amount is 0.1 g.'],
+    ['0.05', 'The smallest amount is 0.1 g.'],
     ['6000', 'The largest amount is 5,000 g.'],
   ]) {
     await type(box, typed);
@@ -91,4 +91,39 @@ test('a scanned ingredient takes a decimal, and holds Next while its grams canno
   await dom.click('Next');
   await log();
   assert.equal((sent[1] as { servingSizeG: number }).servingSizeG, 1);
+});
+
+const toggle = (title: string) =>
+  [...(globalThis as any).document.querySelectorAll('button[aria-expanded]')].find(
+    (b: any) => b.textContent === title,
+  ) as any;
+
+test('the ingredient list cannot be closed over a refused amount', async () => {
+  await review({
+    ...food,
+    ingredients: [
+      per100('Q5343 flour', 40, 300, 0, 0, 0),
+      per100('Q5343 sugar', 10, 400, 0, 0, 0),
+    ],
+  });
+  await type('Q5343 flour grams', '0');
+  await act(async () => void toggle('Ingredients').click());
+  await settle();
+  assert.equal(!!input('Q5343 flour grams'), true, 'the box is still there');
+  assert.equal(button('Next').disabled, true);
+  await type('Q5343 flour grams', '30');
+  await act(async () => void toggle('Ingredients').click());
+  assert.equal(!!input('Q5343 flour grams'), false, 'it closes once the amount is good');
+});
+
+test('several ingredients take 0.1 g; one alone takes 0.5 g (#5352)', async () => {
+  await review({ ...food, ingredients: [per100('Q5343 flour', 40, 300, 0, 0, 0), per100('Q5343 salt', 2, 0, 0, 0, 0)] });
+  await type('Q5343 salt grams', '0.4');
+  assert.equal(errorUnder('Q5343 salt grams'), null);
+  assert.equal(button('Next').disabled, false);
+  await type('Q5343 salt grams', '0.05');
+  assert.equal(errorUnder('Q5343 salt grams'), 'The smallest amount is 0.1 g.');
+  await review({ ...food, ingredients: [per100('Q5343 salt', 2, 0, 0, 0, 0)] });
+  await type('Q5343 salt grams', '0.4');
+  assert.equal(errorUnder('Q5343 salt grams'), 'The smallest amount is 0.5 g.');
 });

@@ -474,7 +474,7 @@ export function RecipesSheet({
             </Disclosure>
             {cameraOff && <OpenSettingsButton />}
             {error?.includes('already exists') && (
-              <AppButton title="Save a copy" onPress={() => void save(true)} />
+              <AppButton title="Save a copy" disabled={amountBlocked} onPress={() => void save(true)} />
             )}
           </>
         )}

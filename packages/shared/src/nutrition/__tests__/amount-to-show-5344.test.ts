@@ -23,4 +23,11 @@ describe('amountToShow', () => {
   it('rounds a servings tail', () => {
     expect(amountToShow(0.1 + 0.2)).toBe(0.3)
   })
+
+  // Four places of grams are too few for a serving under 1 g, so it can be off in the fourth place.
+  it('does not always read back a quantity of a serving under 1 g', () => {
+    const shown = amountToShow(1.2345, 0.3)
+    expect(shown).toBe(0.3703)
+    expect(Math.round((shown / 0.3) * 1e4) / 1e4).not.toBe(1.2345)
+  })
 })
