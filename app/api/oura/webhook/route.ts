@@ -12,6 +12,7 @@ import { reportOuraCloudIssue } from '@/lib/oura/cloud/report'
 import { workoutHrReattributor } from '@/lib/workout/post-completion-hr'
 import { stillRhrRefresher } from '@/lib/oura/cloud/still-rhr'
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service'
+import { settleBodyBatteryDaysSoon } from '@/lib/health/body-battery-settle'
 import { rescoreReadinessAfterAnswer } from '@/lib/health/rescore-nights'
 import { scoreTodayReadiness } from '@/lib/health/today-readiness-scorer'
 import { logWarn } from '@/lib/observability/log-error'
@@ -100,7 +101,10 @@ export async function POST(req: NextRequest) {
       workoutHr: workoutHrReattributor(repo),
       stillRhr: stillRhrRefresher(repo),
       onUser: id => { userId = id },
-      afterWrite: (u) => settleWalkingPlanSoon(repo, u),
+      afterWrite: (u) => {
+        settleWalkingPlanSoon(repo, u)
+        settleBodyBatteryDaysSoon(repo, u) // #3925: also where the app is not opened
+      },
     }, event.data)
     // Only the outcome's name goes back; no user id, no health data.
     return json({ received: true, result: outcome.result })

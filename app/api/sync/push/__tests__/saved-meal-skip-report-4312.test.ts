@@ -10,6 +10,8 @@ vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 vi.mock('@/lib/observability/log-error', () => ({ logError: vi.fn(), logWarn: vi.fn() }))
 vi.mock('@/lib/data/postgres/user-write-barrier', () => ({ CUT_OFF: Symbol('cut'), withUserWriteBarrier: async (_u: string, _s: unknown, fn: () => unknown) => fn() }))
 vi.mock('@/lib/health/walking-plan-service', () => ({ settleWalkingPlanSoon: () => undefined }))
+// #3925: the Body Battery settle runs behind this route on the real repository; its own tests cover it.
+vi.mock('@/lib/health/body-battery-settle', () => ({ settleBodyBatteryDaysSoon: () => undefined }))
 const answer = vi.hoisted(() => ({ warnings: [] as object[] }))
 vi.mock('@/lib/data', () => ({ getRepository: async () => ({ pushMutations: async () => ({ processed: 1, errors: [], warnings: answer.warnings }) }) }))
 
