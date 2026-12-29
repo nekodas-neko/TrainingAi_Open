@@ -1,0 +1,320 @@
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, it, expect } from 'vitest'
+import { load } from 'js-yaml'
+
+// #5139, #3947. Every workflow that signs an APK does it on a runner the build never touched:
+// a build job with no secret, a sign job that installs nothing, then publish.
+
+type Step = { name?: string; id?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown>; if?: string; 'continue-on-error'?: boolean }
+type Job = { needs?: string | string[]; if?: string; permissions?: Record<string, string>; outputs?: Record<string, string>; env?: unknown; defaults?: unknown; container?: unknown; 'timeout-minutes': number; steps: Step[] }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a workflow file has no type
+type Workflow = { env?: Record<string, any>; jobs: Record<string, Job> }
+
+const read = (file: string) => readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8')
+const parse = (file: string) => load(read(file)) as Workflow
+
+const WORKFLOWS = [
+  { file: 'native-release.yml', build: 'build', secret: 'ANDROID_DEBUG_KEYSTORE_B64' },
+  { file: 'native-side-by-side.yml', build: 'build', secret: 'SIDE_BY_SIDE_KEY_PASSWORD' },
+  { file: 'android.yml', build: 'android', secret: 'ANDROID_DEBUG_KEYSTORE_B64' },
+]
+
+describe.each(WORKFLOWS)('$file signs away from the build', ({ file, build, secret }) => {
+  const { jobs } = parse(file)
+
+  it('has a build, a sign and a publish job, in that order', () => {
+    expect(Object.keys(jobs)).toEqual([build, 'sign', 'publish'])
+    expect([jobs.sign.needs].flat()).toEqual([build])
+    expect([jobs.publish.needs].flat()).toContain('sign')
+    // A status function would publish after a failed `sign`.
+    expect(jobs.publish.if).not.toMatch(/always\(|failure\(|cancelled\(/)
+    for (const job of Object.values(jobs)) expect(job['timeout-minutes']).toBeGreaterThan(0)
+  })
+
+  it('names the key in the sign job only, in one step', () => {
+    expect(JSON.stringify(jobs[build])).not.toMatch(/secrets\b/)
+    expect(JSON.stringify(jobs.publish)).not.toContain(secret)
+    const named = jobs.sign.steps.filter(step => JSON.stringify(step).includes('secrets.'))
+    expect(named).toHaveLength(1)
+    expect(JSON.stringify(named[0].env)).toContain(`secrets.${secret}`)
+    expect(read(file).replace(/^\s*#.*$/gm, '').split(`secrets.${secret}`)).toHaveLength(2)
+  })
+
+  it('installs nothing in the sign job and restores no cache', () => {
+    expect(jobs.sign.env).toBeUndefined()
+    expect(jobs.sign.defaults).toBeUndefined()
+    expect(jobs.sign.container).toBeUndefined()
+    expect(JSON.stringify(jobs.sign)).not.toMatch(/actions\/cache|setup-node|setup-java|pnpm|gradlew|gradle-retry|prebuild|\bnpm |\bnpx |apt-get|pip install|\.\/\.github/i)
+  })
+
+  it('pins every action in the sign job to a full commit id, with the version beside it', () => {
+    const uses = jobs.sign.steps.flatMap(step => (step.uses ? [step.uses] : []))
+    expect(uses.length).toBeGreaterThan(1)
+    for (const action of uses) {
+      expect(action).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/)
+      expect(read(file)).toMatch(new RegExp(`uses: ${action} # v\\d+`))
+    }
+  })
+
+  it('gives only publish a write token', () => {
+    expect(JSON.stringify([jobs[build].permissions ?? {}, jobs.sign.permissions ?? {}])).not.toContain('write')
+    expect(jobs.sign.permissions).toBeDefined()
+    expect(jobs.publish.permissions).toEqual({ contents: 'write' })
+  })
+
+  it('hands the sign job a digest, checked before the key is read', () => {
+    expect(Object.values(jobs[build].outputs ?? {}).join(' ')).toContain('steps.unsigned.outputs.sha256')
+    const steps = jobs.sign.steps
+    const digest = steps.findIndex(step => step.env?.EXPECTED_APK_SHA256?.includes(`needs.${build}.outputs.apk_sha256`))
+    const key = steps.findIndex(step => JSON.stringify(step).includes('secrets.'))
+    expect(digest).toBeGreaterThan(0)
+    expect(digest).toBeLessThan(key)
+  })
+
+  it('checks the certificate before the sign job uploads anything', () => {
+    const steps = jobs.sign.steps
+    const key = steps.findIndex(step => JSON.stringify(step).includes('secrets.'))
+    const cert = steps.findIndex(step => step.run?.includes('verify --print-certs'))
+    const upload = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'))
+    expect(cert).toBeGreaterThan(key)
+    expect(upload).toBeGreaterThan(cert)
+    for (const step of steps) expect(step['continue-on-error']).toBeUndefined()
+  })
+})
+
+describe('the triggers and keys that must not change', () => {
+  it('opens Preview\'s key on main only', () => {
+    const key = parse('native-side-by-side.yml').jobs.sign.steps.find(step => step.id === 'key')
+    expect(key?.env?.PASSWORD).toBe("${{ github.ref == 'refs/heads/main' && secrets.SIDE_BY_SIDE_KEY_PASSWORD || '' }}")
+  })
+
+  it('signs the old app on published runs only', () => {
+    const { sign, publish } = parse('android.yml').jobs
+    const published = "github.event_name == 'push' || inputs.release_tag != ''"
+    expect(sign.if).toBe(published)
+    expect(publish.if).toBe(published)
+  })
+})
+
+// The sign jobs' own scripts, run with a real keytool and gpg on a key made here, and stand-ins
+// for apksigner, aapt2 and gh. No Android tool is needed.
+describe.runIf(process.platform === 'linux')('the sign jobs\' scripts', () => {
+  const root = mkdtempSync(join(tmpdir(), 'sign-jobs-'))
+  afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+  const preview = parse('native-side-by-side.yml')
+  const android = parse('android.yml')
+  const script = (workflow: Workflow, match: (step: Step) => boolean) => workflow.jobs.sign?.steps.find(match)?.run ?? 'exit 99'
+  const named = (name: string) => (step: Step) => step.name === name
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+
+  function sandbox(tools: Record<string, string>) {
+    const dir = mkdtempSync(join(root, 'run-'))
+    const bin = join(dir, 'sdk/build-tools/99.0.0')
+    mkdirSync(bin, { recursive: true })
+    mkdirSync(join(dir, 'unsigned'))
+    mkdirSync(join(dir, 'path'))
+    for (const [name, body] of Object.entries(tools)) {
+      const file = join(dir, name === 'gh' ? 'path' : 'sdk/build-tools/99.0.0', name)
+      writeFileSync(file, `#!/bin/bash\n${body}\n`)
+      chmodSync(file, 0o755)
+    }
+    const run = (source: string, env: Record<string, string> = {}) => {
+      const result = spawnSync('bash', ['-c', source], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${join(dir, 'path')}:${process.env.PATH}`,
+          RUNNER_TEMP: dir,
+          ANDROID_HOME: join(dir, 'sdk'),
+          GITHUB_ENV: join(dir, 'github-env'),
+          GITHUB_OUTPUT: join(dir, 'github-output'),
+          GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+          GITHUB_REPOSITORY: 'nekodas-neko/TrainingAi_Open',
+          BT: bin,
+          ...env,
+        },
+      })
+      return { status: result.status, output: result.stdout + result.stderr }
+    }
+    const file = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8').trim() : null)
+    const keyLeft = () => readdirSync(dir).some(name => name.startsWith('key.'))
+    return { dir, run, file, keyLeft }
+  }
+
+  describe('Preview: the signing step', () => {
+    const PASSWORD = 'made-up-password-for-this-test'
+    const KEY_ASSET: string = preview.env!.KEY_ASSET
+    const APK_NAME: string = preview.env!.APK_NAME
+    const source = script(preview, step => step.id === 'key')
+    // `sign` keeps a copy of the key it was given, so two runs can be compared.
+    const apksigner = [
+      'while [ $# -gt 0 ]; do case "$1" in --ks) KS="$2";; --out) OUT="$2";; esac; shift; done',
+      'cp "$KS" "$RUNNER_TEMP/used-key"',
+      'keytool -list -keystore "$KS" -storepass "$KS_PASS" -alias preview > /dev/null || exit 4',
+      'touch "$OUT"',
+    ].join('\n')
+    const found = `echo ${KEY_ASSET}`
+    const notFound = 'echo "gh: Not Found (HTTP 404)" >&2; exit 1'
+
+    function sign(options: { password?: string; lookup?: string; asset?: string; download?: string }) {
+      const box = sandbox({
+        apksigner,
+        gh: [
+          `if [ "$1" = api ]; then ${options.lookup ?? 'echo "gh must not be asked" >&2; exit 9'}; exit 0; fi`,
+          options.download ?? `cp "$RUNNER_TEMP/served" "$7/${KEY_ASSET}"`,
+        ].join('\n'),
+      })
+      if (options.asset) copyFileSync(options.asset, join(box.dir, 'served'))
+      const result = box.run(source, {
+        PASSWORD: options.password ?? PASSWORD,
+        RELEASE_TAG: preview.env!.RELEASE_TAG,
+        KEY_ASSET,
+        APK_NAME,
+      })
+      return { ...box, ...result, mode: box.file('github-output'), newKey: join(box.dir, 'new-key', KEY_ASSET) }
+    }
+
+    const shownOutsideTheMask = (output: string) => output.split('\n').filter(line => !line.startsWith('::add-mask::')).join('\n').includes(PASSWORD)
+
+    it('makes a locked key when the release has none, and opens that same key next time', () => {
+      const first = sign({ lookup: notFound })
+      expect(first.output).toContain('Created a side-by-side signing key')
+      expect(first.status).toBe(0)
+      expect(first.mode).toBe('mode=new')
+      expect(existsSync(first.newKey)).toBe(true)
+      expect(shownOutsideTheMask(first.output)).toBe(false)
+      expect(first.keyLeft()).toBe(false)
+
+      const second = sign({ lookup: found, asset: first.newKey })
+      expect(second.status).toBe(0)
+      expect(second.mode).toBe('mode=existing')
+      expect(existsSync(second.newKey)).toBe(false)
+      expect(readFileSync(join(second.dir, 'used-key')).equals(readFileSync(join(first.dir, 'used-key')))).toBe(true)
+      expect(shownOutsideTheMask(second.output)).toBe(false)
+      expect(second.keyLeft()).toBe(false)
+
+      const wrong = sign({ password: 'another-password', lookup: found, asset: first.newKey })
+      expect(wrong.status).not.toBe(0)
+      expect(wrong.output).toContain('could not be opened')
+      expect(existsSync(wrong.newKey)).toBe(false)
+      expect(wrong.file(APK_NAME)).toBeNull()
+      expect(wrong.keyLeft()).toBe(false)
+    }, 120_000)
+
+    it.each([
+      ['the release lookup fails', { lookup: 'echo "gh: Server Error (HTTP 502)" >&2; exit 1' }, 'not known whether a key exists'],
+      ['the key cannot be downloaded', { lookup: found, download: 'exit 1' }, 'could not be downloaded'],
+    ])('stops, and makes no key, when %s', (_case, options, message) => {
+      const result = sign(options)
+      expect(result.status).not.toBe(0)
+      expect(result.output).toContain(message)
+      expect(result.file('used-key')).toBeNull()
+      expect(existsSync(result.newKey)).toBe(false)
+      expect(result.keyLeft()).toBe(false)
+    })
+
+    it('signs with a throwaway key, asking GitHub nothing, when there is no password', () => {
+      const result = sign({ password: '' })
+      expect(result.status).toBe(0)
+      expect(result.mode).toBe('mode=throwaway')
+      expect(existsSync(result.newKey)).toBe(false)
+      expect(result.keyLeft()).toBe(false)
+    }, 120_000)
+  })
+
+  describe('Preview: the check before upload', () => {
+    const PIN: string = preview.env!.PREVIEW_CERT_SHA256 ?? ''
+    const REAL: string = android.jobs.sign?.steps.find(step => step.env?.EXPECTED_CERT_SHA256)?.env?.EXPECTED_CERT_SHA256 ?? ''
+    const other = 'ab'.repeat(32)
+    const check = (cert: string, mode: string, env: Record<string, string> = {}) => {
+      const box = sandbox({
+        apksigner: `echo "Signer #1 certificate SHA-256 digest: ${cert}"`,
+        aapt2: `echo "package: name='com.trainingai.app.preview' versionCode='7' versionName='1.0.0'"; echo "application-label:'TrainingAi Preview'"`,
+      })
+      writeFileSync(join(box.dir, 'a.apk'), 'apk')
+      return box.run(script(preview, step => step.id === 'verify'), {
+        APK_NAME: 'a.apk', PACKAGE: preview.env!.PACKAGE, PREVIEW_CERT_SHA256: PIN, EXPECTED_CODE: '7', MODE: mode, ...env,
+      }).status
+    }
+
+    it('accepts Preview\'s certificate, and any but the real app\'s for a throwaway key', () => {
+      expect(preview.env!.PREVIEW_CERT_SHA256).toMatch(/^([0-9a-f]{64})?$/)
+      expect(REAL).toMatch(/^[0-9a-f]{64}$/)
+      expect(check(PIN || other, 'existing')).toBe(0)
+      expect(check(other, 'throwaway')).toBe(0)
+    })
+
+    it('refuses another certificate from the stored or a new key, the real app\'s, and another version code', () => {
+      expect(check(other, 'existing')).toBe(1)
+      expect(check(other, 'new')).toBe(1)
+      expect(check(REAL, 'throwaway')).toBe(1)
+      expect(check(PIN, 'existing', { EXPECTED_CODE: '8' })).toBe(1)
+      // A fork has its own key; an emptied pin is the documented way to replace ours.
+      expect(check(other, 'existing', { GITHUB_REPOSITORY: 'someone/fork' })).toBe(0)
+      expect(check(other, 'new', { PREVIEW_CERT_SHA256: '' })).toBe(0)
+    })
+  })
+
+  describe('the old app', () => {
+    const apks = ['app-debug.apk', 'app-dev-debug.apk']
+    const digest = script(android, named('Check the unsigned APKs and choose the build-tools'))
+    const signing = script(android, named('Sign with the stable debug key'))
+    const signer = [
+      'while [ $# -gt 0 ]; do case "$1" in --ks) KS="$2";; --out) OUT="$2";; --ks-key-alias) ALIAS="$2";; esac; shift; done',
+      '/usr/bin/env | /usr/bin/grep -c "^KEY_B64=" > "$RUNNER_TEMP/key-in-env"',
+      'keytool -list -keystore "$KS" -storepass android -alias "$ALIAS" > /dev/null || exit 4',
+      'echo signed > "$OUT"',
+    ].join('\n')
+    const box = () => {
+      const made = sandbox({ apksigner: signer })
+      for (const apk of apks) writeFileSync(join(made.dir, 'unsigned', apk), apk)
+      return made
+    }
+    const key = () => {
+      const file = join(mkdtempSync(join(root, 'key-')), 'debug.p12')
+      const made = spawnSync('keytool', ['-genkeypair', '-keystore', file, '-storepass', 'android', '-keypass', 'android',
+        '-alias', 'androiddebugkey', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '1', '-dname', 'CN=Test'])
+      expect(made.status).toBe(0)
+      return readFileSync(file).toString('base64')
+    }
+
+    it('signs only the APKs the build job made', () => {
+      const expected = { EXPECTED_APK_SHA256: sha(apks[0]), EXPECTED_DEV_APK_SHA256: sha(apks[1]) }
+      expect(box().run(digest, expected).status).toBe(0)
+      for (const name of Object.keys(expected)) {
+        for (const value of ['0'.repeat(64), '']) expect(box().run(digest, { ...expected, [name]: value }).status).toBe(1)
+      }
+    })
+
+    it('signs both with the key, which it keeps from apksigner\'s environment and removes', () => {
+      const made = box()
+      const secret = key()
+      const result = made.run(signing, { KEY_B64: secret })
+      expect(result.output).not.toContain(secret)
+      expect(result.status).toBe(0)
+      for (const apk of apks) expect(made.file(`signed/${apk}`)).toBe('signed')
+      expect(made.file('key-in-env')).toBe('0')
+      expect(made.keyLeft()).toBe(false)
+    }, 60_000)
+
+    it('fails on a malformed secret, signing nothing and leaving no key', () => {
+      const made = box()
+      expect(made.run(signing, { KEY_B64: '!!not base64!!' }).status).toBe(1)
+      expect(made.file(`signed/${apks[0]}`)).toBeNull()
+      expect(made.keyLeft()).toBe(false)
+    })
+
+    it('leaves the APKs as built when the secret is unset, for the certificate check to refuse', () => {
+      const made = box()
+      const result = made.run(signing, { KEY_B64: '' })
+      expect(result.status).toBe(0)
+      expect(result.output).toContain('::warning::ANDROID_DEBUG_KEYSTORE_B64 is not set')
+      expect(made.file(`signed/${apks[0]}`)).toBe(apks[0])
+    })
+  })
+})

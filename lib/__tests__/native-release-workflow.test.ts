@@ -156,7 +156,7 @@ describe('the signing key is kept away from the build', () => {
   it('runs no project code in the signing job until the key is gone', () => {
     const before = signSteps.slice(0, stepIndex(SIGN) + 1)
     expect(before.length).toBeGreaterThan(1)
-    expect(before.filter(step => step.uses).map(step => step.uses)).toEqual(['actions/download-artifact@v6'])
+    expect(before.filter(step => step.uses).map(step => step.uses)).toEqual(['actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53'])
     // Shell comments name files such as build.gradle; only the commands matter.
     for (const step of before) expect((step.run ?? '').replace(/^\s*#.*$/gm, '')).not.toMatch(RUNS_PROJECT_CODE)
     expect(parsed.jobs.sign.env).toBeUndefined()

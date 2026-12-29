@@ -14,6 +14,15 @@ name: Native side-by-side build
 # every later build signs with that key, so each one installs over the last. A pull request never
 # opens the real key: a workflow change could reach it there (RV-198). It signs with a throwaway
 # key and publishes nothing, which is still a full check of the build.
+#
+# THREE JOBS, so that no code run by the build shares a machine with the key (#5139, as
+# native-release.yml since #3947):
+#   build    installs and builds. No secret. Hands over an APK carrying only the template's debug
+#            signature, and its SHA-256.
+#   sign     a fresh runner. Signs that exact file and checks the package, version code and
+#            certificate. Checks out and installs nothing.
+#   publish  the only job with a write token.
+# lib/__tests__/signing-jobs-workflows.test.ts pins that.
 
 on:
   push:
@@ -45,6 +54,11 @@ env:
   KEY_ASSET: side-by-side-key.p12.gpg
   APK_NAME: TrainingAi-Preview.apk
   PACKAGE: com.trainingai.app.preview
+  # The certificate of Preview's own key, as the builds on the phone are signed. A build signed by
+  # anything else could not install over them, so it is not published. If the key is ever replaced
+  # on purpose, empty this in the same PR and pin the new digest once it has been published
+  # (docs/native-testing.md, "Installing TrainingAi Preview").
+  PREVIEW_CERT_SHA256: 6f0a80190c477c86aa2aedcdfe79d30b0ee6fb013566f4b1f7a0023fc54c5ade
 
 jobs:
   build:
@@ -52,9 +66,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
-      key_mode: ${{ steps.key.outputs.mode }}
       version_code: ${{ steps.version.outputs.code }}
-      cert: ${{ steps.verify.outputs.cert }}
+      apk_sha256: ${{ steps.unsigned.outputs.sha256 }}
     defaults:
       run:
         working-directory: mobile
@@ -131,7 +144,67 @@ jobs:
         run: $RUNNER_TEMP/gradle-retry.sh ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
         working-directory: mobile/android
 
-      - name: Get the signing key
+      # assembleRelease signs with the template's debug key, so this is not yet Preview's APK. The
+      # sign job signs the file with this digest and no other.
+      - name: Record the APK's digest
+        id: unsigned
+        run: echo "sha256=$(sha256sum android/app/build/outputs/apk/release/app-release.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: side-by-side-apk-not-signed
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  # The only job that names the key's password. Nothing from the built commit runs here: no
+  # checkout, no install, no project script, no restored cache.
+  sign:
+    name: Sign and check TrainingAi Preview
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Read is what fetching the locked key from the release needs.
+    permissions:
+      contents: read
+    outputs:
+      key_mode: ${{ steps.key.outputs.mode }}
+      cert: ${{ steps.verify.outputs.cert }}
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: side-by-side-apk-not-signed
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Check the unsigned APK and choose the build-tools
+        env:
+          EXPECTED_APK_SHA256: ${{ needs.build.outputs.apk_sha256 }}
+        run: |
+          set -euo pipefail
+          FOUND="$(sha256sum "$RUNNER_TEMP/unsigned/app-release.apk" | sed 's/ .*//')"
+          if [ -z "$EXPECTED_APK_SHA256" ] || [ "$FOUND" != "$EXPECTED_APK_SHA256" ]; then
+            echo "::error::The downloaded APK is not the one the build job made (SHA-256 $FOUND, expected '$EXPECTED_APK_SHA256'). Nothing was signed."
+            exit 1
+          fi
+          BT="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -V | tail -1)"
+          [ -x "$BT/apksigner" ] || { echo "::error::apksigner is not on this runner."; exit 1; }
+          echo "BT=$BT" >> "$GITHUB_ENV"
+
+      # keytool and apksigner get the Java the build used, from the runner's own copy.
+      - name: Use the runner's Java 21
+        run: |
+          set -euo pipefail
+          if [ -z "${JAVA_HOME_21_X64:-}" ]; then
+            echo "::error::JAVA_HOME_21_X64 is empty: this runner has no Java 21. Nothing was signed."
+            exit 1
+          fi
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+
+      # The one step that sees the password or the opened key. Both stay inside it, and the opened
+      # key is removed however the step ends.
+      - name: Sign the APK with the side-by-side key
         id: key
         env:
           GH_TOKEN: ${{ github.token }}
@@ -140,9 +213,11 @@ jobs:
           PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.SIDE_BY_SIDE_KEY_PASSWORD || '' }}
         run: |
           set -euo pipefail
-          mkdir -m 700 "$RUNNER_TEMP/key"
-          export GNUPGHOME="$RUNNER_TEMP/key/gnupg"; mkdir -m 700 "$GNUPGHOME"
-          KS="$RUNNER_TEMP/key/key.p12"
+          umask 077
+          KEY_DIR="$(mktemp -d "$RUNNER_TEMP/key.XXXXXX")"
+          trap 'rm -rf "$KEY_DIR"' EXIT
+          export GNUPGHOME="$KEY_DIR/gnupg"; mkdir -m 700 "$GNUPGHOME"
+          KS="$KEY_DIR/key.p12"
           new_key() {
             keytool -genkeypair -storetype PKCS12 -keystore "$KS" -alias preview \
               -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=TrainingAi Preview" \
@@ -151,44 +226,49 @@ jobs:
           if [ -z "$PASSWORD" ]; then
             # Not main, or the secret isn't set yet. A full build, published nowhere.
             PASS="$(openssl rand -hex 24)"; new_key "$PASS"
-            echo "mode=throwaway" >> "$GITHUB_OUTPUT"
+            MODE=throwaway
             echo "::notice::Signed with a throwaway key; this APK is not published."
-          elif gh release download "$RELEASE_TAG" -p "$KEY_ASSET" -D "$RUNNER_TEMP/key" -R "$GITHUB_REPOSITORY" 2> /dev/null; then
-            printf '%s' "$PASSWORD" > "$RUNNER_TEMP/key/pass"
-            gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$RUNNER_TEMP/key/pass" \
-              --output "$KS" --decrypt "$RUNNER_TEMP/key/$KEY_ASSET" || {
-                echo "::error::The side-by-side key could not be opened with SIDE_BY_SIDE_KEY_PASSWORD. If the password was changed, the key has to be recreated (docs/native-testing.md)."; exit 1; }
-            PASS="$PASSWORD"
-            echo "mode=existing" >> "$GITHUB_OUTPUT"
           else
-            # First run with the secret: create the key and lock it for the publish job to store.
-            PASS="$PASSWORD"; new_key "$PASS"
-            printf '%s' "$PASSWORD" > "$RUNNER_TEMP/key/pass"
-            mkdir -p "$RUNNER_TEMP/new-key"
-            gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$RUNNER_TEMP/key/pass" \
-              --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
-              --output "$RUNNER_TEMP/new-key/$KEY_ASSET" "$KS"
-            echo "mode=new" >> "$GITHUB_OUTPUT"
-            echo "::notice::Created the side-by-side signing key; the publish job stores it on the $RELEASE_TAG release."
+            # Is there a locked key? Only a definite answer may lead to a new one: a failed lookup
+            # or download stops the run, because a new key could not install over the old builds.
+            if ! ASSETS="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.assets[].name' 2> "$KEY_DIR/lookup")"; then
+              grep -q 'HTTP 404' "$KEY_DIR/lookup" || {
+                echo "::error::Could not look up the $RELEASE_TAG release, so it is not known whether a key exists. Nothing was signed; run it again."; exit 1; }
+              ASSETS=""
+            fi
+            printf '%s' "$PASSWORD" > "$KEY_DIR/pass"
+            if grep -qxF "$KEY_ASSET" <<< "$ASSETS"; then
+              gh release download "$RELEASE_TAG" -p "$KEY_ASSET" -D "$KEY_DIR" -R "$GITHUB_REPOSITORY" || {
+                echo "::error::The side-by-side key exists but could not be downloaded. Nothing was signed; run it again."; exit 1; }
+              gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$KEY_DIR/pass" \
+                --output "$KS" --decrypt "$KEY_DIR/$KEY_ASSET" || {
+                  echo "::error::The side-by-side key could not be opened with SIDE_BY_SIDE_KEY_PASSWORD. If the password was changed, the key has to be recreated (docs/native-testing.md)."; exit 1; }
+              PASS="$PASSWORD"
+              MODE=existing
+            else
+              # No key on the release: create one and lock it for the publish job to store.
+              PASS="$PASSWORD"; new_key "$PASS"
+              mkdir -p "$RUNNER_TEMP/new-key"
+              gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$KEY_DIR/pass" \
+                --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
+                --output "$RUNNER_TEMP/new-key/$KEY_ASSET" "$KS"
+              MODE=new
+              echo "::notice::Created a side-by-side signing key; the publish job stores it on the $RELEASE_TAG release."
+            fi
           fi
           echo "::add-mask::$PASS"
-          echo "KS_PASS=$PASS" >> "$GITHUB_ENV"
-          echo "KS_FILE=$KS" >> "$GITHUB_ENV"
-
-      - name: Sign the APK with the side-by-side key
-        run: |
-          set -euo pipefail
-          BT="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -V | tail -1)"
-          echo "BT=$BT" >> "$GITHUB_ENV"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          unset PASSWORD
           # assembleRelease signs with the template's debug key; apksigner replaces that signature.
-          "$BT/apksigner" sign --ks "$KS_FILE" --ks-type PKCS12 --ks-pass env:KS_PASS \
+          KS_PASS="$PASS" "$BT/apksigner" sign --ks "$KS" --ks-type PKCS12 --ks-pass env:KS_PASS \
             --ks-key-alias preview --out "$RUNNER_TEMP/$APK_NAME" \
-            android/app/build/outputs/apk/release/app-release.apk
-          rm -f "$KS_FILE"
-          echo "KS_PASS=" >> "$GITHUB_ENV"
+            "$RUNNER_TEMP/unsigned/app-release.apk"
 
       - name: Check the package, version and signature
         id: verify
+        env:
+          EXPECTED_CODE: ${{ needs.build.outputs.version_code }}
+          MODE: ${{ steps.key.outputs.mode }}
         run: |
           set -euo pipefail
           APK="$RUNNER_TEMP/$APK_NAME"
@@ -200,24 +280,30 @@ jobs:
           CERT="$("$BT/apksigner" verify --print-certs "$APK" | grep -E '^[[:space:]]*(V[0-9.]+[[:space:]]+)?Signer[^[:alnum:]]' | sed -nE 's/.*certificate SHA-256 digest: ([0-9A-Fa-f:]+).*/\1/p' | tr -d ':' | tr 'A-F' 'a-f' | sort -u || true)"
           [[ "$CERT" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Could not read one signing certificate from apksigner (got '${CERT:-nothing}'). Nothing is published."; exit 1; }
           [ "$PKG" = "$PACKAGE" ] || { echo "::error::The APK is $PKG, not $PACKAGE. Nothing is published."; exit 1; }
-          [ "$CODE" = "${{ steps.version.outputs.code }}" ] || { echo "::error::Version code $CODE, expected ${{ steps.version.outputs.code }}."; exit 1; }
+          [ "$CODE" = "$EXPECTED_CODE" ] || { echo "::error::Version code $CODE, expected $EXPECTED_CODE."; exit 1; }
           # The real app's certificate (android.yml). Signing with it would let this build stand in
           # for the real app's key, which the owner ruled out on 13 Oct.
           [ "$CERT" != d390062e367da6eee52ee74ca18632eae7686e5edb9c0c25e2fc98a3744d893c ] || {
             echo "::error::Signed with the real app's key. Nothing is published."; exit 1; }
+          # A fork has its own key, so the pin holds on this repository only.
+          if [ "$MODE" != throwaway ] && [ "$GITHUB_REPOSITORY" = nekodas-neko/TrainingAi_Open ] &&
+            [ -n "$PREVIEW_CERT_SHA256" ] && [ "$CERT" != "$PREVIEW_CERT_SHA256" ]; then
+            echo "::error::Signed by $CERT, not Preview's certificate $PREVIEW_CERT_SHA256 ($MODE key), so it could not install over the builds on the phone. Nothing is published (docs/native-testing.md)."
+            exit 1
+          fi
           echo "cert=$CERT" >> "$GITHUB_OUTPUT"
           {
             echo "**$LABEL** \`$PKG\`, version code $CODE, $(du -h "$APK" | cut -f1)."
-            echo "Signed by \`$CERT\` (${{ steps.key.outputs.mode }} key)."
+            echo "Signed by \`$CERT\` ($MODE key)."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: side-by-side-apk
           path: ${{ runner.temp }}/${{ env.APK_NAME }}
           retention-days: 14
           compression-level: 0
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: steps.key.outputs.mode == 'new'
         with:
           name: side-by-side-new-key
@@ -228,8 +314,8 @@ jobs:
   # request or with a throwaway key.
   publish:
     name: Publish TrainingAi Preview
-    needs: build
-    if: github.ref == 'refs/heads/main' && needs.build.outputs.key_mode != 'throwaway'
+    needs: [build, sign]
+    if: github.ref == 'refs/heads/main' && needs.sign.outputs.key_mode != 'throwaway'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -239,16 +325,16 @@ jobs:
         with:
           name: side-by-side-apk
       - uses: actions/download-artifact@v6
-        if: needs.build.outputs.key_mode == 'new'
+        if: needs.sign.outputs.key_mode == 'new'
         with:
           name: side-by-side-new-key
 
       - name: Publish to the rolling release
         env:
           GH_TOKEN: ${{ github.token }}
-          MODE: ${{ needs.build.outputs.key_mode }}
+          MODE: ${{ needs.sign.outputs.key_mode }}
           CODE: ${{ needs.build.outputs.version_code }}
-          CERT: ${{ needs.build.outputs.cert }}
+          CERT: ${{ needs.sign.outputs.cert }}
         run: |
           set -euo pipefail
           R=(-R "$GITHUB_REPOSITORY")

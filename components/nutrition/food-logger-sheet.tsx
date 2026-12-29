@@ -14,7 +14,7 @@ import { saveSharedMealToLibrary, sharedMealTotals } from './save-shared-meal'
 import { todayInTz, secondsSinceLocalMidnight } from '@trainingai/shared/date-utils'
 import { mealTypeForHour } from '@trainingai/shared/nutrition/log-plan-meal'
 import { logMealItems } from '@trainingai/shared/nutrition/log-meal'
-import { scanOriginToSource, sourceAfterEdit, logFoodEntries, ingredientsToEntries, type NewFoodEntry } from '@trainingai/shared/nutrition/log-food'
+import { scanOriginToSource, sourceAfterEdit, logFoodEntries, ingredientsToEntries, logsOneFoodPerIngredient, type NewFoodEntry } from '@trainingai/shared/nutrition/log-food'
 import { cachedFetch, readCacheSync } from '@/lib/sqlite/cache'
 import { TTL_LONG, TTL_MEDIUM } from '@trainingai/shared/cache-ttl'
 import { getLocalStore } from '@/lib/local-store'
@@ -174,7 +174,7 @@ export function FoodLoggerSheet({ open, preselectedMealTypeId = null, onClose, o
           fiberG: form.fiberG, sugarG: form.sugarG, sodiumMg: form.sodiumMg, satFatG: form.satFatG,
           source: 'manual', quantityMultiplier: quantity,
         }]
-      } else if (ingredients.length > 1) {
+      } else if (logsOneFoodPerIngredient(ingredients)) {
         // Multi-ingredient meal — log each component as its own entry.
         entries = ingredientsToEntries(ingredients, quantity)
       } else {
@@ -196,7 +196,7 @@ export function FoodLoggerSheet({ open, preselectedMealTypeId = null, onClose, o
       // BF-97. A multi-ingredient scan is the case BF-39 was filed for and did not cover: it has no
       // saved meal to be named from, so the dish name the user just confirmed in the form is what
       // heads its group. Single entries pass nothing — a group of one buys nothing.
-      const groupName = ingredients.length > 1 && !libraryItemId ? form.name.trim() : null
+      const groupName = logsOneFoodPerIngredient(ingredients) && !libraryItemId ? form.name.trim() : null
       const logs = await logFoodEntries(entries, today, mealTypeId, userId, tz, groupName)
 
       hapticLight()

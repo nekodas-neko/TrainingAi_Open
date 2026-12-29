@@ -14,6 +14,17 @@ export const TYPED_COMMIT_MS = 150;
 export type Typed = { flushers: Set<() => boolean> };
 export const newTyped = (): Typed => ({ flushers: new Set() });
 
+/** The same text, or the same figures in another object. */
+function sameContents(a: unknown, b: unknown) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((k) => (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k])
+  );
+}
+
 function useBuffered<T>(
   value: T,
   slot: 'text' | 'fields',
@@ -48,7 +59,12 @@ function useBuffered<T>(
     return true;
   }, [slot]);
   useEffect(() => {
-    if (!Object.is(value, settled.current)) {
+    // #5331. A meal of several ingredients shows figures worked out from the draft, a new object
+    // each time. The same figures back are no change from outside: what is being typed stays.
+    if (sameContents(value, settled.current)) {
+      if (Object.is(latest.current, settled.current)) latest.current = value;
+      settled.current = value;
+    } else {
       if (timer.current !== null) {
         clearTimeout(timer.current);
         timer.current = null;

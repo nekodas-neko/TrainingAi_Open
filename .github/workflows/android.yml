@@ -69,6 +69,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # THREE JOBS, so that no code run by the build shares a machine with the key the installed app is
+  # signed with (#5139, as native-release.yml since #3947):
+  #   android  installs, tests and builds. No secret. Its APKs carry only Gradle's per-runner debug
+  #            signature.
+  #   sign     published runs only (push and release calls): a fresh runner that signs those exact
+  #            files and checks the certificate. Checks out and installs nothing.
+  #   publish  the only job with a write token.
+  # lib/__tests__/signing-jobs-workflows.test.ts pins that.
   android:
     name: Android (Kotlin tests + debug APK)
     runs-on: ubuntu-latest
@@ -78,6 +86,9 @@ jobs:
     # Passed through env, never interpolated into a script.
     env:
       ANDROID_VERSION_CODE_OVERRIDE: ${{ inputs.version_code }}
+    outputs:
+      apk_sha256: ${{ steps.unsigned.outputs.sha256 }}
+      dev_apk_sha256: ${{ steps.unsigned.outputs.dev_sha256 }}
     # #2408. Read-only: this job runs on every native PR, so it never holds a token that can write
     # releases. Publishing is the `publish` job below, which runs only on push and release calls.
     permissions:
@@ -106,48 +117,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-
-      # Without this, every APK this workflow published was signed with a different key.
-      # Gradle's fallback debug keystore is generated per machine and a runner is a fresh
-      # machine each run, so successive APKs refused to install over one another and the
-      # only way through was to uninstall first — which on an offline-first app drops any
-      # outbox mutation that has not yet reached the server.
-      #
-      # The key is a credential and is never committed. If the secret is absent the step
-      # skips and the build falls back to the old per-runner behaviour, so this cannot
-      # break a fork or a first run before the secret is set.
-      # The secret is read through `env` rather than interpolated into the script: a `${{ }}`
-      # inside `run:` is substituted as raw text, which both breaks on shell metacharacters
-      # and is a script-injection surface. `secrets` is also unavailable in a step-level `if`,
-      # so the absent case is handled in the script instead of as a condition.
-      - name: Restore the stable debug signing key
-        # RV-198. Published builds only. A PR run builds an APK that is never published, so
-        # decoding the signing key there put the credential the owner's installed APK is signed
-        # with into every run a workflow change could reach, for no gain. On a PR the step is
-        # skipped and the build falls back to a per-runner key — the same path already taken when
-        # the secret is unset.
-        #
-        # The release call needs it just as much as a push does: an APK attached to a tag and
-        # signed with a throwaway key cannot install over the one already on the phone, and the
-        # way through would be an uninstall, which destroys the Oura ring's BLE key. On a `push`
-        # run `inputs` is undefined, and GitHub coerces that to '' — so this is false there.
-        if: github.event_name == 'push' || inputs.release_tag != ''
-        env:
-          KEY_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
-        run: |
-          if [ -z "$KEY_B64" ]; then
-            echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 is not set, so this APK is signed with a"
-            echo "::warning::throwaway per-runner key and will NOT install over an existing copy."
-            echo "::warning::The certificate check below will refuse to publish it. See"
-            echo "::warning::docs/canonical-runtime-android.md for how to set the secret."
-            exit 0
-          fi
-          printf '%s' "$KEY_B64" | base64 -d > android/debug-signing.keystore
-          if [ ! -s android/debug-signing.keystore ]; then
-            echo "Decoded keystore is empty — the secret is set but malformed."
-            exit 1
-          fi
-          echo "Stable debug key restored; APKs will upgrade in place."
 
       # Heap and download retry, the same step the native app's builds use (#4033). Before the first
       # Gradle step. This project's committed android/gradle.properties says -Xmx1536m; the
@@ -212,25 +181,140 @@ jobs:
           done
           echo "Both APKs carry versionCode $ANDROID_EXPECTED_VERSION_CODE."
 
-      # Published builds only (the key is not restored on a PR, RV-198). The installed app is signed
-      # with this certificate, and an APK signed by anything else cannot install over it — the way
-      # through would be an uninstall, which destroys the Oura ring's BLE key. So a mismatch fails
-      # here, before either release is touched, rather than reaching the owner's update card. This
-      # includes the secret being unset, which used to publish a throwaway-signed APK with a warning.
-      # If the key is ever deliberately rotated (docs/canonical-runtime-android.md), change the digest
-      # in the same PR. Forks have their own key, so the check runs on this repository only.
+      # A pull request's APKs are never published or re-signed (RV-198): they are the artifacts as
+      # Gradle's per-runner debug key signed them.
+      - uses: actions/upload-artifact@v6
+        if: github.event_name != 'push' && inputs.release_tag == ''
+        with:
+          name: app-debug-apk
+          path: app-debug.apk
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        if: github.event_name != 'push' && inputs.release_tag == ''
+        with:
+          name: app-dev-debug-apk
+          path: app-dev-debug.apk
+          retention-days: 14
+
+      # A published run hands the APKs to the sign job, which signs the files with these digests and
+      # no others.
+      - name: Record the APKs' digests
+        id: unsigned
+        run: |
+          set -euo pipefail
+          echo "sha256=$(sha256sum app-debug.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "dev_sha256=$(sha256sum app-dev-debug.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'push' || inputs.release_tag != ''
+        with:
+          name: android-apks-not-release-signed
+          path: |
+            app-debug.apk
+            app-dev-debug.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  # The only job that names the signing key, on published runs only. Nothing from the built ref runs
+  # here: no checkout, install or project script, and no restored cache.
+  #
+  # Without this signature, every APK this workflow published would carry a different key: Gradle's
+  # fallback debug keystore is generated per machine and a runner is a fresh machine each run, so
+  # successive APKs would refuse to install over one another and the only way through would be to
+  # uninstall first, which on an offline-first app drops any change not yet synced.
+  sign:
+    name: Sign and check the APKs
+    needs: android
+    # On a `push` run `inputs` is undefined, which GitHub coerces to ''. The release call needs the
+    # signature as much as a push does: its APK must install over the one on the phone.
+    if: github.event_name == 'push' || inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # No token use at all: the artifacts are this run's own.
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: android-apks-not-release-signed
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Check the unsigned APKs and choose the build-tools
+        env:
+          EXPECTED_APK_SHA256: ${{ needs.android.outputs.apk_sha256 }}
+          EXPECTED_DEV_APK_SHA256: ${{ needs.android.outputs.dev_apk_sha256 }}
+        run: |
+          set -euo pipefail
+          check() {
+            local found
+            found="$(sha256sum "$RUNNER_TEMP/unsigned/$1" | sed 's/ .*//')"
+            if [ -z "$2" ] || [ "$found" != "$2" ]; then
+              echo "::error::The downloaded $1 is not the one the build job made (SHA-256 $found, expected '$2'). Nothing was signed."
+              exit 1
+            fi
+          }
+          check app-debug.apk "$EXPECTED_APK_SHA256"
+          check app-dev-debug.apk "$EXPECTED_DEV_APK_SHA256"
+          BT="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -V | tail -1)"
+          [ -x "$BT/apksigner" ] || { echo "::error::apksigner is not on this runner."; exit 1; }
+          echo "BT=$BT" >> "$GITHUB_ENV"
+
+      - name: Use the runner's Java 21
+        run: |
+          set -euo pipefail
+          if [ -z "${JAVA_HOME_21_X64:-}" ]; then
+            echo "::error::JAVA_HOME_21_X64 is empty: this runner has no Java 21. Nothing was signed."
+            exit 1
+          fi
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+
+      # The one step that sees the key. It goes through `env`, never into the script text; it is
+      # written to a folder only this user can open, and removed however the step ends. The alias and
+      # passwords are the ones android/app/build.gradle's debugStable uses.
+      - name: Sign with the stable debug key
+        env:
+          KEY_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signed"
+          if [ -z "$KEY_B64" ]; then
+            echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 is not set, so this APK is signed with a"
+            echo "::warning::throwaway per-runner key and will NOT install over an existing copy."
+            echo "::warning::The certificate check below will refuse to publish it. See"
+            echo "::warning::docs/canonical-runtime-android.md for how to set the secret."
+            cp "$RUNNER_TEMP/unsigned/app-debug.apk" "$RUNNER_TEMP/unsigned/app-dev-debug.apk" "$RUNNER_TEMP/signed/"
+            exit 0
+          fi
+          umask 077
+          KEY_DIR="$(mktemp -d "$RUNNER_TEMP/key.XXXXXX")"
+          trap 'rm -rf "$KEY_DIR"' EXIT
+          KS="$KEY_DIR/debug-signing.keystore"
+          if ! printf '%s' "$KEY_B64" | base64 -d > "$KS" 2> /dev/null || [ ! -s "$KS" ]; then
+            echo "::error::The keystore could not be decoded: the secret is set but malformed."
+            exit 1
+          fi
+          unset KEY_B64
+          for apk in app-debug.apk app-dev-debug.apk; do
+            "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --ks-key-alias androiddebugkey \
+              --key-pass pass:android --out "$RUNNER_TEMP/signed/$apk" "$RUNNER_TEMP/unsigned/$apk"
+          done
+
+      # The installed app is signed with this certificate, and an APK signed by anything else cannot
+      # install over it: the way through would be an uninstall, which drops any unsynced change. So a
+      # mismatch fails here, before anything is uploaded or either release is touched. This includes
+      # the secret being unset. If the key is ever deliberately rotated
+      # (docs/canonical-runtime-android.md), change the digest in the same PR. Forks have their own
+      # key, so the check runs on this repository only.
       - name: Check the signing certificate before anything is published
-        if: (github.event_name == 'push' || inputs.release_tag != '') && github.repository == 'nekodas-neko/TrainingAi_Open'
+        if: github.repository == 'nekodas-neko/TrainingAi_Open'
         env:
           EXPECTED_CERT_SHA256: d390062e367da6eee52ee74ca18632eae7686e5edb9c0c25e2fc98a3744d893c
         run: |
           set -euo pipefail
-          APKSIGNER="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner"
           for apk in app-debug.apk app-dev-debug.apk; do
             # One line per signer: "V3.0 Signer: certificate SHA-256 digest: <hex>" (build-tools 37) or
             # "Signer #1 certificate SHA-256 digest: <hex>" (older). A Source Stamp line is not a signer.
             # No match leaves `got` empty, which the check below reports instead of a silent pipefail.
-            got=$("$APKSIGNER" verify --print-certs "$apk" | grep -E '^[[:space:]]*(V[0-9.]+[[:space:]]+)?Signer[^[:alnum:]]' | grep -oiE 'certificate SHA-256 digest: [0-9a-f:]+' | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f' | sort -u || true)
+            got=$("$BT/apksigner" verify --print-certs "$RUNNER_TEMP/signed/$apk" | grep -E '^[[:space:]]*(V[0-9.]+[[:space:]]+)?Signer[^[:alnum:]]' | grep -oiE 'certificate SHA-256 digest: [0-9a-f:]+' | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f' | sort -u || true)
             if [ "$got" != "$EXPECTED_CERT_SHA256" ]; then
               echo "::error::$apk is signed by '${got:-nothing}', not the installed app's certificate ($EXPECTED_CERT_SHA256). Nothing was published."
               exit 1
@@ -238,23 +322,23 @@ jobs:
             echo "$apk is signed by $got, the installed app's certificate."
           done
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: app-debug-apk
-          path: app-debug.apk
+          path: ${{ runner.temp }}/signed/app-debug.apk
           retention-days: 14
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: app-dev-debug-apk
-          path: app-dev-debug.apk
+          path: ${{ runner.temp }}/signed/app-dev-debug.apk
           retention-days: 14
 
   # #2408. The only job with a write token, and it never runs on a pull request. It publishes the
-  # APKs the `android` job built and already checked against the installed app's certificate, so
-  # nothing here builds or signs anything.
+  # APKs the `sign` job signed and checked against the installed app's certificate, so nothing here
+  # builds or signs anything.
   publish:
     name: Publish APK
-    needs: android
+    needs: [android, sign]
     if: github.event_name == 'push' || inputs.release_tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
