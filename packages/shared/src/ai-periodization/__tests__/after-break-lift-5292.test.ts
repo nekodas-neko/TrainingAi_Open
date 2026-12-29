@@ -71,7 +71,7 @@ function repoWith(history: Workout[], opts: { unread?: boolean; tz?: string } = 
       if (opts.unread) throw new Error('unreadable')
       return workouts.filter(w => w.startedAt >= from).map(w => ({ id: w.id, startedAt: w.startedAt, completedAt: w.completedAt ?? undefined }))
     },
-    getSetLogsForSessions: async (ids: string[]) => mine.filter(w => ids.includes(w.id) && w.sets).flatMap(w => [1, 2, 3].map(setNumber => ({
+    getSetLogsForSessions: async (ids: string[]) => workouts.filter(w => ids.includes(w.id) && w.sets).flatMap(w => [1, 2, 3].map(setNumber => ({
       workoutSessionId: w.id, exerciseName: 'Squat', setNumber, rpeSource: 'rated', intensityPct: 80, setTimeSec: null,
       plannedReps: 5, ...SETS[w.sets!],
     }))),
@@ -170,6 +170,65 @@ describe('a lift\'s own figures after a break (#5292)', () => {
   it('a workout list that cannot be read leaves the old figures', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     expect(await lift(hardBefore(20), { unread: true })).toEqual({ rpeDelta: 1.5, repCompletionRate: 0.6, effortAnswer: 1 })
+  })
+})
+
+describe('a workout never finished is a trained day when it has sets (#5315)', () => {
+  const stopped = (ago: number, more: Partial<Workout> = {}): Workout => ({ ago, sets: 'hard', tap: 'harder', unfinished: true, ...more })
+  const signalsFor = async (history: Workout[], tz = TZ) =>
+    (await aggregateSignals('u-5315', SESSION, repoWith(history, { tz }).repo, tz))!
+
+  it('the only workout, 20 days ago: nothing is read from it, and it suggests no deload', async () => {
+    expect(await lift([stopped(20)])).toEqual(NOTHING)
+    expect((await signalsFor([stopped(20)])).deloadEvidence).toEqual({ rpeTrend: null, repCompletionRate: null })
+  })
+
+  it('13 days is no break, 14 is', async () => {
+    expect(await lift([stopped(13)])).toEqual({ rpeDelta: expect.any(Number), repCompletionRate: 0.6, effortAnswer: 1 })
+    expect(await lift([stopped(14)])).toEqual(NOTHING)
+  })
+
+  it('30 days ago, then a finished one 2 days ago: only the newer counts', async () => {
+    const figures = await lift([{ ago: 2, sets: 'easy' }, stopped(30)])
+    expect(figures).toEqual({ rpeDelta: expect.any(Number), repCompletionRate: 1, effortAnswer: undefined })
+    expect(figures.rpeDelta).toBeLessThan(-1.5)
+  })
+
+  it('5 days ago, after a gap of 20: it counts as since the break, and what came before does not', async () => {
+    const history: Workout[] = [stopped(5, { sets: 'easy', tap: 'easier' }), ...hardBefore(25)]
+    const figures = await lift(history)
+    expect(figures).toEqual({ rpeDelta: -1.5, repCompletionRate: 1, effortAnswer: -1 })
+  })
+
+  it('one of another session type ends a break too', async () => {
+    expect(await lift([stopped(8, { otherType: true }), ...hardBefore(20)]))
+      .toEqual({ rpeDelta: 1.5, repCompletionRate: 0.6, effortAnswer: 1 })
+  })
+
+  it('one only opened hides no break', async () => {
+    expect(await lift([stopped(8, { sets: undefined, tap: undefined }), ...hardBefore(20)])).toEqual(NOTHING)
+  })
+
+  // Under way today, the gap before it is counted up to today, as it was without it.
+  it('one under way today does not move the break: old figures stay out, its own count', async () => {
+    const today = stopped(0, { hour: 0, sets: 'easy', tap: undefined })
+    expect(await lift([today, ...hardBefore(13)])).toMatchObject({ effortAnswer: 1 })
+    const back = await lift([today, ...hardBefore(20)])
+    expect(back).toEqual({ rpeDelta: expect.any(Number), repCompletionRate: 1, effortAnswer: undefined })
+    expect(back.rpeDelta).toBeLessThan(-1.5)
+  })
+
+  it('its day is the local day it started', async () => {
+    for (const tz of ['America/Los_Angeles', 'Pacific/Auckland']) {
+      expect((await lift([stopped(14, { hour: 23 })], { tz })).rpeDelta, tz).toBeNull()
+      expect((await lift([stopped(13, { hour: 0.5 })], { tz })).rpeDelta, tz).toBe(1.5)
+    }
+  })
+
+  it('the plan is not cut, and the writer is told of no answer', async () => {
+    const short = (ago: number): Workout[] => [stopped(ago, { sets: 'short' })]
+    expect((await plan(short(13))).pct).toBeLessThan(82)
+    expect(await plan(short(20))).toEqual({ pct: 82, reps: 5, effortLine: undefined })
   })
 })
 
