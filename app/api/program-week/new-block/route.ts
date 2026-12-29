@@ -41,8 +41,8 @@ async function postHandler(req: NextRequest) {
   const program = await repo.getActiveProgram(userId)
   if (program?.id !== programId) return refused()
   const now = await readProgramPhaseNow(repo, userId, program, session.user.timezone ?? DEFAULT_TZ)
-  if (!now || !await newBlockDue(repo, userId, programId, now)) return refused()
   const at = new Date()
+  if (!now || !await newBlockDue(repo, userId, programId, now, at)) return refused()
   if (!await repo.startNewBlock(userId, programId, seen, at)) return refused()
   return NextResponse.json({ ok: true, anchor: at.toISOString() })
 }

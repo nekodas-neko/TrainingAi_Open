@@ -67,29 +67,35 @@ export async function readProgramPhaseNow(
   return { status, firstPhaseName, openSince: next.upNextOpenSince, sessionsPerCycle, sessionsCounted: count * sessionsPerCycle + Math.min(ahead, sessionsPerCycle - 1) }
 }
 
-/** #5196: how long a session may go untrained, while others are, before it is taken as dropped. */
-const DROPPED_AFTER_MS = 28 * 86_400_000
+/** #5196: how long after the first session finishes the block the others have to catch up. */
+const CATCH_UP_MS = 14 * 86_400_000
 
 /**
- * #5196: whether every session being trained has done all of the block's cycles. A session counts unless it
- * has no counted workout in this block, or its last is more than 28 days older than the newest one (dropped,
- * not behind). Measured against that workout and not today, so a break changes nothing.
+ * #5196: whether a new block can be started. It is finished from the first moment every session trained so
+ * far had done all of the block's cycles, and stays finished: a session added or first trained after that
+ * changes nothing. Otherwise it is finished 14 days after the first session did its last cycle, whatever
+ * the others have done. `workouts` are the block's counted ones, in any order.
  */
 export function blockFinished(
   workouts: { sessionId: string; startedAt: Date }[],
   blockCycles: number,
+  now: Date,
 ): boolean {
   if (blockCycles <= 0) return false
-  const done = new Map<string, { count: number; last: number }>()
-  let newest = 0
-  for (const { sessionId, startedAt } of workouts) {
-    const at = startedAt.getTime()
-    const sofar = done.get(sessionId)
-    done.set(sessionId, { count: (sofar?.count ?? 0) + 1, last: Math.max(sofar?.last ?? 0, at) })
-    newest = Math.max(newest, at)
+  const done = new Map<string, number>()
+  let behind = 0
+  let firstDoneAt: number | undefined
+  for (const { sessionId, startedAt } of [...workouts].sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())) {
+    const count = (done.get(sessionId) ?? 0) + 1
+    done.set(sessionId, count)
+    if (count === 1 && blockCycles > 1) behind++
+    if (count === blockCycles) {
+      if (blockCycles > 1) behind--
+      firstDoneAt ??= startedAt.getTime()
+    }
+    if (behind === 0) return true
   }
-  const counting = [...done.values()].filter(x => newest - x.last <= DROPPED_AFTER_MS)
-  return counting.length > 0 && counting.every(x => x.count >= blockCycles)
+  return firstDoneAt !== undefined && now.getTime() - firstDoneAt >= CATCH_UP_MS
 }
 
 /** #5196: the one answer to "can a new block be started", for the offer and for the write alike. */
@@ -97,8 +103,9 @@ export async function newBlockDue(
   repo: Pick<WorkoutRepository, 'listCountedWorkouts'>,
   userId: string,
   programId: string,
-  now: ProgramPhaseNow,
+  phase: ProgramPhaseNow,
+  now: Date,
 ): Promise<boolean> {
-  const cycles = now.status.totalProgramCycles
-  return cycles > 0 && blockFinished(await repo.listCountedWorkouts(userId, programId, { before: now.openSince }), cycles)
+  const cycles = phase.status.totalProgramCycles
+  return cycles > 0 && blockFinished(await repo.listCountedWorkouts(userId, programId, { before: phase.openSince }), cycles, now)
 }

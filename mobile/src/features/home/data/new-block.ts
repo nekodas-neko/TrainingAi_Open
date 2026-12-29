@@ -35,6 +35,14 @@ export function newBlockCard(
   };
 }
 
+/**
+ * Where Home draws the card: above the recommended workout while that section is shown, else at the top of
+ * Home, since a hidden section would leave no way to start a block.
+ */
+export function newBlockPlace(shownSections: readonly string[]): 'recommendation' | 'top' {
+  return shownSections.includes('recommendation') ? 'recommendation' : 'top';
+}
+
 type Writer = {
   write: (method: 'POST', path: string, body: unknown, invalidate: string[]) => Promise<unknown>;
   invalidate: (paths: string[]) => void;

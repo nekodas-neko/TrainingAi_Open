@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ApiError } from '../src/features/account/api/client.ts';
-import { newBlockCard, startNewBlock } from '../src/features/home/data/new-block.ts';
+import { newBlockCard, newBlockPlace, startNewBlock } from '../src/features/home/data/new-block.ts';
 import { programTile } from '../src/features/settings/data/profile.ts';
 import { programWeekSpec } from '../src/features/workouts/data/models.ts';
 
@@ -28,6 +28,12 @@ test('the card shows only when the server says a new block can be started', () =
   assert.equal(newBlockCard(week, 'p2', true, false), null, 'another program is shown');
   assert.equal(newBlockCard(week, 'p1', true, true), null, 'a workout is under way');
   assert.equal(newBlockCard(week, 'p1', false, false), null, 'the open workout has not been read yet');
+});
+
+test('the card stays reachable when the recommended workout section is hidden', () => {
+  assert.equal(newBlockPlace(['weekStrip', 'recommendation']), 'recommendation');
+  assert.equal(newBlockPlace(['weekStrip']), 'top');
+  assert.equal(newBlockPlace([]), 'top');
 });
 
 test('a first phase that is not the building one is named', () => {

@@ -112,12 +112,22 @@ describe.skipIf(!canRun)('starting a new block (#5196)', () => {
     expect(await programWeek()).toHaveProperty('newBlock')
   })
 
-  it('does not wait for a session dropped more than four weeks before the newest workout', async () => {
+  it('does not wait for a session that has been removed from the program', async () => {
     const p = await make.program({ set, sessions: ['Push', 'Pull', 'Legs'] })
-    await make.workout(p.sessions[2], 'Legs', 40)
+    await make.workout(p.sessions[2], 'Legs', 9)
     for (const day of [8, 6]) await make.workout(p.sessions[0], 'Push', day)
     for (const day of [7, 5]) await make.workout(p.sessions[1], 'Pull', day)
-    expect((await start({ programId: p.id, anchor: null })).status).toBe(200)
+    expect(await programWeek()).not.toHaveProperty('newBlock')
+    await pool.query(`UPDATE program_sessions SET deleted_at = now() WHERE id = $1`, [p.sessions[2]])
+    expect(await programWeek()).toHaveProperty('newBlock')
+  })
+
+  it('takes the offer back when a workout the block needed is deleted', async () => {
+    const p = await finished()
+    expect(await programWeek()).toHaveProperty('newBlock')
+    await pool.query(`UPDATE workout_sessions SET deleted_at = now() WHERE id = (
+      SELECT id FROM workout_sessions WHERE user_id = $1 AND session_id = $2 ORDER BY started_at DESC LIMIT 1)`, [U, p.sessions[1]])
+    expect(await programWeek()).not.toHaveProperty('newBlock')
   })
 
   it('moves only the block’s start', async () => {
@@ -139,7 +149,20 @@ describe.skipIf(!canRun)('starting a new block (#5196)', () => {
       const p = await finished()
       await pool.query(`UPDATE programs SET cycle_anchor_at = $2 WHERE id = $1`, [p.id, earlier])
       const body = { programId: p.id, anchor: (await programWeek()).newBlock.anchor }
+      // Both sends are held at the write until each has passed the route's own checks, so only the write's
+      // compare can refuse one.
+      const write = repo.startNewBlock.bind(repo)
+      let arrived = 0
+      let release!: () => void
+      const bothArrived = new Promise<void>(resolve => { release = resolve })
+      const held = vi.spyOn(repo, 'startNewBlock').mockImplementation(async (...args) => {
+        if (++arrived === 2) release()
+        await bothArrived
+        return write(...args)
+      })
       const both = await Promise.all([start(body), start(body)])
+      held.mockRestore()
+      expect(arrived).toBe(2)
       expect(both.map(r => r.status).sort()).toEqual([200, 409])
       const moved = await anchorOf(p.id)
       expect(moved).toBe(both.find(r => r.status === 200)!.body.anchor)
@@ -147,6 +170,23 @@ describe.skipIf(!canRun)('starting a new block (#5196)', () => {
       expect(retry).toMatchObject({ status: 409, body: { anchor: moved } })
       expect(await anchorOf(p.id)).toBe(moved)
     })
+
+  it('starts a block over a stored start that has microseconds, which the phone cannot send back', async () => {
+    const p = await finished()
+    await pool.query(`UPDATE programs SET cycle_anchor_at = $2::timestamptz + interval '123456 microseconds' WHERE id = $1`, [p.id, noon(40)])
+    const { newBlock } = await programWeek()
+    expect(newBlock.anchor).toMatch(/\.123Z$/)
+    expect((await start({ programId: p.id, anchor: newBlock.anchor })).status).toBe(200)
+  })
+
+  it('offers it 14 days after one session finished, with the next workout still inside its block', async () => {
+    const p = await make.program({ set })
+    for (const day of [18, 16]) await make.workout(p.sessions[0], 'Push', day)
+    await make.workout(p.sessions[1], 'Pull', 17)
+    const week = await programWeek()
+    expect(week).toMatchObject({ blockComplete: false, newBlock: { programId: p.id } })
+    expect((await start({ programId: p.id, anchor: week.newBlock.anchor })).status).toBe(200)
+  })
 
   it('refuses the write itself when the start has moved, or the program is not this person’s', async () => {
     const p = await finished()

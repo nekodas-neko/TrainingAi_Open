@@ -34,7 +34,7 @@ async function getHandler() {
       sessionsCount: now.sessionsCounted,
       sessionsPerCycle: now.sessionsPerCycle,
       // #5196: present only while a new block can be started. A phone shows its button for this alone.
-      ...(await newBlockDue(repo, userId, program.id, now)
+      ...(await newBlockDue(repo, userId, program.id, now, new Date())
         ? { newBlock: { programId: program.id, anchor, phaseName: now.firstPhaseName } }
         : {}),
     }, cacheHeaders)
