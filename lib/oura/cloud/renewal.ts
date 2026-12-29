@@ -5,7 +5,7 @@
 // test never reaches Oura from here. Across replicas, a session-level advisory lock lets one pass run
 // at a time, so two replicas booting together cannot both create the same subscription.
 //
-// **Session-level, not transaction-scoped.** A pass makes up to 22 Oura calls. A transaction held open
+// **Session-level, not transaction-scoped.** A pass makes one Oura call to list and up to two per subscription (36 subscriptions). A transaction held open
 // across them is killed by the pool's `idle_in_transaction_session_timeout` (15 s, `client.ts`), which
 // drops the lock mid-pass (a second replica can then create duplicates) and leaves an `error` on a
 // client nobody listens to, which Node raises as an uncaught exception. So: no BEGIN, the lock is

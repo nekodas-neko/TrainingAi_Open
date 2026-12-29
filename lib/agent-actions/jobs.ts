@@ -314,7 +314,8 @@ export const AGENT_JOBS = {
         if (!result.ok) return { outcome: 'refused', error: result.error }
         const { counts, stoppedEarly } = result.report
         const written = p.dryRun ? 0 : counts.dailyRows + counts.bodyRows + counts.sleepWritten + counts.sleepTombstoned + counts.workouts + counts.heartRatePoints +
-          result.report.workoutsTombstoned + result.report.sessionsTombstoned
+          result.report.workoutsTombstoned + result.report.sessionsTombstoned +
+          counts.dayTags + counts.restPeriods + result.report.dayTagsTombstoned + result.report.restPeriodsTombstoned
         return { outcome: stoppedEarly ? 'failed' : 'succeeded', affectedRows: written, daysMoved: p.dryRun ? 0 : counts.dailyRows, error: stoppedEarly }
       }
       // A write can take tens of Oura requests (#2895 review, nit 10), so it runs after the answer

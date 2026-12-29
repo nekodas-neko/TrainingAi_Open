@@ -23,7 +23,7 @@ const CONFIG: OuraOAuthConfig = { clientId: 'cid', clientSecret: 'cs', redirectU
 const fetchMock = vi.fn<typeof fetch>()
 
 /** Everything we ask for, as Oura spells it in the token answer. */
-const FULL_SCOPE = 'extapi:personal extapi:daily extapi:heartrate extapi:workout extapi:session extapi:spo2 extapi:heart_health extapi:ring_configuration extapi:stress'
+const FULL_SCOPE = 'extapi:personal extapi:daily extapi:heartrate extapi:workout extapi:session extapi:spo2 extapi:heart_health extapi:ring_configuration extapi:stress extapi:tag'
 
 function fakeRepo(connected = true, scope: string | null = FULL_SCOPE) {
   const calls: string[] = []
@@ -58,6 +58,12 @@ function fakeRepo(connected = true, scope: string | null = FULL_SCOPE) {
     upsertOuraSessions: async (_u, rows) => { calls.push(`sessions:${rows.length}`); return rows.length },
     tombstoneOuraSessions: async (_u, ids) => ids.length,
     tombstoneOuraSessionsAbsent: async (_u, range) => { absentSessions.push(range); return 1 },
+    upsertSourceDayTags: async (_u, _s, rows) => rows.length,
+    upsertSourceRestPeriods: async (_u, _s, rows) => rows.length,
+    tombstoneSourceDayTags: async (_u, _s, ids) => ids.length,
+    tombstoneSourceRestPeriods: async (_u, _s, ids) => ids.length,
+    tombstoneSourceDayTagsAbsent: async () => 0,
+    tombstoneSourceRestPeriodsAbsent: async () => 0,
   }
   return { repo, calls, absent, absentSessions }
 }
@@ -209,7 +215,7 @@ describe('backfillOuraCloud (#2859)', () => {
     const out = await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...OPTS, dryRun: false })
     expect(out.ok).toBe(true)
     if (!out.ok) return
-    expect(out.report.notShared).toEqual(['daily_spo2', 'daily_resilience', 'daily_cardiovascular_age', 'vo2_max'])
+    expect(out.report.notShared).toEqual(['daily_spo2', 'daily_resilience', 'daily_cardiovascular_age', 'vo2_max', 'enhanced_tag', 'tag'])
     expect(out.report.refusedDespiteGrant).toEqual([])
     expect(out.report.stoppedEarly).toBeNull()
     expect(out.report.documents).toMatchObject({ daily_readiness: 1, daily_stress: 1, sleep: 1, workout: 1, heartrate: 4 })
@@ -226,7 +232,7 @@ describe('backfillOuraCloud (#2859)', () => {
     const { repo } = fakeRepo(true, 'extapi:personal extapi:daily extapi:heartrate extapi:workout extapi:session extapi:spo2Daily')
     const out = await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...OPTS, dryRun: true })
     expect(out.ok && out.report.documents.daily_spo2).toBe(1)
-    expect(out.ok && out.report.notShared).toEqual(['daily_resilience', 'daily_cardiovascular_age', 'vo2_max'])
+    expect(out.ok && out.report.notShared).toEqual(['daily_resilience', 'daily_cardiovascular_age', 'vo2_max', 'enhanced_tag', 'tag'])
   })
 
   it('skips the heart-rate pass when heartrate is not shared', async () => {
@@ -234,7 +240,7 @@ describe('backfillOuraCloud (#2859)', () => {
     const { repo, calls } = fakeRepo(true, 'extapi:daily extapi:workout extapi:spo2 extapi:heart_health extapi:stress')
     const out = await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...OPTS, dryRun: false })
     // `session` too: this grant leaves it out (#2982 reads sessions).
-    expect(out.ok && out.report.notShared).toEqual(['session', 'heartrate'])
+    expect(out.ok && out.report.notShared).toEqual(['session', 'enhanced_tag', 'tag', 'heartrate'])
     expect(fetchMock.mock.calls.some(c => String(c[0]).includes('/heartrate'))).toBe(false)
     expect(calls.some(c => c.startsWith('hr:'))).toBe(false)
   })

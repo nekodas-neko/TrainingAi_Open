@@ -20,6 +20,7 @@ function fakeOura(): typeof fetch {
     daily_spo2: FIXTURES.daily_spo2, daily_stress: FIXTURES.daily_stress, daily_resilience: FIXTURES.daily_resilience,
     daily_cardiovascular_age: FIXTURES.daily_cardiovascular_age, vO2_max: FIXTURES.vo2_max, sleep: FIXTURES.sleep, workout: FIXTURES.workout,
     session: FIXTURES.session, sleep_time: FIXTURES.sleep_time,
+    enhanced_tag: FIXTURES.enhanced_tag, tag: FIXTURES.tag, rest_mode_period: FIXTURES.rest_mode_period,
   }
   return (async (input: RequestInfo | URL) => {
     const url = new URL(String(input))
@@ -56,13 +57,14 @@ describe.skipIf(!canRun)('Oura Cloud ingest into Postgres (#2859)', () => {
 
   beforeEach(async () => {
     for (const t of ['oura_daily', 'body_metrics', 'sleep_sessions', 'oura_workouts', 'oura_heartrate', 'oura_tokens',
-      'oura_cloud_sleep_periods', 'oura_cloud_daily', 'oura_sessions', 'oura_raw_samples']) {
+      'oura_cloud_sleep_periods', 'oura_cloud_daily', 'oura_sessions', 'oura_raw_samples',
+      'source_day_tags', 'source_rest_periods']) {
       await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [USER])
     }
     await repo.saveOuraCloudTokens(USER, {
       accessToken: encryptOuraToken('acc', USER, 'access_token'),
       refreshToken: encryptOuraToken('ref', USER, 'refresh_token'),
-      expiresAt: new Date(Date.now() + 86_400_000), scope: 'extapi:personal extapi:daily extapi:heartrate extapi:workout extapi:session extapi:spo2 extapi:heart_health extapi:stress', ouraUserId: OURA_USER,
+      expiresAt: new Date(Date.now() + 86_400_000), scope: 'extapi:personal extapi:daily extapi:heartrate extapi:workout extapi:session extapi:spo2 extapi:heart_health extapi:stress extapi:tag', ouraUserId: OURA_USER,
     })
     vi.stubGlobal('fetch', fakeOura())
   })
