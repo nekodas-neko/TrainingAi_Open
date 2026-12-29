@@ -1,5 +1,5 @@
 import type { NutritionIngredient, ScanOrigin } from '@trainingai/shared/types/nutrition'
-import { sanitiseNutrition, sourceEveryServerKeeps } from './scan-totals'
+import { sanitiseNutrition, sourceEveryServerKeeps, type RawNutrition } from './scan-totals'
 
 // Pure, so the native app can import it: `log-food.ts` reaches the web local store and cannot be
 // loaded there. `log-food.ts` re-exports all of it, so web callers are unchanged.
@@ -80,6 +80,20 @@ export function planIngredientSource(ing: NutritionIngredient): 'ai' | 'manual' 
 }
 
 /**
+ * #5267. The `source` an untouched scan result is stored under. 'ai' takes the model repair. A drink
+ * whose calories that repair would cut to its macros goes as 'manual', which every server keeps as
+ * sent: there is no alcohol column for a later check to read. Its figures were checked on the server,
+ * which is what `statedEnergy` on an ingredient says.
+ */
+export function scannedFoodSource(
+  food: Pick<RawNutrition, 'servingSizeG' | 'calories' | 'proteinG' | 'carbsG' | 'fatG'>,
+  ingredients?: NutritionIngredient[],
+): 'ai' | 'manual' {
+  if (!ingredients?.some(i => i.statedEnergy)) return 'ai'
+  return sanitiseNutrition(food).calories === food.calories ? 'ai' : 'manual'
+}
+
+/**
  * #5270. A meal's ingredients as the one-meal rewrite route takes them. The model's reply never
  * carries `statedEnergy`, and a server from before it refuses an ingredient key it does not know.
  */
@@ -126,7 +140,7 @@ export function ingredientsToEntries(
 ): NewFoodEntry[] {
   return ings.map(ing => {
     const scale = ing.weightG / 100
-    return {
+    const entry = {
       name: ing.name,
       servingSizeG: Math.round(ing.weightG),
       calories: Math.round(ing.caloriesPer100g * scale),
@@ -136,6 +150,7 @@ export function ingredientsToEntries(
       source,
       quantityMultiplier: quantity,
     }
+    return source === 'ai' ? { ...entry, source: scannedFoodSource(entry, [ing]) } : entry
   })
 }
 

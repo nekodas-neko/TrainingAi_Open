@@ -6,7 +6,7 @@ import { invalidateNutritionWrite } from '@/lib/cache-groups'
 import { resolveLocalEatenAt } from './local-eaten-at'
 import { normalizeMealGroupName } from './meal-group-name'
 import { DEFAULT_TZ } from '../date-utils'
-import { ingredientsToEntries, type NewFoodEntry } from './food-source'
+import { ingredientsToEntries, scannedFoodSource, type NewFoodEntry } from './food-source'
 
 export * from './food-source'
 
@@ -33,7 +33,7 @@ export function scanResultToEntries(result: NutritionScanResult, quantity: numbe
     sugarG: result.sugarG,
     sodiumMg: result.sodiumMg,
     satFatG: result.satFatG,
-    source: 'ai',
+    source: scannedFoodSource(result, result.ingredients),
     quantityMultiplier: quantity,
   }]
 }

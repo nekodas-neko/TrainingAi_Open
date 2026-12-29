@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ModelIngredientSchema } from './ingredient-schema'
+import { ModelIngredientSchema, ScanIngredientSchema } from './ingredient-schema'
 
 // What the model is asked to return, for the food scan and both meal-plan generators. They live
 // here, not in their route files, because a Next route file may export only handlers and the Gemini
@@ -18,7 +18,7 @@ export const CandidateSchema = z.object({
   sugarG: z.number(),
   sodiumMg: z.number(),
   satFatG: z.number(),
-  ingredients: z.array(ModelIngredientSchema),
+  ingredients: z.array(ScanIngredientSchema),
 })
 
 // The model returns candidates only; the route builds the response's top level from
