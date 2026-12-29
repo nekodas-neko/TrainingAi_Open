@@ -29,7 +29,7 @@ import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
 import { foodMatchesTerms, exclusionsFor } from '../restricted-foods'
 import { scaleIngredientsToTargets, dominantMacro } from '../meal-split'
 import { mealFit, fitDistance, TOP_UP_MIN_IMPROVEMENT, type MealFit } from '../meal-macro-fit'
-import { sumIngredients } from '../scan-totals'
+import { planMealTotals } from '../food-source'
 import { FDC_SR_LEGACY_ROWS } from './fdc-sr-legacy'
 import { referenceRowFor } from './resolve'
 import type { FoodReferenceRow } from './types'
@@ -183,7 +183,7 @@ export function planStapleTopUp(input: StapleTopUpInput): NutritionIngredient[] 
   if (ingredients.length === 0) return null
 
   const scaled = scaleIngredientsToTargets(ingredients, targets) as NutritionIngredient[]
-  const before = sumIngredients(scaled)
+  const before = planMealTotals(scaled)
   const fit = mealFit(before, targets)
   const short = MACROS.filter(m => fit[m.fit].status === 'under')
   if (short.length === 0) return null
@@ -198,7 +198,8 @@ export function planStapleTopUp(input: StapleTopUpInput): NutritionIngredient[] 
     let gramsShort = -fit[m.fit].delta
     const per100Key = m.key === 'protein' ? 'proteinG' : m.key === 'carbs' ? 'carbsG' : 'fatG'
     for (const staple of TOP_UP_STAPLES) {
-      if (!(gramsShort > 0) || additions.length >= MAX_STAPLE_ADDITIONS) break
+      // Under half a gram is the rounding of the last staple's weight, not a gap worth another food.
+      if (!(gramsShort >= 0.5) || additions.length >= MAX_STAPLE_ADDITIONS) break
       if (staple.macro !== m.key || staple.style !== style) continue
       if (present.has(staple.fdcId) || stapleRestricted(staple, input.restrictions)) continue
       const row = table.find(r => r.fdcId === staple.fdcId)
@@ -243,7 +244,7 @@ export function planStapleTopUp(input: StapleTopUpInput): NutritionIngredient[] 
     if (kept.length === 0) return null
     merged = portion(kept)
   }
-  const after = sumIngredients(merged)
+  const after = planMealTotals(merged)
   const afterFit = mealFit(after, targets)
   if (MACROS.some(m => afterFit[m.fit].status === 'under')) return null
   // Not over what it was not already over: the plain scale's own overshoot (a meal that brought too

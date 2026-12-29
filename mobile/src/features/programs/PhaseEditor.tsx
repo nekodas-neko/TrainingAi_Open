@@ -19,11 +19,19 @@ import { savedForm } from '../workouts/data/draft-rules.ts';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { moveItem } from './editor-model';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
+import { checked, type FormWords } from '../../core/validation/refused.ts';
 
 const PhaseDraft = PhaseSetWriteBody.extend({
   name: z.string(),
   phases: PhaseSetWriteBody.shape.phases.unwrap().element.extend({ name: z.string() }).array(),
 });
+const PHASE_WORDS: FormWords = {
+  name: { label: 'the phase set name', missing: 'Give the phase set a name.' },
+  phases: { label: 'phases', sentence: 'A phase set has too many phases. Remove some.' },
+  'phases.*.name': { label: 'a phase name', missing: 'Give every phase a name.' },
+  'phases.*.durationCycles': { label: 'the cycles' },
+};
+
 export function PhaseEditor({ phase, onClose }: { phase?: SavedPhaseSet; onClose: () => void }) {
   const styles = useWorkoutResource(stylesSpec);
   const action = useWorkoutAction();
@@ -45,7 +53,7 @@ export function PhaseEditor({ phase, onClose }: { phase?: SavedPhaseSet; onClose
       if (!draft.resources) {
         throw new Error('Sign in to save phase sets.');
       }
-      const body = PhaseSetWriteBody.parse(value);
+      const body = checked(PhaseSetWriteBody, value, PHASE_WORDS);
       await draft.resources.write(
         phase ? 'PUT' : 'POST',
         phase ? `/api/phase-sets/${phase.id}` : '/api/phase-sets',

@@ -1,8 +1,8 @@
 import type { FoodLogWithItem, MealType, NutritionIngredient } from '@trainingai/shared/types/nutrition'
 import { DEFAULT_TZ, msToHHMMInTz } from '../date-utils'
-import { logFoodEntries, type NewFoodEntry } from '@trainingai/shared/nutrition/log-food'
+import { logFoodEntries } from '@trainingai/shared/nutrition/log-food'
 import { splitLoggableIngredients } from './quantity-bounds'
-import { planIngredientSource } from './food-source'
+import { ingredientToEntry } from './food-source'
 
 /**
  * Logging a meal the plan suggested.
@@ -17,30 +17,7 @@ import { planIngredientSource } from './food-source'
  * what to eat and then played no part in the day at all.
  */
 
-/**
- * A plan ingredient as something loggable.
- *
- * The serving size is **100 g and the quantity carries the weight**, rather than a serving of
- * exactly this portion. That is the difference between the library gaining "Cooked quinoa" — a
- * thing you can log again at any weight — and gaining "Cooked quinoa (236 g)", which is useful
- * once and clutter forever.
- *
- * Exported because copying a planned meal into the saved-meal library (Q-398) has to mint the same
- * food items with the same numbers — a second conversion would drift the first time either side
- * rounded differently.
- */
-export function ingredientToEntry(ing: NutritionIngredient): NewFoodEntry {
-  return {
-    name: ing.name,
-    servingSizeG: 100,
-    calories: Math.round(ing.caloriesPer100g),
-    proteinG: ing.proteinPer100g,
-    carbsG: ing.carbsPer100g,
-    fatG: ing.fatPer100g,
-    source: planIngredientSource(ing),
-    quantityMultiplier: Math.round((ing.weightG / 100) * 100) / 100,
-  }
-}
+export { ingredientToEntry }
 
 // The window rule lives in a dependency-free module so the server can store a derived type without
 // importing this file's client-side logging path (LA-172).

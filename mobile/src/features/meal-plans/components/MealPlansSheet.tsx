@@ -9,7 +9,7 @@ import {
 } from '@trainingai/shared/nutrition/grocery-catalogue';
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients';
 import { withoutStatedEnergy } from '@trainingai/shared/nutrition/food-source';
-import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
+import { planMealTotals } from '@trainingai/shared/nutrition/food-source';
 import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit';
 import { heldIngredientsSchema, withWeight } from '../../nutrition/data/estimated-ingredient';
 import { IngredientName } from '../../nutrition/components/IngredientName';
@@ -566,7 +566,7 @@ export function MealPlansSheet({
                 {f.typedMeals.map((m, index) => (
                   <Card key={index}>
                     <AppText variant="label">{m.text}</AppText>
-                    <MacroLine value={sumIngredients(m.ingredients)} />
+                    <MacroLine value={planMealTotals(m.ingredients)} />
                     <SwitchRow
                       label="Keep this meal as written"
                       value={m.keep}
@@ -735,7 +735,7 @@ export function MealPlansSheet({
                                         return {
                                           ...meal,
                                           ingredients,
-                                          actual: sumIngredients(ingredients),
+                                          actual: planMealTotals(ingredients),
                                         };
                                       }),
                                     })),
@@ -854,7 +854,7 @@ export function MealPlansSheet({
                 <MacroLine
                   value={
                     m.ingredients.length
-                      ? sumIngredients(m.ingredients)
+                      ? planMealTotals(m.ingredients)
                       : {
                           calories: m.targetCalories,
                           proteinG: m.targetProteinG,

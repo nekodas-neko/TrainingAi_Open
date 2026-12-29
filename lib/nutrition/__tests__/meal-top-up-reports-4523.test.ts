@@ -13,7 +13,7 @@ vi.mock('@/lib/ai/instrument', () => ({
 vi.mock('ai', async importOriginal => ({ ...(await importOriginal<typeof import('ai')>()), generateObject: vi.fn() }))
 // Every meal is short and no staple can close the gap, so the model is asked.
 vi.mock('@trainingai/shared/nutrition/meal-split', () => ({ scaleIngredientsToTargets: (i: unknown[]) => i }))
-vi.mock('@trainingai/shared/nutrition/scan-totals', () => ({ sumIngredients: () => ({ calories: 0, proteinG: 0, carbsG: 0, fatG: 0 }) }))
+vi.mock('@trainingai/shared/nutrition/food-source', () => ({ planMealTotals: () => ({ calories: 0, proteinG: 0, carbsG: 0, fatG: 0 }) }))
 vi.mock('@trainingai/shared/nutrition/meal-macro-fit', () => {
   const under = { status: 'under', ratio: 0.1, delta: -20 }
   return { mealFit: () => ({ protein: under, carbs: under, fat: under }), fitDistance: () => 1, TOP_UP_MIN_IMPROVEMENT: 0.1 }

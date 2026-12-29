@@ -2018,7 +2018,8 @@ SELECT
   t.trainee_id,
   t.status,
   t.created_at,
-  t.updated_at
+  t.updated_at,
+  t.kind
 FROM public.trainer_relationships t
 WHERE t.trainer_id = current_setting('app.claude_ro_owner', true)::uuid OR t.trainee_id = current_setting('app.claude_ro_owner', true)::uuid;
 
@@ -2455,6 +2456,7 @@ CROSS JOIN (SELECT ARRAY[
   'program',
   'program-exercise-ids',
   'program-export',
+  'program-links',
   'program-overview',
   'program-sessions',
   'program-week',

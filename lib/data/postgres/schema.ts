@@ -1205,6 +1205,8 @@ export const friendChallengeMembers = pgTable('friend_challenge_members', {
 // #2300. A trainer is a relationship, not a flag on `users`: `isAdmin` is the operator role and is
 // never consulted for this. The friendship handshake with a direction — the trainer requests, the
 // trainee accepts, either party revokes. `(A trains B)` and `(B trains A)` are different rows.
+// #4877: `kind` is 'trainer', or 'programs' (the trainee side only accepted being sent programs, and
+// is nobody's trainee). Set by the request, never written again; every read asks for one kind.
 // #4943: a trainer's phone deletes that trainee's notes when `updated_at` moves on an accepted row, so only
 // request, accept and revoke may write it: no trigger, backfill or other update of an accepted row.
 export const trainerRelationships = pgTable('trainer_relationships', {
@@ -1212,10 +1214,12 @@ export const trainerRelationships = pgTable('trainer_relationships', {
   trainerId: uuid('trainer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   traineeId: uuid('trainee_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   status:    text('status').notNull(),
+  kind:      text('kind').notNull().default('trainer'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
-  unique('trainer_relationships_pair_key').on(t.trainerId, t.traineeId),
+  unique('trainer_relationships_pair_kind_key').on(t.trainerId, t.traineeId, t.kind),
+  check('trainer_relationships_kind_check', sql`${t.kind} IN ('trainer', 'programs')`),
   index('trainer_relationships_trainee_idx').on(t.traineeId),
   check('trainer_relationships_status_check', sql`${t.status} IN ('pending', 'accepted', 'revoked')`),
   check('trainer_relationships_not_self_check', sql`${t.trainerId} <> ${t.traineeId}`),

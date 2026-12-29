@@ -2,9 +2,23 @@ import { z } from 'zod';
 import { ProgramWriteSchema } from '@trainingai/shared/validation/program-write';
 import { recommendAddedExerciseRole } from '@trainingai/shared/workout/exercise-role';
 import type { LibraryExercise, SavedProgram } from '../workouts/data/models';
+import { checked, type FormWords } from '../../core/validation/refused.ts';
 
 const session = ProgramWriteSchema.shape.sessions.unwrap().element;
 const exercise = session.shape.exercises.unwrap().element;
+/** What a refused program save says (#5324). */
+export const PROGRAM_WORDS: FormWords = {
+  name: { label: 'the program name', missing: 'Give the program a name.' },
+  'sessions.*.name': { label: 'a session name', missing: 'Give every session a name.' },
+  'sessions.*.exercises.*.exerciseName': {
+    label: 'an exercise',
+    missing: 'Choose an exercise in every empty slot.',
+  },
+  'sessions.*.timeBudgetMinutes': { label: 'a session’s time limit' },
+  'schedule.restAfterN': { label: 'the number of sessions before a rest' },
+};
+/** A press of Save: how many there have been, and the sessions and slots that were there (#5324). */
+export type PressedSave = { count: number; ids: ReadonlySet<string> };
 export const ProgramDraftSchema = ProgramWriteSchema.extend({
   name: z.string(),
   sessions: z.array(
@@ -90,7 +104,7 @@ export function programPayload(draft: ProgramDraft) {
       exercises: session.exercises.map((exercise, index) => ({ ...exercise, position: index })),
     })),
   };
-  return { program: ProgramWriteSchema.parse(normalized) };
+  return { program: checked(ProgramWriteSchema, normalized, PROGRAM_WORDS) };
 }
 
 export function normalizeSupersets<T extends { supersetGroup?: number | null }>(

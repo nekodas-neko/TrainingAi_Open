@@ -45,6 +45,8 @@ import {
 import { GoalRecommendation } from '../../nutrition/components/GoalRecommendation';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { updatesStripLabel } from '../data/updates-strip';
+import { heldRowHeight, rememberUpdatesRow } from '../data/updates-row-memory';
+import { View } from 'react-native';
 
 function HomeBannersImpl({
   openWeek,
@@ -151,7 +153,11 @@ function HomeBannersImpl({
       setError(failureNotice('Could not save your dismissal on this phone.', failure));
     }
   }
-  const showDay = localHour(health.timezone) >= 17 && !home.markers[`day:${health.today}`];
+  // Not before the phone's dismissals are read, or a dismissed row is drawn and then taken away.
+  const showDay =
+    (home.ready || !!home.error) &&
+    localHour(health.timezone) >= 17 &&
+    !home.markers[`day:${health.today}`];
   const showGoals =
     goalsReviewDue(profile.data?.user) && !home.markers[`goals:${health.today}`];
   const weekReady = !!recap.data?.digest && recapHasData(recap.data.metrics);
@@ -218,6 +224,29 @@ function HomeBannersImpl({
         ]
       : []),
   ];
+  // #5325: hold the row's place from the first draw, until every source of it has answered.
+  const thisWeek = weekStartForDay(health.today);
+  const answered =
+    (home.ready || !!home.error) &&
+    (!!profile.data || !profile.loading) &&
+    (!!home.markers[`week:${week}`] || !!recap.data || !recap.loading) &&
+    (!!candidates.data || !candidates.loading);
+  const [rowHeight, setRowHeight] = useState(0);
+  const drawn = useRef(false);
+  if (entries.length > 0) drawn.current = true;
+  // Once drawn, the row's place is its own: dismissing the last update closes it.
+  const holding = entries.length === 0 && !answered && !drawn.current;
+  const placeHeight = holding ? heldRowHeight(health.today, thisWeek) : 0;
+  const types = entries.map((entry) => entry.type).join();
+  useEffect(() => {
+    if (!answered) return;
+    if (types && !rowHeight) return;
+    void rememberUpdatesRow(
+      types
+        ? { height: rowHeight, types: types.split(',') as BannerType[], day: health.today, week: thisWeek }
+        : null,
+    ).catch(reportError);
+  }, [answered, types, rowHeight, health.today, thisWeek]);
   function dismissWalks() {
     const store = home.store;
     if (!store) return;
@@ -338,88 +367,96 @@ function HomeBannersImpl({
           </Stack>
         </Card>
       )}
+      {placeHeight > 0 && <View style={{ height: placeHeight }} />}
       {entries.length > 0 && (
-        <Card padded={false}>
-          <Stack direction="row" align="center" gap="none">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded }}
-              accessibilityLabel={`${expanded ? 'Hide' : 'Show'} updates: ${entries.map((entry) => entry.label).join(', ')}`}
-              onPress={() => {
-                layoutMotion(reduced);
-                setExpanded((value) => !value);
-              }}
-              style={{
-                flex: 1,
-                minHeight: theme.sizes.touchTarget,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: theme.spacing.sm,
-                padding: theme.spacing.md,
-              }}
-            >
-              {entries.map((entry) => (
-                <Icon
-                  key={entry.key}
-                  name={entry.icon}
-                  color={theme.tones[bannerTone[entry.type]].foreground}
-                />
-              ))}
-              <AppText variant="label" style={{ flex: 1 }}>
-                {updatesStripLabel(entries)}
-              </AppText>
-              <DisclosureIcon expanded={expanded} collapsed="right" />
-            </Pressable>
-            {/* A sibling of the toggle, and only while there is something to say: inside it the
-                indicator's own button nests a button in a button, and its 44 px box was reserved
-                beside the count even when idle. */}
-            {error && <StatusIndicator label="Home reminders" error={error} />}
-          </Stack>
-          {expanded &&
-            entries.map((entry) => (
-              <Stack
-                key={entry.key}
-                direction="row"
-                align="center"
-                gap="none"
+        <View
+          onLayout={(event) => {
+            // The closed row's height: what the next visit holds.
+            if (!expanded) setRowHeight(event.nativeEvent.layout.height);
+          }}
+        >
+          <Card padded={false}>
+            <Stack direction="row" align="center" gap="none">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded }}
+                accessibilityLabel={`${expanded ? 'Hide' : 'Show'} updates: ${entries.map((entry) => entry.label).join(', ')}`}
+                onPress={() => {
+                  layoutMotion(reduced);
+                  setExpanded((value) => !value);
+                }}
                 style={{
-                  paddingHorizontal: theme.spacing.sm,
-                  borderTopWidth: 1,
-                  borderColor: theme.colors.border,
+                  flex: 1,
+                  minHeight: theme.sizes.touchTarget,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: theme.spacing.sm,
+                  padding: theme.spacing.md,
                 }}
               >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={entry.label}
-                  onPress={entry.open}
+                {entries.map((entry) => (
+                  <Icon
+                    key={entry.key}
+                    name={entry.icon}
+                    color={theme.tones[bannerTone[entry.type]].foreground}
+                  />
+                ))}
+                <AppText variant="label" style={{ flex: 1 }}>
+                  {updatesStripLabel(entries)}
+                </AppText>
+                <DisclosureIcon expanded={expanded} collapsed="right" />
+              </Pressable>
+              {/* A sibling of the toggle, and only while there is something to say: inside it the
+                  indicator's own button nests a button in a button, and its 44 px box was reserved
+                  beside the count even when idle. */}
+              {error && <StatusIndicator label="Home reminders" error={error} />}
+            </Stack>
+            {expanded &&
+              entries.map((entry) => (
+                <Stack
+                  key={entry.key}
+                  direction="row"
+                  align="center"
+                  gap="none"
                   style={{
-                    flex: 1,
-                    minHeight: theme.sizes.touchTarget,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: theme.spacing.md,
-                    padding: theme.spacing.md,
+                    paddingHorizontal: theme.spacing.sm,
+                    borderTopWidth: 1,
+                    borderColor: theme.colors.border,
                   }}
                 >
-                  <Icon name={entry.icon} color={theme.tones[bannerTone[entry.type]].foreground} />
-                  <Stack gap="xxs" style={{ flex: 1 }}>
-                    <AppText variant="label">{entry.label}</AppText>
-                    <AppText variant="caption" tone="muted">
-                      {entry.subtitle}
-                    </AppText>
-                  </Stack>
-                  <Icon name="forward" tone="muted" size={theme.sizes.iconSmall} />
-                </Pressable>
-                <IconButton
-                  icon="close"
-                  label={`Dismiss ${entry.label}`}
-                  onPress={() =>
-                    entry.dismiss ? entry.dismiss() : dismissReminder(entry.key, entry.label)
-                  }
-                />
-              </Stack>
-            ))}
-        </Card>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={entry.label}
+                    onPress={entry.open}
+                    style={{
+                      flex: 1,
+                      minHeight: theme.sizes.touchTarget,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: theme.spacing.md,
+                      padding: theme.spacing.md,
+                    }}
+                  >
+                    <Icon name={entry.icon} color={theme.tones[bannerTone[entry.type]].foreground} />
+                    <Stack gap="xxs" style={{ flex: 1 }}>
+                      <AppText variant="label">{entry.label}</AppText>
+                      <AppText variant="caption" tone="muted">
+                        {entry.subtitle}
+                      </AppText>
+                    </Stack>
+                    <Icon name="forward" tone="muted" size={theme.sizes.iconSmall} />
+                  </Pressable>
+                  <IconButton
+                    icon="close"
+                    label={`Dismiss ${entry.label}`}
+                    onPress={() =>
+                      entry.dismiss ? entry.dismiss() : dismissReminder(entry.key, entry.label)
+                    }
+                  />
+                </Stack>
+              ))}
+          </Card>
+        </View>
       )}
       {reviewing && (
         <DetectedWalkSheet
