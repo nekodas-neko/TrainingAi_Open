@@ -197,3 +197,12 @@ test('a position read for another program is not laid over this one', () => {
   assert.match(view.line, /do not match the position the app shows/);
   assert.equal(deloadPreview(SIX, [LONG_SET], reads, TODAY, midCycle(29)).kind, 'ready');
 });
+
+test('the server says how many sessions make a cycle, and that wins over the program’s setting (#5196)', () => {
+  // 2 sessions a cycle, 9 sessions in: cycle 5 of 7, one session in. The program still says 3.
+  const view = deloadPreview(PROGRAM, [SET], reads, TODAY, { ...INTENSIFICATION!, sessionsCount: 9, sessionsPerCycle: 2 });
+  assert.equal(view.kind, 'ready');
+  if (view.kind !== 'ready') return;
+  assert.equal(view.now, 'Now: cycle 1 of 2 of Intensify.');
+  assert.equal(view.deload, 'The deload phase starts in about 1 week, after about 3 more sessions at 3 a week.');
+});

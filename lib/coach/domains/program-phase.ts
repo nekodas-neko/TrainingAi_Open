@@ -31,7 +31,7 @@ interface PhaseState {
   /** The cycle anchor the app's own writer sets (#4308). Not a patch field; kept for undo. */
   startedAt: string | null
   cycleAnchorAt: string | null
-  /** Sessions since the anchor, counted the app's way (`countSessionsSinceStart`). */
+  /** Sessions since the anchor (`countSessionsSinceStart`). Read by the preview of a program that is not automatic. */
   loggedSessions: number
   exerciseCount: number
 }
@@ -124,7 +124,9 @@ export const programPhaseHandler: DomainHandler = {
     const cycleChange = patch.changes.find(c => c.field === 'sessionsPerCycle')
     const setChange = patch.changes.find(c => c.field === 'phaseSetId')
 
-    if (cycleChange || setChange) {
+    // #5196: an automatic program's position is each session's own count against the phases, so sessions per
+    // cycle does not move it and there is no cycle to report here.
+    if ((cycleChange || setChange) && state.phaseMode !== 'automatic') {
       // The destructive one, and the reason this is tier 3. Cycles completed are derived from
       // logged sessions ÷ sessionsPerCycle, so moving either input moves where you are in the
       // block — potentially backwards, past work you have already done.
