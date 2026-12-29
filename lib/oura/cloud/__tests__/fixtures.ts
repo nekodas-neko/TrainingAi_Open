@@ -82,6 +82,20 @@ export const heartRateRows = [
   { timestamp: '2026-10-10T00:05:00+00:00', timestamp_unix: 1791936300, bpm: 64, source: 'awake' },
 ]
 
+// #3898: the person's own entries, with made-up text. A tag's times carry no offset (the spec's
+// `LocalDateTime`); a rest period's do.
+export const enhancedTag = {
+  id: 'et-1', tag_type_code: 'custom', start_time: `${DAY}T08:15:00`, end_time: `${DAY}T09:00:00`,
+  start_day: DAY, end_day: DAY, comment: 'made-up comment', custom_name: 'made-up tag name',
+}
+
+export const tag = { id: 'tg-1', day: DAY, text: 'made-up note', timestamp: `${DAY}T14:30:00`, tags: ['made_up_code_a', 'made_up_code_b'] }
+
+export const restModePeriod = {
+  id: 'rm-1', start_day: DAY, end_day: '2026-10-11', start_time: `${DAY}T09:00:00+10:00`, end_time: '2026-10-11T18:00:00+10:00',
+  episodes: [{ tags: ['made_up_symptom'], timestamp: `${DAY}T09:05:00+10:00` }],
+}
+
 /** Every stored document type, by the webhook's `data_type`, with its fixture. */
 export const FIXTURES = {
   daily_readiness: dailyReadiness,
@@ -96,6 +110,9 @@ export const FIXTURES = {
   sleep: sleepPeriod,
   workout,
   session,
+  enhanced_tag: enhancedTag,
+  tag,
+  rest_mode_period: restModePeriod,
 } as const
 
 export function jsonResponse(body: unknown, status = 200) {

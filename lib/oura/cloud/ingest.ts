@@ -13,12 +13,14 @@
 //     a period's `sleep_type` decides which periods make a night (#3057), and a day's
 //     `readiness_contributors` (#2984) and `met` with its `class_5_min` wear gate (#2985) are inputs.
 //     The rest is still storage no screen reads.
+//   - `source_day_tags` and `source_rest_periods` (#3898) are the generic shapes for the person's own
+//     entries. Stored, no reader.
 // Every upsert is idempotent: the same documents written twice leave the same rows.
 //
 // The BLE raw archive (`oura_raw_samples`, `oura_raw_packed`) is never touched here.
 import type { OuraCloudHeartrateWrite, WorkoutRepository } from '@/lib/data/repository'
 import { withNightRescore, rescoreReadinessDocuments, readinessDocumentChanged, unpackRescoreTarget, holdDeferredReadiness, type NightRescoreTarget } from '@/lib/health/rescore-nights'
-import type { OuraCloudWrites } from './documents'
+import { OURA_ENTRY_SOURCE, OURA_TAG_GENERATIONS, type OuraCloudWrites } from './documents'
 import { reportOuraCloudIssue } from './report'
 import { stillRhrDaysBetween, stillRhrDaysForDocuments, type StillRhrRefresh } from './still-rhr'
 import { logError } from '@/lib/observability/log-error'
@@ -64,7 +66,12 @@ export type OuraBatteryStore = Pick<WorkoutRepository, 'getLatestOuraCloudBatter
 export type OuraCloudWriter = Pick<WorkoutRepository,
   'upsertOuraDaily' | 'upsertBodyMetrics' | 'upsertOuraCloudSleep' | 'tombstoneOuraCloudSleep' | 'syncOuraMainSleepBodyMetrics' | 'fillOvernightHrv' |
   'upsertOuraWorkouts' | 'tombstoneOuraWorkouts' | 'tombstoneOuraWorkoutsAbsent' | 'upsertOuraCloudHeartrate' |
-  'upsertOuraCloudSleepPeriods' | 'upsertOuraCloudDaily' | 'upsertOuraSessions' | 'tombstoneOuraSessions' | 'tombstoneOuraSessionsAbsent'>
+  'upsertOuraCloudSleepPeriods' | 'upsertOuraCloudDaily' | 'upsertOuraSessions' | 'tombstoneOuraSessions' | 'tombstoneOuraSessionsAbsent'> & OuraEntryWriter
+
+/** #3898: where the person's tags and rest periods go. */
+export type OuraEntryWriter = Pick<WorkoutRepository,
+  'upsertSourceDayTags' | 'upsertSourceRestPeriods' | 'tombstoneSourceDayTags' | 'tombstoneSourceRestPeriods' |
+  'tombstoneSourceDayTagsAbsent' | 'tombstoneSourceRestPeriodsAbsent'>
 
 export interface OuraCloudWriteCounts {
   dailyRows: number
@@ -77,11 +84,13 @@ export interface OuraCloudWriteCounts {
   sleepPeriods: number
   cloudDays: number
   sessions: number
+  dayTags: number
+  restPeriods: number
 }
 
 export const NO_WRITES: OuraCloudWriteCounts = {
   dailyRows: 0, bodyRows: 0, sleepWritten: 0, sleepSkippedOverlap: 0, sleepTombstoned: 0, workouts: 0, heartRatePoints: 0,
-  sleepPeriods: 0, cloudDays: 0, sessions: 0,
+  sleepPeriods: 0, cloudDays: 0, sessions: 0, dayTags: 0, restPeriods: 0,
 }
 
 /** What `writeOuraCloudData` would write, without writing: the dry run's numbers. */
@@ -97,7 +106,41 @@ export function plannedCounts(writes: OuraCloudWrites): OuraCloudWriteCounts {
     sleepPeriods: writes.sleepPeriods.length,
     cloudDays: writes.cloudDaily.length,
     sessions: writes.sessions.length,
+    dayTags: writes.dayTags.length,
+    restPeriods: writes.restPeriods.length,
   }
+}
+
+/**
+ * A tag or rest-period write failed. The database's own error carries the row, note text included,
+ * so only its code is kept: this is what gets logged and reported.
+ */
+export class OuraEntryWriteError extends Error {
+  constructor(readonly entries: string, cause: unknown) {
+    const code = (cause as { code?: unknown; cause?: { code?: unknown } } | null)?.cause?.code ?? (cause as { code?: unknown } | null)?.code
+    super(`Oura ${entries} could not be stored (${typeof code === 'string' ? code : 'no database code'})`)
+    this.name = 'OuraEntryWriteError'
+  }
+}
+
+/** #3898: writes the person's tags and rest periods. One failing does not stop the other. */
+export async function writeOuraCloudEntries(
+  writer: OuraEntryWriter, userId: string, writes: Pick<OuraCloudWrites, 'dayTags' | 'restPeriods'>,
+): Promise<{ dayTags: number; restPeriods: number; failed: OuraEntryWriteError[] }> {
+  const failed: OuraEntryWriteError[] = []
+  const attempt = async (entries: string, write: () => Promise<number>) => {
+    try {
+      return await write()
+    } catch (err) {
+      failed.push(new OuraEntryWriteError(entries, err))
+      return 0
+    }
+  }
+  const dayTags = writes.dayTags.length === 0 ? 0 : await attempt('day tags',
+    () => writer.upsertSourceDayTags(userId, OURA_ENTRY_SOURCE, writes.dayTags, OURA_TAG_GENERATIONS))
+  const restPeriods = writes.restPeriods.length === 0 ? 0 : await attempt('rest periods',
+    () => writer.upsertSourceRestPeriods(userId, OURA_ENTRY_SOURCE, writes.restPeriods))
+  return { dayTags, restPeriods, failed }
 }
 
 /**
@@ -218,6 +261,9 @@ async function writeHeld(
   const sessions = await writer.upsertOuraSessions(userId, writes.sessions)
   // #2634: a day's activity document is what makes its still-period resting HR computable.
   if (stillRhr) await stillRhr(userId, stillRhrDaysForDocuments(writes.cloudDaily))
+  // Last, so nothing above depends on them. A failure throws: a webhook asks Oura to send it again.
+  const entries = await writeOuraCloudEntries(writer, userId, writes)
+  if (entries.failed.length > 0) throw entries.failed[0]
   return {
     dailyRows: writes.daily.length,
     bodyRows: writes.body.length,
@@ -229,5 +275,7 @@ async function writeHeld(
     sleepPeriods,
     cloudDays,
     sessions,
+    dayTags: entries.dayTags,
+    restPeriods: entries.restPeriods,
   }
 }

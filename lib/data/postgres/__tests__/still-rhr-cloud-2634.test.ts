@@ -40,7 +40,7 @@ describe.skipIf(!canRun)('still-period resting HR from Oura Cloud data (#2634)',
     await repo.upsertOuraCloudHeartrate(USER, readings, TZ)
     expect(await derived()).toBeUndefined()
     const writes = {
-      daily: [], body: [], sleep: [], deletedSleepIds: [], retypedSleepIds: [], workouts: [], sleepPeriods: [], sessions: [],
+      daily: [], body: [], sleep: [], deletedSleepIds: [], retypedSleepIds: [], workouts: [], sleepPeriods: [], sessions: [], dayTags: [], restPeriods: [],
       cloudDaily: [{ date: DAY, met: { interval: 60, items: Array(1440).fill(1.0), timestamp: ACTIVITY_START }, class5Min: null }],
     }
     await writeOuraCloudData(repo, USER, writes, undefined, stillRhrRefresher(repo))

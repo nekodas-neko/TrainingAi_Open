@@ -21,7 +21,7 @@ import { OuraUnavailableError } from './client'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { describeRefusal, fetchOuraDocument, fetchOuraHeartRate, fetchOuraRingBattery, OuraForbiddenError, OuraUnauthorizedError } from './data'
-import { isOuraTypeShared, mapHeartRateRows, mapOuraDocuments, mapRingBatteryRows, OURA_DELETE_TYPES, OURA_DOCUMENT_TYPES, type OuraDocumentType } from './documents'
+import { isOuraEntryType, isOuraTypeShared, mapHeartRateRows, mapOuraDocuments, mapRingBatteryRows, ouraTagRecordId, OURA_DELETE_TYPES, OURA_DOCUMENT_TYPES, OURA_ENTRY_SOURCE, type OuraDocumentType } from './documents'
 import { reportOuraCloudIssue } from './report'
 import { isRingBatteryBackedOff, markRingBatteryRefused, resetRingBatteryBackoff } from './ring-battery-backoff'
 import { stampOuraData, stampOuraWebhook } from './freshness'
@@ -120,7 +120,7 @@ export type OuraWebhookEvent = z.infer<typeof OuraWebhookEvent>
 export type OuraWebhookOutcome =
   /** The document was read and written. */
   | { result: 'written'; counts: OuraCloudWriteCounts }
-  /** A delete was applied: a sleep period, workout or session tombstoned (0 when we held none). */
+  /** A delete was applied: a sleep period, workout, session, tag or rest period tombstoned (0 when we held none). */
   | { result: 'deleted'; rows: number }
   /** Nothing to do: a data type we do not store, or a delete of a type we keep no tombstone for. */
   | { result: 'ignored'; reason: string }
@@ -179,7 +179,8 @@ export async function handleOuraWebhookEvent(deps: OuraWebhookDeps, event: OuraW
   deps.onUser?.(userId)
   // #4991: nothing is read or written for a switched-off account. Still a final answer, so Oura
   // neither retries nor drops the subscription, and the connection stays for when it is switched on.
-  if (!(await deps.repo.getUserById(userId))?.isActive) return { result: 'ignored', reason: 'the account is switched off' }
+  const account = await deps.repo.getUserById(userId)
+  if (!account?.isActive) return { result: 'ignored', reason: 'the account is switched off' }
   // #2861: the Devices status says when the feed last spoke, whatever the event turns out to be.
   await stampOuraWebhook(deps.repo, userId)
 
@@ -189,6 +190,11 @@ export async function handleOuraWebhookEvent(deps: OuraWebhookDeps, event: OuraW
     if (event.data_type === 'workout') return { result: 'deleted', rows: await deps.repo.tombstoneOuraWorkouts(userId, [event.object_id]) }
     // #3153: a session deleted in the Oura app leaves the day timeline. Kept and marked.
     if (event.data_type === 'session') return { result: 'deleted', rows: await deps.repo.tombstoneOuraSessions(userId, [event.object_id]) }
+    // #3898: a tag or rest period deleted in the Oura app. Kept and marked.
+    if (event.data_type === 'enhanced_tag' || event.data_type === 'tag') {
+      return { result: 'deleted', rows: await deps.repo.tombstoneSourceDayTags(userId, OURA_ENTRY_SOURCE, [ouraTagRecordId(event.data_type, event.object_id)]) }
+    }
+    if (event.data_type === 'rest_mode_period') return { result: 'deleted', rows: await deps.repo.tombstoneSourceRestPeriods(userId, OURA_ENTRY_SOURCE, [event.object_id]) }
     if (event.data_type === 'sleep') {
       let overnightHrv = true
       const rows = await withNightRescore(deps.rescore, userId, async () => {
@@ -227,9 +233,12 @@ export async function handleOuraWebhookEvent(deps: OuraWebhookDeps, event: OuraW
       return { result: 'invalid_document' }
     }
     const doc = read.doc
-    const counts = await writeOuraCloudData(deps.repo, userId, mapOuraDocuments([doc]), deps.rescore, deps.stillRhr)
-    await stampOuraData(deps.repo, userId)
-    deps.afterWrite?.(userId)
+    const counts = await writeOuraCloudData(deps.repo, userId, mapOuraDocuments([doc], account.timezone ?? DEFAULT_TZ), deps.rescore, deps.stillRhr)
+    // #3898: the person's own entries are not data from the ring, and finish no walking-plan day.
+    if (!isOuraEntryType(event.data_type)) {
+      await stampOuraData(deps.repo, userId)
+      deps.afterWrite?.(userId)
+    }
     if (HEART_RATE_TRIGGERS.has(event.data_type)) {
       if (isOuraTypeShared(granted, 'heartrate')) (deps.heartRate ?? (u => startOuraCloudHeartRateCatchUp(deps, u)))(userId)
       // The user's choice on Oura's consent page, not a failure: logged, never reported (as the backfill does).

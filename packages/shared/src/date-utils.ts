@@ -250,6 +250,12 @@ export function closeClockSkip(minute: number, skip: ClockSkip | null | undefine
   return skip && minute >= skip.toMin ? minute - (skip.toMin - skip.fromMin) : minute
 }
 
+/** An ISO date-time as an instant. With an offset it is that instant; without one it is the wall clock
+ *  in `tz`. */
+export function localDateTimeToDate(dateTime: string, tz = DEFAULT_TZ): Date {
+  return /(Z|[+-]\d{2}:?\d{2})$/i.test(dateTime) ? new Date(dateTime) : fromZonedTime(dateTime, tz)
+}
+
 /** The instant a local wall-clock "HH:MM" on `dateStr` names in `tz` (so DST-correct), or null when
  *  `hhmm` is not a time of day. The inverse of `msToHHMMInTz` for a known date. */
 export function localClockTimeToDate(dateStr: string, hhmm: string | null | undefined, tz = DEFAULT_TZ): Date | null {

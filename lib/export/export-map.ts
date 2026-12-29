@@ -56,8 +56,8 @@ export const SOFT_DELETED: Record<string, string> = {
   // #3153: a session deleted in the Oura app
   oura_sessions: 'deleted_at',
   // #3898: a rest period or tag deleted at the connected source
-  source_rest_periods: 'deleted_at',
   source_day_tags: 'deleted_at',
+  source_rest_periods: 'deleted_at',
   // #3896: a lift preference the person cleared
   exercise_preferences: 'deleted_at',
   // #3890: a weekly check-in the person removed

@@ -22,7 +22,8 @@ import type { OuraDailyRow, OuraSleepUpsertRow } from '@/lib/data/repository'
 import type { OuraCloudDailyRow, OuraCloudSleepPeriodRow, OuraSessionRow } from '@/lib/data/postgres/slices/oura'
 import type { BodyMetrics } from '@trainingai/shared/types/body'
 import { MAX_PLAUSIBLE_BPM, MIN_PLAUSIBLE_BPM } from '@trainingai/shared/validation/plausibility'
-import { isCalendarDate } from '@trainingai/shared/date-utils'
+import type { SourceDayTagRow, SourceRestPeriodRow } from '@/lib/data/postgres/slices/source-notes'
+import { DEFAULT_TZ, isCalendarDate, localDateTimeToDate } from '@trainingai/shared/date-utils'
 import type { OuraScope } from './config'
 
 /** Spec `ISODate`. A real calendar day; stored in the dash form our date columns and keys use. */
@@ -32,6 +33,8 @@ const Instant = z.string().min(1).refine(s => !Number.isNaN(Date.parse(s)), 'not
 const Int = z.number().int()
 const NullableInt = Int.nullable().optional()
 const NullableNum = z.number().finite().nullable().optional()
+/** Spec `LocalDateTime`: a tag's time, which may come with no offset (the person's wall clock). */
+const LocalTime = Instant.refine(s => /T\d{2}:\d{2}/.test(s), 'not a date-time')
 /** A contributors object: every member is `integer | null` in [1, 100] (spec `Public*Contributors`). */
 const Contributors = z.record(z.string(), z.number().nullable())
 
@@ -258,6 +261,43 @@ export const SessionDoc = z.object({
   motion_count: added(OuraSample),
 })
 
+// The three collections of the person's own entries (#3898). `text`, `comment` and `custom_name` are
+// private: they go to the database and nowhere else, so no log or report may quote a document.
+
+/**
+ * `TagModel`: the older tag, a note with a list of codes. Oura marks the route deprecated in favour of
+ * `enhanced_tag` and states no relation between the two collections' ids.
+ */
+export const TagDoc = z.object({
+  id: z.string().min(1),
+  day: Day,
+  text: z.string().nullable(),
+  timestamp: LocalTime,
+  tags: z.array(z.string()),
+})
+
+/** `EnhancedTagModel`. `tag_type_code` is null for a text-only tag and `custom` for a custom one. */
+export const EnhancedTagDoc = z.object({
+  id: z.string().min(1),
+  tag_type_code: z.string().nullable().optional(),
+  start_time: LocalTime,
+  end_time: LocalTime.nullable().optional(),
+  start_day: Day,
+  end_day: Day.nullable().optional(),
+  comment: z.string().nullable().optional(),
+  custom_name: z.string().nullable().optional(),
+})
+
+/** `PublicRestModePeriod`. No end while it is still on. */
+export const RestModePeriodDoc = z.object({
+  id: z.string().min(1),
+  start_day: Day,
+  end_day: Day.nullable().optional(),
+  start_time: Instant.nullable().optional(),
+  end_time: Instant.nullable().optional(),
+  episodes: z.array(z.object({ tags: z.array(z.string()), timestamp: Instant })),
+})
+
 /**
  * `PublicHeartRateRow`. `source` is Oura's label for the sample, kept as `oura_heartrate.context`
  * (#2982). It is read through `added`: a label Oura adds later must not drop a reading whose
@@ -294,6 +334,9 @@ export type SleepDoc = z.infer<typeof SleepDoc>
 export type WorkoutDoc = z.infer<typeof WorkoutDoc>
 export type SessionDoc = z.infer<typeof SessionDoc>
 export type HeartRateRow = z.infer<typeof HeartRateRow>
+export type TagDoc = z.infer<typeof TagDoc>
+export type EnhancedTagDoc = z.infer<typeof EnhancedTagDoc>
+export type RestModePeriodDoc = z.infer<typeof RestModePeriodDoc>
 
 /**
  * The document collections we store, keyed by the webhook's `data_type` (spec `ExtApiV2DataType`),
@@ -313,26 +356,50 @@ export const OURA_DOCUMENT_TYPES = {
   sleep: { path: 'sleep', schema: SleepDoc },
   workout: { path: 'workout', schema: WorkoutDoc },
   session: { path: 'session', schema: SessionDoc },
+  // Last, so a fault on one of the person's own entries comes after everything a score reads.
+  // `enhanced_tag` before `tag`: the newer collection is the one a tag is kept under.
+  enhanced_tag: { path: 'enhanced_tag', schema: EnhancedTagDoc },
+  tag: { path: 'tag', schema: TagDoc },
+  rest_mode_period: { path: 'rest_mode_period', schema: RestModePeriodDoc },
 } as const
 
 export type OuraDocumentType = keyof typeof OURA_DOCUMENT_TYPES
 export const OURA_DOCUMENT_TYPE_NAMES = Object.keys(OURA_DOCUMENT_TYPES) as OuraDocumentType[]
 
 /**
+ * #3898: the collections that are the person's own entries, stored in the generic `source_day_tags`
+ * and `source_rest_periods` tables with no reader yet. They are not data from the ring, so they never
+ * stamp the feed as fresh, and a fault on one is contained to it.
+ */
+export type OuraEntryType = 'enhanced_tag' | 'tag' | 'rest_mode_period'
+export const isOuraEntryType = (t: string): t is OuraEntryType => t === 'enhanced_tag' || t === 'tag' || t === 'rest_mode_period'
+
+/** The `source` these entries are stored under. */
+export const OURA_ENTRY_SOURCE = 'oura_cloud'
+
+/**
+ * A tag's record id carries its collection (`tag:<id>`, `enhanced_tag:<id>`): the spec does not say
+ * the two ids are distinct, and a shared one would overwrite the other record.
+ */
+export const ouraTagRecordId = (type: 'tag' | 'enhanced_tag', id: string) => `${type}:${id}`
+export const OURA_TAG_GENERATIONS = { olderPrefix: 'tag:', newerPrefix: 'enhanced_tag:' } as const
+
+/**
  * The types whose `delete` event the webhook acts on, and so subscribes to (`subscriptions.ts`). A
  * sleep period (#2859), a workout (#3087, `oura_workouts.deleted_at`) and a session (#3153,
- * `oura_sessions.deleted_at`) are tombstoned. A delete is a tombstone, never a removal: deleting data
+ * `oura_sessions.deleted_at`) are tombstoned, and so are a tag and a rest period (#3898). A delete is a tombstone, never a removal: deleting data
  * is the owner's call (#3155 review). Not yet: the daily documents. A delete names only the
  * document's id, which we do not store, so it cannot be traced to a day yet (#3153).
  */
-export const OURA_DELETE_TYPES: readonly OuraDocumentType[] = ['sleep', 'workout', 'session']
+export const OURA_DELETE_TYPES: readonly OuraDocumentType[] = ['sleep', 'workout', 'session', 'enhanced_tag', 'tag', 'rest_mode_period']
 
 /**
  * The OAuth scope each collection, and the heart-rate series, needs (#2974). Oura answers 401 for a
  * collection whose scope the user did not grant, the same status as a dead token, so the callers
  * check the grant first. The spec (v1.42) maps no route to a scope; these follow its scope
  * descriptions and what Oura refused (#3026). It names no scope for stress; `daily` has been
- * accepted for it, and resilience needs Oura's own `stress` scope (#3873).
+ * accepted for it, and resilience needs Oura's own `stress` scope, which a real connect on 28 Dec
+ * 2026 was granted and after which resilience arrives (#3873).
  */
 /** The time series read by a time window, not a day range, that are not documents. */
 export type OuraSeriesType = 'heartrate' | 'ring_battery'
@@ -356,6 +423,12 @@ export const OURA_SCOPE_FOR: Record<OuraDocumentType | OuraSeriesType, OuraScope
   sleep: 'daily',
   workout: 'workout',
   session: 'session',
+  // The spec's `tag` scope is "User entered tags".
+  enhanced_tag: 'tag',
+  tag: 'tag',
+  // A guess: the spec names no scope for rest mode. A wrong one is refused despite the grant, which
+  // the backfill skips and reports without stopping anything else.
+  rest_mode_period: 'daily',
   heartrate: 'heartrate',
   // Named by Oura itself, not the spec (which lists none for `ring_battery_level`): on 2026-11-03
   // production logged `Oura answered 401: Token is not authorized access ring_configuration scope.`
@@ -382,11 +455,14 @@ export type OuraDocument =
   | { type: 'sleep'; doc: SleepDoc }
   | { type: 'workout'; doc: WorkoutDoc }
   | { type: 'session'; doc: SessionDoc }
+  | { type: 'enhanced_tag'; doc: EnhancedTagDoc }
+  | { type: 'tag'; doc: TagDoc }
+  | { type: 'rest_mode_period'; doc: RestModePeriodDoc }
 
 /** Parses one document of `type`; `null` when it does not match the spec's shape. */
-export function parseOuraDocument(type: OuraDocumentType, raw: unknown): OuraDocument | null {
+export function parseOuraDocument<T extends OuraDocumentType>(type: T, raw: unknown): Extract<OuraDocument, { type: T }> | null {
   const parsed = OURA_DOCUMENT_TYPES[type].schema.safeParse(raw)
-  return parsed.success ? ({ type, doc: parsed.data } as OuraDocument) : null
+  return parsed.success ? ({ type, doc: parsed.data } as unknown as Extract<OuraDocument, { type: T }>) : null
 }
 
 // ── Mapping to our rows ───────────────────────────────────────────────────────────────────────
@@ -425,6 +501,9 @@ export interface OuraCloudWrites {
   /** #2982: per day, only the fields a document provided; merged so each day appears once. */
   cloudDaily: OuraCloudDailyRow[]
   sessions: OuraSessionRow[]
+  /** #3898: the person's tags and rest periods, in the generic shapes. */
+  dayTags: SourceDayTagRow[]
+  restPeriods: SourceRestPeriodRow[]
   /**
    * #3081: how many values outside `OURA_ENUMS` each field carried in this batch. The documents were
    * kept; the ingest reports the counts. Absent or empty when every value was on the list.
@@ -446,8 +525,10 @@ const hours = (sec: number | null | undefined) => (sec == null ? null : sec / 36
  * become one `oura_daily` row and one `body_metrics` row, because the upsert cannot touch a row twice
  * in one statement. Only fields the spec provides are set; everything else stays absent so the
  * per-field merge leaves the stored value alone.
+ *
+ * `tz` is the person's timezone, for a tag time Oura sends without an offset. Days are Oura's own.
  */
-export function mapOuraDocuments(docs: readonly OuraDocument[]): OuraCloudWrites {
+export function mapOuraDocuments(docs: readonly OuraDocument[], tz: string = DEFAULT_TZ): OuraCloudWrites {
   const daily = new Map<string, OuraDailyRow>()
   const body = new Map<string, OuraBodyMetricsRow>()
   const sleep = new Map<string, OuraSleepUpsertRow>()
@@ -457,6 +538,11 @@ export function mapOuraDocuments(docs: readonly OuraDocument[]): OuraCloudWrites
   const sleepPeriods = new Map<string, OuraCloudSleepPeriodRow>()
   const cloudDaily = new Map<string, OuraCloudDailyRow>()
   const sessions = new Map<string, OuraSessionRow>()
+  const dayTags = new Map<string, SourceDayTagRow>()
+  const restPeriods = new Map<string, SourceRestPeriodRow>()
+  // Postgres refuses a NUL in text, which would cost the whole write.
+  const text = (v: string | null | undefined) => v?.replaceAll('\u0000', '') ?? null
+  const at = (v: string | null | undefined) => (v == null ? null : localDateTimeToDate(v, tz))
   const unknownValues: Partial<Record<OuraEnumField, number>> = {}
   /** `value` when the spec lists it, else null and counted. Null stays null, uncounted. */
   const known = (field: OuraEnumField, value: string | null | undefined): string | null => {
@@ -634,6 +720,33 @@ export function mapOuraDocuments(docs: readonly OuraDocument[]): OuraCloudWrites
         })
         break
       }
+      case 'enhanced_tag': {
+        const sourceRecordId = ouraTagRecordId(type, doc.id)
+        dayTags.set(sourceRecordId, {
+          sourceRecordId, startDay: doc.start_day, endDay: doc.end_day ?? null,
+          startAt: localDateTimeToDate(doc.start_time, tz), endAt: at(doc.end_time),
+          tagCodes: doc.tag_type_code == null ? [] : [text(doc.tag_type_code)!],
+          customName: text(doc.custom_name), comment: text(doc.comment),
+        })
+        break
+      }
+      case 'tag': {
+        const sourceRecordId = ouraTagRecordId(type, doc.id)
+        dayTags.set(sourceRecordId, {
+          sourceRecordId, startDay: doc.day, endDay: null,
+          startAt: localDateTimeToDate(doc.timestamp, tz), endAt: null,
+          tagCodes: doc.tags.map(c => text(c)!), customName: null, comment: text(doc.text),
+        })
+        break
+      }
+      case 'rest_mode_period': {
+        restPeriods.set(doc.id, {
+          sourceRecordId: doc.id, startDay: doc.start_day, endDay: doc.end_day ?? null,
+          startAt: at(doc.start_time), endAt: at(doc.end_time),
+          episodes: doc.episodes.map(e => ({ at: e.timestamp, tags: e.tags.map(c => text(c)!) })),
+        })
+        break
+      }
     }
   }
 
@@ -648,6 +761,8 @@ export function mapOuraDocuments(docs: readonly OuraDocument[]): OuraCloudWrites
     sleepPeriods: [...sleepPeriods.values()],
     cloudDaily: [...cloudDaily.values()],
     sessions: [...sessions.values()],
+    dayTags: [...dayTags.values()],
+    restPeriods: [...restPeriods.values()],
     unknownValues,
   }
 }

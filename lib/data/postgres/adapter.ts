@@ -171,6 +171,7 @@ import * as shadowReadinessSlice from './slices/shadow-readiness'
 import * as nativeRefreshTokens from './slices/native-refresh-tokens'
 import * as assistantKeys from './slices/assistant-keys'
 import * as ouraCloudTokens from './slices/oura-cloud-tokens'
+import * as sourceNotes from './slices/source-notes'
 import { assignFriendCode } from './friend-code'
 import { mergeSet, initialSourceMap, HEALTH_SOURCES, type HealthSource, type SourceColumn } from '@/lib/data/health-source'
 import type {
@@ -9757,6 +9758,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async upsertOuraWorkouts(userId: string, rows: oura.OuraWorkoutUpsertRow[]) { return oura.upsertOuraWorkouts(this.db, userId, rows) }
   async tombstoneOuraWorkouts(userId: string, ids: string[]) { return oura.tombstoneOuraWorkouts(this.db, userId, ids) }
   async tombstoneOuraWorkoutsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }) { return oura.tombstoneOuraWorkoutsAbsent(this.db, userId, range) }
+  async upsertSourceDayTags(userId: string, source: string, rows: sourceNotes.SourceDayTagRow[], generations: sourceNotes.TagGenerations) { return sourceNotes.upsertSourceDayTags(this.db, userId, source, rows, generations) }
+  async upsertSourceRestPeriods(userId: string, source: string, rows: sourceNotes.SourceRestPeriodRow[]) { return sourceNotes.upsertSourceRestPeriods(this.db, userId, source, rows) }
+  async tombstoneSourceDayTags(userId: string, source: string, ids: string[]) { return sourceNotes.tombstoneSourceDayTags(this.db, userId, source, ids) }
+  async tombstoneSourceRestPeriods(userId: string, source: string, ids: string[]) { return sourceNotes.tombstoneSourceRestPeriods(this.db, userId, source, ids) }
+  async tombstoneSourceDayTagsAbsent(userId: string, source: string, range: sourceNotes.AbsentSourceRecords) { return sourceNotes.tombstoneSourceDayTagsAbsent(this.db, userId, source, range) }
+  async tombstoneSourceRestPeriodsAbsent(userId: string, source: string, range: sourceNotes.AbsentSourceRecords) { return sourceNotes.tombstoneSourceRestPeriodsAbsent(this.db, userId, source, range) }
   async upsertOuraCloudHeartrate(userId: string, rows: { timestamp: Date; bpm: number; context?: string | null }[], tz: string) { return oura.upsertOuraCloudHeartrate(this.db, userId, rows, tz) }
   async upsertOuraCloudSleepPeriods(userId: string, rows: oura.OuraCloudSleepPeriodRow[]) { return oura.upsertOuraCloudSleepPeriods(this.db, userId, rows) }
   async upsertOuraCloudDaily(userId: string, rows: oura.OuraCloudDailyRow[]) { return oura.upsertOuraCloudDaily(this.db, userId, rows) }

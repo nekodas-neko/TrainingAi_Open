@@ -124,6 +124,12 @@ describe('handleOuraWebhookEvent (#2859)', () => {
         upsertOuraSessions: async (_u, rows) => { writes.sessions += rows.length; return rows.length },
         tombstoneOuraSessions: async (_u, ids) => { writes.sessionsTombstoned.push(...ids); return ids.length },
         tombstoneOuraSessionsAbsent: async () => 0,
+        upsertSourceDayTags: async (_u, _s, rows) => rows.length,
+        upsertSourceRestPeriods: async (_u, _s, rows) => rows.length,
+        tombstoneSourceDayTags: async (_u, _s, ids) => ids.length,
+        tombstoneSourceRestPeriods: async (_u, _s, ids) => ids.length,
+        tombstoneSourceDayTagsAbsent: async () => 0,
+        tombstoneSourceRestPeriodsAbsent: async () => 0,
         getLatestOuraCloudHeartrateAt: async () => null,
         getLatestOuraCloudBatteryAt: async () => null,
         insertOuraCloudBatteryReadings: async () => 0,
@@ -190,7 +196,7 @@ describe('handleOuraWebhookEvent (#2859)', () => {
     expect(writes.stamps).toEqual(['webhook'])
     writes.stamps = []
     await handleOuraWebhookEvent(deps(), event({ user_id: 'someone-else' }))
-    await handleOuraWebhookEvent(deps(), event({ data_type: 'tag' }))
+    await handleOuraWebhookEvent(deps(), event({ data_type: 'ring_configuration' }))
     expect(writes.stamps).toEqual([])
   })
 
@@ -219,7 +225,7 @@ describe('handleOuraWebhookEvent (#2859)', () => {
   })
 
   it('ignores a data type we do not store, without a lookup or a fetch', async () => {
-    expect(await handleOuraWebhookEvent(deps(), event({ data_type: 'tag' }))).toMatchObject({ result: 'ignored' })
+    expect(await handleOuraWebhookEvent(deps(), event({ data_type: 'ring_configuration' }))).toMatchObject({ result: 'ignored' })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -529,6 +535,12 @@ describe('catchUpOuraCloudHeartRate (#2895)', () => {
       upsertOuraSessions: async () => 0,
       tombstoneOuraSessions: async () => 0,
       tombstoneOuraSessionsAbsent: async () => 0,
+      upsertSourceDayTags: async () => 0,
+      upsertSourceRestPeriods: async () => 0,
+      tombstoneSourceDayTags: async () => 0,
+      tombstoneSourceRestPeriods: async () => 0,
+      tombstoneSourceDayTagsAbsent: async () => 0,
+      tombstoneSourceRestPeriodsAbsent: async () => 0,
       getLatestOuraCloudHeartrateAt: async (_u, from) => { since = from; return newest },
       getLatestOuraCloudBatteryAt: async () => null,
       insertOuraCloudBatteryReadings: async () => 0,
