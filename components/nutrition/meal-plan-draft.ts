@@ -1,5 +1,5 @@
 import { scaleIngredientsToTargets } from '@trainingai/shared/nutrition/meal-split'
-import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
+import { planMealTotals } from '@trainingai/shared/nutrition/food-source'
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
 
 /** The unsaved plan returned by /api/nutrition/meal-plans/generate, before the user accepts it. */
@@ -129,7 +129,7 @@ export function replaceMealInDraft(draft: Draft, position: number, meal: Regener
           matchReason: meal.fromLibrary?.matchReason ?? null,
           notes: meal.notes,
           ingredients,
-          actual: ingredients.length > 0 ? sumIngredients(ingredients) : null,
+          actual: ingredients.length > 0 ? planMealTotals(ingredients) : null,
         }
       }),
     })),
@@ -183,7 +183,7 @@ export function reorderDraft(draft: Draft, from: number, to: number): Draft {
             targetCarbsG: slot.targetCarbsG,
             targetFatG: slot.targetFatG,
             ingredients,
-            actual: ingredients.length > 0 ? sumIngredients(ingredients) : null,
+            actual: ingredients.length > 0 ? planMealTotals(ingredients) : null,
           }
         }),
       }

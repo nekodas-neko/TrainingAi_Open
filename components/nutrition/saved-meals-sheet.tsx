@@ -38,7 +38,7 @@ import { MealBuilderFooter } from './meal-builder-footer'
 import { MealBuilderHeader } from './meal-builder-header'
 import { recipeBuilderPatch } from './recipe-import'
 import { findDuplicateMeal, type ComparableMeal } from './meal-duplicate'
-import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
+import { planMealTotals } from '@trainingai/shared/nutrition/food-source'
 import { saveMealToLibrary } from './save-meal'
 import { DuplicateMealPrompt } from './duplicate-meal-prompt'
 import { RecipeCandidates, type RecipeCandidate } from './recipe-candidates'
@@ -337,7 +337,7 @@ export function SavedMealsSheet({ open, onOpenChange, onLogged, userId, logDate,
    */
   const candidateDuplicates = useMemo(
     () => (candidates ?? []).map(c =>
-      findDuplicateMeal({ name: c.name, totals: sumIngredients(c.ingredients) }, meals)?.name ?? null),
+      findDuplicateMeal({ name: c.name, totals: planMealTotals(c.ingredients) }, meals)?.name ?? null),
     [candidates, meals],
   )
 

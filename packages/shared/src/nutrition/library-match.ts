@@ -1,5 +1,5 @@
 import { scaleIngredientsToTargets, type ScalableIngredient } from './meal-split'
-import { sumIngredients } from './scan-totals'
+import { planMealTotals } from './food-source'
 import { fitDistance, mealFit, type MacroTotals } from './meal-macro-fit'
 import type { NutritionIngredient } from '../types/nutrition'
 
@@ -118,7 +118,7 @@ export function selectLibraryMeals(
       if (!eligibleForSlot(meal, slotTypeIds)) continue
 
       const scaled = scaleIngredientsToTargets(meal.ingredients as ScalableIngredient[], slot.target)
-      const totals = sumIngredients(scaled as NutritionIngredient[])
+      const totals = planMealTotals(scaled as NutritionIngredient[])
       const actual: MacroTotals = {
         calories: totals.calories, proteinG: totals.proteinG, carbsG: totals.carbsG, fatG: totals.fatG,
       }

@@ -1,5 +1,5 @@
 import { scaleIngredientsToTargets } from '@trainingai/shared/nutrition/meal-split';
-import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
+import { planMealTotals } from '@trainingai/shared/nutrition/food-source';
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition';
 export interface DraftMealTotals {
   servingSizeG: number;
@@ -87,7 +87,7 @@ export function replaceMealInDraft(
           matchReason: meal.fromLibrary?.matchReason ?? null,
           notes: meal.notes,
           ingredients,
-          actual: ingredients.length > 0 ? sumIngredients(ingredients) : null,
+          actual: ingredients.length > 0 ? planMealTotals(ingredients) : null,
         };
       }),
     })),
@@ -122,7 +122,7 @@ export function reorderDraft(draft: Draft, from: number, to: number): Draft {
             targetCarbsG: slot.targetCarbsG,
             targetFatG: slot.targetFatG,
             ingredients,
-            actual: ingredients.length > 0 ? sumIngredients(ingredients) : null,
+            actual: ingredients.length > 0 ? planMealTotals(ingredients) : null,
           };
         }),
       };

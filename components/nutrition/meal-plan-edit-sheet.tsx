@@ -11,7 +11,7 @@ import { cachedFetch, readCacheSync } from '@/lib/sqlite/cache'
 import { TTL_MEDIUM } from '@trainingai/shared/cache-ttl'
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients'
 import { withoutStatedEnergy } from '@trainingai/shared/nutrition/food-source'
-import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
+import { planMealTotals } from '@trainingai/shared/nutrition/food-source'
 import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit'
 import { MealMacroBars, DayMacroTotals } from './meal-macro-bars'
 import type {
@@ -196,7 +196,7 @@ export function MealPlanEditSheet({ plan, onOpenChange, onChanged }: Props) {
   }
 
   const dayActual = sumMacroTotals(
-    variant.meals.map(m => m.ingredients.length > 0 ? sumIngredients(m.ingredients) : null),
+    variant.meals.map(m => m.ingredients.length > 0 ? planMealTotals(m.ingredients) : null),
   )
   const plannedCount = variant.meals.filter(m => m.ingredients.length > 0).length
 
@@ -246,7 +246,7 @@ export function MealPlanEditSheet({ plan, onOpenChange, onChanged }: Props) {
 
           <ul className="space-y-3">
             {variant.meals.map(m => {
-              const actual = m.ingredients.length > 0 ? sumIngredients(m.ingredients) : null
+              const actual = m.ingredients.length > 0 ? planMealTotals(m.ingredients) : null
               const busy = busyPosition === m.position
               return (
                 <li key={m.id} className="rounded-xl bg-muted/50 p-3">

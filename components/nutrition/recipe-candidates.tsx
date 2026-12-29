@@ -4,7 +4,7 @@ import { memo, useCallback, useState } from 'react'
 import { Check, Loader2, UtensilsCrossed } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
-import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
+import { planMealTotals } from '@trainingai/shared/nutrition/food-source'
 
 export interface RecipeCandidate {
   name: string
@@ -85,7 +85,7 @@ export function RecipeCandidates({ candidates, duplicateNames, saving, onCancel,
             index={i}
             name={c.name}
             itemCount={c.ingredients.length}
-            calories={Math.round(sumIngredients(c.ingredients).calories)}
+            calories={Math.round(planMealTotals(c.ingredients).calories)}
             kept={!dropped.has(i)}
             duplicate={duplicateNames[i] != null}
             onToggle={toggle}

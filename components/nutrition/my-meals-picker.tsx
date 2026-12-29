@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { cachedFetch, readCacheSync } from '@/lib/sqlite/cache'
 import { TTL_MEDIUM } from '@trainingai/shared/cache-ttl'
-import { perServing, sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
+import { perServing } from '@trainingai/shared/nutrition/scan-totals'
+import { planMealTotals } from '@trainingai/shared/nutrition/food-source'
 import { asHttpsUrl, hostOf } from './recipe-url'
 import { lookupTypedMeal } from './my-meals-lookup'
 import type { SavedMeal, NutritionIngredient } from '@trainingai/shared/types/nutrition'
@@ -239,7 +240,7 @@ export function MyMealsPicker({
         {typedMeals.length > 0 && (
           <ul className="mt-2 space-y-2">
             {typedMeals.map(m => {
-              const totals = m.ingredients.length > 0 ? sumIngredients(m.ingredients) : null
+              const totals = m.ingredients.length > 0 ? planMealTotals(m.ingredients) : null
               return (
                 <li key={m.text} className="rounded-xl border border-border bg-muted/50">
                   <div className="flex items-start gap-2 p-3">

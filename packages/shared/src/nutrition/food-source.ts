@@ -1,5 +1,8 @@
 import type { NutritionIngredient, ScanOrigin } from '@trainingai/shared/types/nutrition'
-import { sanitiseNutrition, sourceEveryServerKeeps, sumIngredients, type RawNutrition } from './scan-totals'
+import {
+  sanitiseFoodItemNutrition, sanitiseNutrition, sourceEveryServerKeeps, sumIngredients, type RawNutrition,
+} from './scan-totals'
+import { splitLoggableIngredients } from './quantity-bounds'
 import { roundTo } from '../stats'
 
 // Pure, so the native app can import it: `log-food.ts` reaches the web local store and cannot be
@@ -61,9 +64,10 @@ export function lookupHitSource(food: {
 type CheckedFigures = Pick<RawNutrition, 'servingSizeG' | 'calories' | 'proteinG' | 'carbsG' | 'fatG'>
 
 /**
- * #5267. Whether a food stored 'ai' would total differently once it is in a saved meal or a plan.
- * That total (`sumIngredients`) measures the 40% limit against the macros, not the stated figure as
- * the save does, so a food between 1.4 and 1.67 times its macros passes one and is cut by the other.
+ * #5267. Whether a food stored 'ai' would total differently under `sumIngredients`, which measures
+ * the 40% limit against the macros, not the stated figure as the save does: a food between 1.4 and
+ * 1.67 times its macros passes one and is cut by the other. A plan no longer totals that way
+ * (`planMealTotals`, #5294); the answer is kept so that what is stored does not change.
  */
 function cutInASavedMeal(food: CheckedFigures): boolean {
   const serving = Number(food.servingSizeG)
@@ -101,6 +105,55 @@ export function planIngredientSource(ing: NutritionIngredient): 'ai' | 'manual' 
     || cutInASavedMeal(per100g)
     ? 'manual'
     : 'ai'
+}
+
+/**
+ * A plan ingredient as something loggable.
+ *
+ * The serving size is **100 g and the quantity carries the weight**, rather than a serving of
+ * exactly this portion. That is the difference between the library gaining "Cooked quinoa" — a
+ * thing you can log again at any weight — and gaining "Cooked quinoa (236 g)", which is useful
+ * once and clutter forever.
+ *
+ * Exported because copying a planned meal into the saved-meal library (Q-398) has to mint the same
+ * food items with the same numbers — a second conversion would drift the first time either side
+ * rounded differently.
+ */
+export function ingredientToEntry(ing: NutritionIngredient): NewFoodEntry {
+  return {
+    name: ing.name,
+    servingSizeG: 100,
+    calories: Math.round(ing.caloriesPer100g),
+    proteinG: ing.proteinPer100g,
+    carbsG: ing.carbsPer100g,
+    fatG: ing.fatPer100g,
+    source: planIngredientSource(ing),
+    quantityMultiplier: Math.round((ing.weightG / 100) * 100) / 100,
+  }
+}
+
+/**
+ * #5294. What a plan meal will count as when it is logged: each ingredient as its own food under
+ * `ingredientToEntry` and `sanitiseFoodItemNutrition`, each log row rounded as the diary rounds it,
+ * and the rows added. Everything that shows or plans with a plan meal's total reads this. A scan or a
+ * food logged as one reads `sumIngredients`. `servingSizeG` is the whole meal, including any
+ * ingredient too small to log.
+ */
+export function planMealTotals(ingredients: NutritionIngredient[]): {
+  servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number
+} {
+  let calories = 0, proteinG = 0, carbsG = 0, fatG = 0
+  for (const ing of splitLoggableIngredients(ingredients).kept) {
+    const entry = ingredientToEntry(ing)
+    const food = sanitiseFoodItemNutrition(entry, entry.source)
+    const q = entry.quantityMultiplier
+    calories += Math.round((food.calories ?? 0) * q)
+    proteinG = r1(proteinG + r1((food.proteinG ?? 0) * q))
+    carbsG = r1(carbsG + r1((food.carbsG ?? 0) * q))
+    fatG = r1(fatG + r1((food.fatG ?? 0) * q))
+  }
+  const servingSizeG = ingredients.reduce((sum, i) => sum + Math.max(0, Number(i.weightG) || 0), 0)
+  return { servingSizeG: Math.round(servingSizeG), calories, proteinG, carbsG, fatG }
 }
 
 /**
