@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import {
-  MEAL, box, close, dom, log, per100, review, reviewed, text, type,
+  MEAL, box, close, dom, log, per100, review, reviewed, text, type, TYPED_COMMIT_MS,
 } from './fixtures/scan-review-harness-5331.ts';
 
 const win = (globalThis as any).window;
@@ -75,6 +75,39 @@ test('a single ingredient still shows and stores its pooled figures', async () =
   await dom.click('Next');
   assert.ok(text().includes('1,950 kcal'));
   assert.equal((await log()).calories, 1950);
+});
+
+const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!;
+/** A key into a box, with no pause and no render after it: call inside `dom.act`. */
+function key(label: string, value: string) {
+  setter.call(box(label), value);
+  box(label).dispatchEvent(new win.Event('input', { bubbles: true }));
+}
+
+const ONE = { ...MEAL, ingredients: [per100('Q5331 rice', 200, 130, 2.7, 28, 0.3)], calories: 260, proteinG: 5.4, carbsG: 56 };
+for (const [what, scan] of [['a meal of several ingredients', MEAL], ['a single food', ONE]] as const) {
+  test(`${what}: a key pressed as the last ones are sent up is kept`, async () => {
+    await review(scan);
+    await dom.act(async () => {
+      key('Food name', 'Q5331 supp');
+      await dom.wait(TYPED_COMMIT_MS + 40);
+      // Sent up, and the sheet has not drawn it yet.
+      key('Food name', 'Q5331 supper');
+    });
+    await dom.act(async () => dom.wait(TYPED_COMMIT_MS + 40));
+    assert.equal(box('Food name').value, 'Q5331 supper');
+  });
+}
+
+test('a weight changed just after a total was typed leaves the typed figures alone', async () => {
+  await review();
+  await dom.act(async () => {
+    key('Calories (kcal)', '500');
+    // Before the typing has been sent up: the stepper sends it, which ends the ingredient list.
+    key('Q5331 rice grams', '205');
+  });
+  assert.deepEqual(reviewed(), { calories: 500, proteinG: 6.4, carbsG: 58, fatG: 0.6 });
+  assert.equal(box('Q5331 rice grams'), null);
 });
 
 after(close);

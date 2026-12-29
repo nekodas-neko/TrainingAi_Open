@@ -7,6 +7,7 @@ import { scaleFood, totals } from '../src/features/nutrition/data/models.ts';
 import { portionRefine } from '../src/features/nutrition/data/portion-refine.ts';
 import { draftTotals, sharedMealDraft } from '../src/features/nutrition/data/recipes.ts';
 import {
+  editedFields,
   perIngredientEntries,
   shownAmount,
   shownFields,
@@ -81,6 +82,20 @@ describe('the scan review’s total (#5331)', () => {
     assert.equal(doubled.fields.calories, '700');
     assert.equal(shownFields(doubled.fields, after).calories, '544');
     assert.equal(agrees(after).calories, 544);
+  });
+
+  it('hands back what the box sent when there is nothing to put back', () => {
+    const one = ai([per100('rice', 200, 130, 2.7, 28, 0.3)]);
+    const fields = { name: 'a', calories: '260', proteinG: '5.4', carbsG: '56', fatG: '0.6' };
+    const renamed = { ...fields, name: 'b' };
+    assert.equal(editedFields(renamed, fields, one).fields, renamed);
+    // Several ingredients: the pooled total goes back into the draft, in a copy.
+    const meal = ai([per100('rice', 200, 130, 2.7, 28, 0.3), per100('sauce', 100, 90, 1, 2, 0)]);
+    const draft: Record<string, string> = { name: 'a', ...pooled(meal) };
+    const box: Record<string, string> = { ...shownFields(draft, meal), name: 'b' };
+    const back = editedFields(box, draft, meal);
+    assert.deepEqual(back, { fields: { ...draft, name: 'b' }, editedTotal: false });
+    assert.equal(box.calories, '272', 'what the box sent is not changed');
   });
 
   it('shows a single food’s own figures, the very same object', () => {

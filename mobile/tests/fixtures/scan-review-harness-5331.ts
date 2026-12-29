@@ -39,7 +39,7 @@ export const dom = await loadDom([
   { from: src('components/QuantityStepper.tsx'), to: stubs, specifiers: ['../../../shared/ui/NumericStepper'] },
 ]);
 const { FoodLogger } = await import(logger);
-const { TYPED_COMMIT_MS } = await import(src('components/FoodLoggerFields.tsx'));
+export const { TYPED_COMMIT_MS } = await import(src('components/FoodLoggerFields.tsx'));
 const { world } = await import('./scan-review-stubs-5331.ts');
 
 export const per100 = (name: string, weightG: number, kcal: number, p: number, c: number, f: number) => ({

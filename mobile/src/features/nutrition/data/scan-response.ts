@@ -158,16 +158,20 @@ export function shownFields(fields: Fields, draft: LoggedDraft): Fields {
 /**
  * The figures to keep when the review's boxes send up an edit. A box holds what is shown, so a
  * total the person did not touch goes back to the draft's own figure. `editedTotal` says a total
- * was changed by hand, which ends the ingredient breakdown.
+ * was changed by hand, which ends the ingredient breakdown. With nothing to put back, `fields` is
+ * `next` itself, so the box that sent it does not take it for a change from outside.
  */
 export function editedFields(next: Fields, draftFields: Fields, draft: LoggedDraft) {
   const shown = shownFields(draftFields, draft);
-  const fields = { ...next };
+  let fields = next;
   let editedTotal = false;
   for (const key of totalled) {
     if (next[key] !== shown[key]) editedTotal = true;
-    else if (draftFields[key] !== undefined) fields[key] = draftFields[key];
-    else delete fields[key];
+    else if (next[key] !== draftFields[key]) {
+      if (fields === next) fields = { ...next };
+      if (draftFields[key] !== undefined) fields[key] = draftFields[key];
+      else delete fields[key];
+    }
   }
   return { fields, editedTotal };
 }

@@ -894,6 +894,9 @@ export function FoodLogger({
                       onChange={(weight) => {
                         flushTyped();
                         const cur = latestDraft.current.value;
+                        // #5331. A total typed just before ends the ingredient list: nothing left
+                        // to weigh, and an empty list would total zero.
+                        if (!cur.ingredients[index]) return;
                         const ingredients = cur.ingredients.map((item, i) =>
                           i === index ? withWeight(item, Number(weight)) : item,
                         );
