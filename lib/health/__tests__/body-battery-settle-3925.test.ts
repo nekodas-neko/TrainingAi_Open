@@ -432,7 +432,7 @@ describe.skipIf(!canRun)('settling finished Body Battery days (#3925)', () => {
     await storeAsReadAt(U, day, 9)
     who.id = U
     const { GET } = await import('@/app/api/readiness-score/route')
-    const res = await GET(new Request('http://test/api/readiness-score') as never)
+    const res = await GET()
     expect(res.status).toBe(200)
     await settle.whenBodyBatterySettleIdle(U)
     expect(await storedRow(U, day)).toEqual(await whole(U, day))
