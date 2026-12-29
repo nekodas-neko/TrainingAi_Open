@@ -4,6 +4,12 @@
 export type TrainerRelationshipStatus = 'pending' | 'accepted' | 'revoked'
 
 /**
+ * #4877. What a link allows, fixed when it is asked for. `programs` gives one right only: the sender
+ * may send the receiver a program. It makes nobody a trainer or a trainee.
+ */
+export type LinkKind = 'trainer' | 'programs'
+
+/**
  * The other party as the viewer may see them. Until a request is accepted, the person who SENT it
  * learns nothing about the target beyond what they typed (RV-195's rule for friend requests, kept
  * here): `id` and every field are null for a pending outgoing request.
@@ -63,4 +69,37 @@ export interface HeldRelationshipState {
   state: 'active' | 'ended'
   /** When the accepted relationship was accepted: a later value than the phone saw is a new one. */
   since: string | null
+}
+
+/**
+ * #4877. A programs-only link. The field names differ from `TrainerRelationship`'s on purpose, so a
+ * screen or a check written for trainers cannot take one of these by mistake. The other account is a
+ * friend the sender picked, so it is not masked while pending.
+ */
+export interface ProgramLink {
+  id: string
+  kind: 'programs'
+  senderId: string
+  receiverId: string
+  status: TrainerRelationshipStatus
+  createdAt: string
+  updatedAt: string
+  otherUser: TrainerCounterparty
+}
+
+export interface ProgramLinks {
+  /** Friends the viewer may send programs to, or has asked to. */
+  sending: ProgramLink[]
+  /** Friends who may send the viewer programs, or have asked to. */
+  receiving: ProgramLink[]
+}
+
+/** A program a friend sent through a programs-only link, as the receiver sees it. */
+export interface FriendProgramAssignment {
+  assignmentId: string
+  programId: string
+  name: string
+  isActive: boolean
+  assignedAt: string
+  sender: TrainerCounterparty
 }

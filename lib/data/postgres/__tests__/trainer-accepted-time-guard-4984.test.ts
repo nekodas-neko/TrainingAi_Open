@@ -7,13 +7,15 @@ import { join } from 'node:path'
 import { stripComments } from '../../../../scripts/lib/strip-comments.js'
 
 const SLICE = 'lib/data/postgres/slices/trainer.ts'
-const ALLOWED = ['acceptTrainer', 'requestTrainee', 'revokeTrainerRelationship']
+// The last three are #4877's and write only `programs` rows (each names the kind).
+const ALLOWED = ['acceptTrainer', 'requestTrainee', 'revokeTrainerRelationship', 'requestProgramLink', 'acceptProgramLink', 'revokeProgramRows']
 
 // Every file that names the table outside a comment. Reading one of these is not enough to add a
 // file here: check that it cannot move `updated_at` on an accepted row.
 const KNOWN_FILES = [
   'lib/data/postgres/claude-ro-views.sql',
   'lib/data/postgres/migrations/202612112345_trainer_relationships.sql',
+  'lib/data/postgres/migrations/202612290500_trainer_link_kind.sql',
   'lib/data/postgres/schema.ts',
   SLICE,
   'lib/export/export-map.ts',
@@ -64,7 +66,23 @@ describe('writers of trainer_relationships', () => {
     // Not passing over an empty read: the allowed writes are really there.
     const slice = files.find(f => f.path === SLICE)!.text
     for (const name of ALLOWED) expect(slice).toContain(`function ${name}(`)
-    expect(slice.match(/\.update\(s\.trainerRelationships\)/g)).toHaveLength(3)
+    expect(slice.match(/\.update\(s\.trainerRelationships\)/g)).toHaveLength(6)
+  })
+
+  // #4877: a row's kind is set when it is asked for and never written again.
+  it('never writes the kind of an existing row', () => {
+    const slice = code(SLICE, files.find(f => f.path === SLICE)!.text)
+    expect(slice.match(/\.set\(\{[^}]*\bkind\b/g)).toBeNull()
+  })
+
+  // #4877: a query that names no kind would read a programs link as a trainer link.
+  it('names a kind in every query of the table', () => {
+    const slice = code(SLICE, files.find(f => f.path === SLICE)!.text)
+    const queries = slice.split(/(?=\.from\(s\.trainerRelationships\)|\.update\(s\.trainerRelationships\)|JOIN trainer_relationships|\.innerJoin\(s\.trainerRelationships)/).slice(1)
+    expect(queries.length).toBeGreaterThan(10)
+    // `waiting` is `acceptProgramLink`'s own condition, which names the kind.
+    expect(slice).toMatch(/const waiting = and\([^;]*?linkOfKind\('programs'\)/)
+    for (const query of queries) expect(query.slice(0, 600)).toMatch(/linkOfKind\(|r\.kind = 'trainer'|\.where\(waiting\)/)
   })
 
   it.each([

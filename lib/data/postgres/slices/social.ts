@@ -10,6 +10,7 @@ import type { Friendship, Season } from '@trainingai/shared/types/friends'
 import type { SavedMeal } from '@trainingai/shared/types/nutrition'
 import type { UserPreferences } from '@trainingai/shared/user/preferences'
 import { listSavedMeals } from './nutrition'
+import { endProgramLinksBetween } from './trainer'
 
 type Db = ReturnType<typeof getDb>
 
@@ -143,7 +144,7 @@ export async function leaveTeamWeeks(db: Pick<Db, 'execute'>, who: SQL): Promise
  * friend tables, so taking a friend row first and the user rows later (a foreign-key check does)
  * is a lock cycle, and one of the two died with 40P01.
  */
-async function lockUserRows(tx: Tx, userId: string, otherId: SQL): Promise<void> {
+export async function lockUserRows(tx: Tx, userId: string, otherId: SQL): Promise<void> {
   await tx.execute(sql`SELECT id FROM users WHERE id = ${userId}::uuid OR id = ${otherId} ORDER BY id FOR KEY SHARE`)
 }
 
@@ -265,6 +266,8 @@ export async function removeFriend(db: Db, friendshipId: string, userId: string)
     if (!row) return // not friends: nothing to remove
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(row.requesterId, row.addresseeId)}, 0))`)
     const gone = await tx.delete(s.friendships).where(pairWhere(row.requesterId, row.addresseeId)).returning()
+    // #4877: what a programs link allows rests on the friendship.
+    await endProgramLinksBetween(tx as unknown as Db, row.requesterId, row.addresseeId)
     // #4957. Removing a request still waiting on you is a no, the same as declining it. Read off the
     // deleted rows, not `row`: an accept can land between the two, and that is then an unfriend.
     const named = gone.find(r => r.id === friendshipId)

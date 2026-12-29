@@ -73,7 +73,7 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
   async function seedRel(trainerId: string, traineeId: string, status: string) {
     const { rows } = await pool.query(
       `INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES ($1, $2, $3)
-       ON CONFLICT (trainer_id, trainee_id) DO UPDATE SET status = EXCLUDED.status RETURNING id`,
+       ON CONFLICT (trainer_id, trainee_id, kind) DO UPDATE SET status = EXCLUDED.status RETURNING id`,
       [trainerId, traineeId, status])
     return rows[0].id as string
   }
@@ -113,7 +113,7 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
       const res = await rels.POST(post('http://localhost/x', { emailOrCode: 'tst-trne' }))
       expect(res.status).toBe(202)
       expect(await res.json()).toEqual({ message: 'If that account exists, the request was sent or is already there' })
-      const { asTrainer } = await (await rels.GET()).json()
+      const { asTrainer } = await (await rels.GET(new Request('http://localhost/x'))).json()
       const relationship = asTrainer.find((r: { status: string }) => r.status === 'pending')
       rel.main = relationship.id
       expect(relationship.status).toBe('pending')
@@ -159,7 +159,7 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
     it('the trainee sees the trainer on a pending request, and only the trainee can accept', async () => {
       as(TRAINEE)
       const { rels } = await routes()
-      const listed = await (await rels.GET()).json()
+      const listed = await (await rels.GET(new Request('http://localhost/x'))).json()
       expect(listed.asTrainee).toHaveLength(1)
       expect(listed.asTrainee[0].otherUser.id).toBe(TRAINER)
       expect(listed.asTrainee[0].otherUser.displayName).toMatch(/^User /)
@@ -174,7 +174,7 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
     it('once accepted, the trainer sees who they train', async () => {
       as(TRAINER)
       const { rels } = await routes()
-      const listed = await (await rels.GET()).json()
+      const listed = await (await rels.GET(new Request('http://localhost/x'))).json()
       expect(listed.asTrainer[0].status).toBe('accepted')
       expect(listed.asTrainer[0].otherUser.id).toBe(TRAINEE)
     })
@@ -330,7 +330,7 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
       const got = programs.find(p => p.name === 'Coach Block A')
       expect(got).toMatchObject({ isActive: false, userId: TRAINEE })
 
-      const { assignments } = await (await mine.GET()).json()
+      const { assignments } = await (await mine.GET(new Request('http://localhost/x'))).json()
       const a = assignments.find((x: { name: string }) => x.name === 'Coach Block A')
       expect(a.trainer.id).toBe(TRAINER)
       expect(a.isActive).toBe(false)
@@ -533,7 +533,7 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
       expect(await count(`SELECT count(*)::int AS n FROM programs WHERE id = $1 AND user_id = $2`, [programId, TRAINEE])).toBe(1)
       as(TRAINEE)
       const { mine } = await routes()
-      const { assignments } = await (await mine.GET()).json()
+      const { assignments } = await (await mine.GET(new Request('http://localhost/x'))).json()
       expect(assignments.map((a: { programId: string }) => a.programId)).toContain(programId)
     })
 
@@ -572,7 +572,7 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
       const { rels } = await routes()
       const made = await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-STRG' }))
       expect(made.status).toBe(202)
-      const created = (await (await rels.GET()).json()).asTrainer.find((r: { status: string; id: string }) => r.status === 'pending' && r.id !== rel.main)
+      const created = (await (await rels.GET(new Request('http://localhost/x'))).json()).asTrainer.find((r: { status: string; id: string }) => r.status === 'pending' && r.id !== rel.main)
       expect(created.traineeId).toBeNull()
       expect(created.otherUser).toEqual({ id: null, displayName: null, name: null, avatar: null })
 
@@ -612,12 +612,12 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
       const { rels, relId, progs, mine } = await routes()
       const p = { params: Promise.resolve({ traineeId: TRAINEE }) }
       switch (which) {
-        case 'rels.GET': return rels.GET()
+        case 'rels.GET': return rels.GET(new Request('http://localhost/x'))
         case 'rels.POST': return rels.POST(post('http://localhost/x', { emailOrCode: 'TST-STRG' }))
         case 'relId.PATCH': return relId.PATCH(post('http://localhost/x', { action: 'revoke' }), { params: Promise.resolve({ id: rel.main }) })
         case 'progs.GET': return progs.GET(new Request('http://localhost/x'), p)
         case 'progs.POST': return progs.POST(post('http://localhost/x', program()), p)
-        default: return mine.GET()
+        default: return mine.GET(new Request('http://localhost/x'))
       }
     }
     const all = ['rels.GET', 'rels.POST', 'relId.PATCH', 'progs.GET', 'progs.POST', 'mine.GET']
