@@ -126,9 +126,9 @@ export interface PrescriptionSignals {
   rpeTrend: { avgActual: number; avgExpected: number; delta: number } | null
   repCompletionRate: number | null
   /**
-   * #5090: the same two figures without the sessions from before a break of 14 days or more. Only the
-   * emergency deload reads it, and it is set only when a session was left out; loads, phase moves and
-   * the prompt keep reading `rpeTrend` and `repCompletionRate`.
+   * #5090: the same two figures without the sessions from before a break of 14 days or more. The
+   * emergency deload and the plan prompt (#5136) read it, and it is set only when a session was left
+   * out; loads and phase moves keep reading `rpeTrend` and `repCompletionRate`.
    */
   deloadEvidence?: Pick<PrescriptionSignals, 'rpeTrend' | 'repCompletionRate'>
   weeklyTargets: Record<string, number>
@@ -608,7 +608,8 @@ export async function aggregateSignals(
     perExCompletion = completion.perExercise
   }
 
-  // #5090: hard sets and missed reps from before a break no longer suggest a deload. A workout list
+  // #5090: hard sets and missed reps from before a break no longer suggest a deload, nor reach the
+  // plan prompt (#5136). A workout list
   // that cannot be read leaves them counting, as they did before.
   let deloadEvidence: PrescriptionSignals['deloadEvidence']
   if (rpeTrend !== null || repCompletionRate !== null) {

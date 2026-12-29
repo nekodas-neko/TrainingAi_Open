@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import { createTheme } from '../src/shared/theme/theme';
 import { batteryColor } from '../src/shared/battery-color';
 import { bodyCardColors, colorChoices, homeCardColors } from '../src/shared/theme/tokens';
-import { accentHeadingColor, accentWash, blendHex } from '../src/shared/theme/accent-heading';
+import { accentHeadingColor, accentWash, blendHex, onCardColor } from '../src/shared/theme/accent-heading';
 import { palettes, type Brand } from '../src/shared/theme/palettes';
 
 function luminance(hex: string) {
@@ -375,4 +375,67 @@ test('choice 7 leaves Dark alone', () => {
     (['blue', 'cyan', 'gold'] as const).map((brand) => createTheme('dark', brand).colors.brandText),
     ['#00e4ff', '#5bedff', '#f2b200'],
   );
+});
+
+// #5130: coloured words on a tinted card were 3.1 to 4.7:1 on its strongest corner in Light.
+/** Every colour a word or icon takes: the accents a card can have, and the theme's coloured tokens. */
+function wordColors(theme: ReturnType<typeof createTheme>) {
+  return [
+    ...cardAccents,
+    theme.colors.brand,
+    theme.colors.brandText,
+    theme.colors.danger,
+    ...Object.values(theme.status),
+    ...Object.values(theme.anatomy).filter((color) => /^#[\da-f]{6}$/i.test(color)),
+    ...Object.values(theme.tones).map((tone) => tone.foreground),
+    ...Object.values(theme.scores),
+    ...Object.values(theme.progress.goals),
+    theme.progress.strength,
+  ];
+}
+
+test('a coloured word on a tinted card reaches 4.5:1 on its strongest wash in Light', () => {
+  let faint = 0;
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    for (const card of [...cardAccents, light.status.success, light.progress.strength]) {
+      const wash = accentWash(card, light.colors);
+      for (const word of wordColors(light)) {
+        // The muted grey has its own token on a tinted card, held by the muted test above.
+        if (word === light.colors.muted) continue;
+        const shade = onCardColor(word, card, light);
+        const ratio = contrast(shade, wash);
+        assert.ok(ratio >= 4.5, `${brand} ${word} -> ${shade} on ${card} ${wash}: ${ratio.toFixed(2)}:1`);
+        if (contrast(word, wash) < 4.5) faint += 1;
+        else assert.equal(shade, word, 'a colour that already reads is left alone');
+      }
+    }
+  }
+  assert.ok(faint > 0, 'the raw colours are the faint ones');
+});
+
+test("a word in its card's own accent takes the heading's shade", () => {
+  const light = createTheme('light', 'gold');
+  for (const accent of cardAccents) {
+    assert.equal(onCardColor(accent, accent, light), accentHeadingColor(accent, light));
+  }
+});
+
+test('words off a washed card, and neutral words on one, keep their colour', () => {
+  const light = createTheme('light', 'gold');
+  const card = light.homeCards.recommendedToday;
+  for (const off of [false, true]) assert.equal(onCardColor(light.status.warning, off, light), light.status.warning);
+  const { text, mutedOnAccent, onBrand, onPrimary, onScene, disabled, background } = light.colors;
+  for (const neutral of [text, mutedOnAccent, onBrand, onPrimary, onScene, disabled, background]) {
+    assert.equal(onCardColor(neutral, card, light), neutral);
+  }
+});
+
+test('Dark keeps every word colour on a tinted card', () => {
+  for (const brand of brands) {
+    const dark = createTheme('dark', brand);
+    for (const card of cardAccents) {
+      for (const word of wordColors(dark)) assert.equal(onCardColor(word, card, dark), word);
+    }
+  }
 });

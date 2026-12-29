@@ -6,6 +6,7 @@ import { MAX_TEXT_SCALE } from '../theme/text-scale';
 import { textLiveRegion } from './live-region';
 import { resolveWeight, withGeist } from '../theme/fonts';
 import { OnAccentContext } from './accent-context';
+import { onCardColor } from '../theme/accent-heading';
 
 // The weight of the AppText a span sits in, so a nested one without its own weight keeps it.
 const InheritedWeight = createContext<TextStyle['fontWeight']>(undefined);
@@ -36,6 +37,7 @@ export function AppText({
     mono ? { fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) } : undefined,
     style,
   ]);
+  const color = onCardColor(flat.color, onAccent, theme);
   return (
     <InheritedWeight.Provider value={resolveWeight(flat.fontWeight, inherited)}>
       <Text
@@ -45,7 +47,7 @@ export function AppText({
         accessibilityRole={variant === 'title' || variant === 'heading' ? 'header' : undefined}
         accessibilityLiveRegion={textLiveRegion(tone, props.accessibilityLiveRegion)}
         {...props}
-        style={withGeist(flat, inherited)}
+        style={withGeist({ ...flat, color }, inherited)}
       />
     </InheritedWeight.Provider>
   );

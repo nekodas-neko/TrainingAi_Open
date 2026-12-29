@@ -1,8 +1,11 @@
 /**
  * #3901 item 4 (owner, 20 Nov): the "how are we tracking" block the prescription prompt carries. Code
- * writes it from the plan-progress reader (`readPlanProgress`), the same reader the screen reads, so the
- * model and the lifter are told the same thing. The model reads it as context. Nothing it answers is
- * shown or used as a number, and the output schema is unchanged.
+ * writes it from the plan-progress reader (`readPlanProgress`), the same reader the screen reads. The
+ * model reads it as context. Nothing it answers is shown or used as a number, and the output schema is
+ * unchanged.
+ *
+ * One difference from the screen (#5136): after a break of 14 days or more, the model's "reps hit" and
+ * "effort answers" count only what was logged since it, while the screen keeps counting the whole phase.
  *
  * Lift names are the lifter's own text, so they go through `promptLineName`; everything else is a
  * number or a fixed word. Returns null when there is nothing to say (the program is not on one phase),
@@ -34,7 +37,8 @@ export function renderTrackingBlock(progress: PlanProgress, opts: { sessionsOfTh
   } else {
     lines.push(`Sessions this week: ${a.thisWeek.done} of ${a.thisWeek.planned}; no week of the phase is finished yet.`)
   }
-  lines.push(`Prescribed reps hit: ${a.repsHitShare == null ? 'no planned sets to compare' : pct(a.repsHitShare)}.`)
+  const noRepsFigure = a.nothingLoggedSinceBreak ? 'nothing logged since a break of 14 days or more' : 'no planned sets to compare'
+  lines.push(`Prescribed reps hit: ${a.repsHitShare == null ? noRepsFigure : pct(a.repsHitShare)}.`)
   lines.push(`Rest kept (a full rest before the set): ${a.restKeptShare == null ? 'no measured rests' : `${pct(a.restKeptShare)} of sets`}.`)
   if (a.effortByWeek.length > 0) {
     const weeks = a.effortByWeek.map(w => `week of ${w.weekStart}: ${w.easier} easier, ${w.asExpected} as expected, ${w.harder} harder`)

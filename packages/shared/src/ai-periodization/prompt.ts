@@ -346,8 +346,11 @@ export function buildUserPrompt(
       (ex.plateau ? ' [1RM flat ≥3 weeks — consider a stimulus change]' : '')
   }).join('\n')
 
-  const rpeInfo = signals.rpeTrend
-    ? `avg actual: ${signals.rpeTrend.avgActual.toFixed(1)}, avg expected: ${signals.rpeTrend.avgExpected.toFixed(1)}, delta: ${signals.rpeTrend.delta > 0 ? '+' : ''}${signals.rpeTrend.delta.toFixed(1)}`
+  // #5136: the writer is shown what the deload suggestion reads, so hard sets and missed reps from
+  // before a break (#5090) are no evidence for a lighter plan here either. No break: `signals` itself.
+  const evidence = signals.deloadEvidence ?? signals
+  const rpeInfo = evidence.rpeTrend
+    ? `avg actual: ${evidence.rpeTrend.avgActual.toFixed(1)}, avg expected: ${evidence.rpeTrend.avgExpected.toFixed(1)}, delta: ${evidence.rpeTrend.delta > 0 ? '+' : ''}${evidence.rpeTrend.delta.toFixed(1)}`
     : 'no data'
   // #4061: the lifter's tapped "How did it feel?" on a lift's latest log, which code reads in place of
   // that lift's rated RPE and enforces after the answer, as it does RPE's. Told here so the plan's text
@@ -440,7 +443,7 @@ Session exercises:
 ${exerciseLines}
 
 RPE trend (last 3 sessions): ${rpeInfo}${effortInfo}
-${signals.repCompletionRate != null ? `Rep completion rate (last session): ${(signals.repCompletionRate * 100).toFixed(0)}%` : 'Rep completion rate: no data'}
+${evidence.repCompletionRate != null ? `Rep completion rate (last session): ${(evidence.repCompletionRate * 100).toFixed(0)}%` : 'Rep completion rate: no data'}
 
 Recovery:
 ${recoveryLines.join('\n')}
