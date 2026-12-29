@@ -56,7 +56,7 @@ on:
       # Set it only to build a rollback that must sit above the native app's version code. The APK
       # is then attached under its own name and never replaces the tag's regular APK.
       version_code:
-        description: 'Rollback builds only: override the versionCode (1 to 2100000000). Leave blank normally.'
+        description: 'Rollback builds only: override the versionCode (1 to 3999999). Leave blank normally.'
         type: string
         required: false
         default: ''
@@ -178,7 +178,7 @@ jobs:
           set -euo pipefail
           AAPT2="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/aapt2"
           for apk in app-debug.apk app-dev-debug.apk; do
-            got=$("$AAPT2" dump badging "$apk" | sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p")
+            got=$("$AAPT2" dump badging "$apk" | sed -nE "s/^package: name='[^']+' versionCode='([0-9]+)' .*/\1/p")
             [ "$got" = "$ANDROID_EXPECTED_VERSION_CODE" ] || { echo "::error::$apk has versionCode '$got', expected $ANDROID_EXPECTED_VERSION_CODE"; exit 1; }
           done
           echo "Both APKs carry versionCode $ANDROID_EXPECTED_VERSION_CODE."
@@ -273,12 +273,19 @@ jobs:
         run: |
           set -euo pipefail
           check() {
-            local badging pkg code
+            local badging pkg code xml
             badging="$("$BT/aapt2" dump badging "$RUNNER_TEMP/unsigned/$1")" || {
               echo "::error::aapt2 could not read $1. Nothing was signed."; exit 1; }
             pkg="$(sed -nE "s/^package: name='([^']+)'.*/\1/p" <<< "$badging")"
-            code="$(sed -nE "s/^package: .* versionCode='([0-9]+)'.*/\1/p" <<< "$badging")"
+            code="$(sed -nE "s/^package: name='[^']+' versionCode='([0-9]+)' .*/\1/p" <<< "$badging")"
             [ "$pkg" = "$2" ] || { echo "::error::$1's package is '$pkg', not $2. Nothing was signed."; exit 1; }
+            # versionCodeMajor (0x01010576) is compared before the version code, and badging omits it.
+            xml="$("$BT/aapt2" dump xmltree --file AndroidManifest.xml "$RUNNER_TEMP/unsigned/$1")" || {
+              echo "::error::aapt2 could not read $1's manifest. Nothing was signed."; exit 1; }
+            if grep -qF '(0x01010576)' <<< "$xml"; then
+              echo "::error::$1 declares versionCodeMajor. Nothing was signed."
+              exit 1
+            fi
             if ! [[ "$code" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$code" -gt 3999999 ]; then
               echo "::error::$1's version code is '$code', not a whole number up to 3999999. Nothing was signed."
               exit 1

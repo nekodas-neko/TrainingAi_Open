@@ -128,6 +128,22 @@ describe.each([
   })
 })
 
+// #5299. `.*versionCode=` takes the last match, and the version name printed after it is not escaped.
+describe('every read of the version code', () => {
+  const lines = WORKFLOWS.flatMap(({ file }) =>
+    Object.values(parse(file).jobs).flatMap(job => job.steps.flatMap(step => (step.run ?? '').split('\n'))),
+  ).filter(line => /\bsed\b.*versionCode='/.test(line))
+
+  it('is anchored to the field after the package name', () => {
+    expect(lines.length).toBe(5)
+    for (const line of lines) expect(line).toContain("^package: name='[^']+' versionCode='([0-9]+)' .*")
+  })
+
+  it('offers no override that the sign job would refuse', () => {
+    expect(read('android.yml')).toContain('override the versionCode (1 to 3999999)')
+  })
+})
+
 describe('the triggers and keys that must not change', () => {
   it('opens Preview\'s key on main only', () => {
     const key = parse('native-side-by-side.yml').jobs.sign.steps.find(step => step.id === 'key')
@@ -310,9 +326,32 @@ describe.runIf(process.platform === 'linux')('the sign jobs\' scripts', () => {
     const stepRun = (workflow: Workflow) =>
       script(workflow, step => !!step.run?.includes('aapt2" dump badging "$RUNNER_TEMP/unsigned/'))
 
-    function check(workflow: Workflow, files: Record<string, string>, env: Record<string, string> = {}) {
-      const box = sandbox({ aapt2: 'grep -q "^package:" "$3" || { echo "ERROR: not an APK" >&2; exit 1; }\ncat "$3"' })
-      for (const [name, body] of Object.entries(files)) writeFileSync(join(box.dir, 'unsigned', name), body)
+    // What `dump xmltree` prints for a manifest; `null` makes the read fail.
+    const manifest = (...extra: string[]) => [
+      'N: android=http://schemas.android.com/apk/res/android (line=1)',
+      '  E: manifest (line=1)',
+      '    A: http://schemas.android.com/apk/res/android:versionCode(0x0101021b)=7',
+      ...extra,
+    ].join('\n')
+    const MAJOR = '    A: http://schemas.android.com/apk/res/android:versionCodeMajor(0x01010576)=1'
+    type Manifests = Record<string, string | null>
+
+    function check(workflow: Workflow, files: Record<string, string>, env: Record<string, string> = {}, manifests: Manifests = {}) {
+      const box = sandbox({
+        aapt2: [
+          'if [ "$2" = xmltree ]; then',
+          '  [ "$3 $4" = "--file AndroidManifest.xml" ] && [ -f "$5.xml" ] || { echo "ERROR: no manifest" >&2; exit 1; }',
+          '  cat "$5.xml"; exit 0',
+          'fi',
+          'grep -q "^package:" "$3" || { echo "ERROR: not an APK" >&2; exit 1; }',
+          'cat "$3"',
+        ].join('\n'),
+      })
+      for (const [name, body] of Object.entries(files)) {
+        writeFileSync(join(box.dir, 'unsigned', name), body)
+        const xml = manifests[name] === undefined ? manifest() : manifests[name]
+        if (xml !== null) writeFileSync(join(box.dir, 'unsigned', `${name}.xml`), xml)
+      }
       return box.run(stepRun(workflow), { PACKAGE: workflow.env?.PACKAGE ?? '', DISPATCHED_CODE: '', ...env })
     }
     const refused = (result: { status: number | null; output: string }, message: string) => {
@@ -326,7 +365,8 @@ describe.runIf(process.platform === 'linux')('the sign jobs\' scripts', () => {
       const DAY = 1440
       // Minutes since 2026-01-01, as the build job's "Choose the version code" counts them.
       const now = () => Math.floor((Date.now() / 1000 - 1767225600) / 60)
-      const run = (body: string) => check(preview, { 'app-release.apk': body })
+      const run = (body: string, xml?: string | null) =>
+        check(preview, { 'app-release.apk': body }, {}, { 'app-release.apk': xml === undefined ? manifest() : xml })
 
       it('counts from the same moment the build job does', () => {
         expect(preview.jobs.build.steps.find(step => step.id === 'version')?.run).toContain('1767225600')
@@ -357,6 +397,17 @@ describe.runIf(process.platform === 'linux')('the sign jobs\' scripts', () => {
         refused(run('not an apk'), 'aapt2 could not read')
         refused(run('package: something else entirely\n'), 'package is \'\'')
       })
+
+      it('reads the version code from its own place, whatever the version name holds', () => {
+        const named = (code: number, name: string) => `package: name='${PACKAGE}' versionCode='${code}' versionName='${name}'\n`
+        refused(run(named(2100000000, `1' versionCode='${now()}`)), 'version code is \'2100000000\'')
+        expect(run(named(now(), "1' versionCode='2100000000")).status).toBe(0)
+      })
+
+      it('refuses a manifest with versionCodeMajor, or one it cannot read', () => {
+        refused(run(badging(PACKAGE, now()), manifest(MAJOR)), 'declares versionCodeMajor')
+        refused(run(badging(PACKAGE, now()), null), 'could not read the APK\'s manifest')
+      })
     })
 
     describe('the native release', () => {
@@ -372,6 +423,15 @@ describe.runIf(process.platform === 'linux')('the sign jobs\' scripts', () => {
         refused(run(badging('com.trainingai.app', 4000000), '4000000'), 'version code')
         refused(run(badging('com.trainingai.app.preview', 2561000), '2561000'), 'package is')
         refused(run('not an apk', '2561000'), 'aapt2 could not read')
+      })
+
+      it('reads the code from its own place, and refuses versionCodeMajor or an unreadable manifest', () => {
+        const app = 'com.trainingai.app'
+        const quoted = `package: name='${app}' versionCode='4000000' versionName='1' versionCode='2561000'\n`
+        refused(run(quoted, '2561000'), 'version code is \'4000000\'')
+        for (const [xml, message] of [[manifest(MAJOR), 'declares versionCodeMajor'], [null, 'manifest. Nothing']] as const) {
+          refused(check(release, { 'app-release.apk': badging(app, 2561000) }, { DISPATCHED_CODE: '2561000' }, { 'app-release.apk': xml }), message)
+        }
       })
 
       it('takes the number from the dispatch', () => {
@@ -405,6 +465,16 @@ describe.runIf(process.platform === 'linux')('the sign jobs\' scripts', () => {
         refused(run(good[0], badging(dev, 999999)), 'below 1000000')
         refused(run(good[0], 'not an apk'), 'aapt2 could not read')
         refused(run(badging(real, 2561500), badging(dev, 1561000), '2561500'), 'not the dispatched')
+      })
+
+      it('reads each code from its own place, and refuses versionCodeMajor or an unreadable manifest', () => {
+        const good = { 'app-debug.apk': badging(real, 1561000), 'app-dev-debug.apk': badging(dev, 1561000) }
+        for (const [name, pkg] of [['app-debug.apk', real], ['app-dev-debug.apk', dev]]) {
+          const quoted = `package: name='${pkg}' versionCode='4000000' versionName='1' versionCode='1561000'\n`
+          refused(check(android, { ...good, [name]: quoted }), 'version code is \'4000000\'')
+          refused(check(android, good, {}, { [name]: manifest(MAJOR) }), `${name} declares versionCodeMajor`)
+          refused(check(android, good, {}, { [name]: null }), `could not read ${name}'s manifest`)
+        }
       })
 
       it('takes the override from the dispatch', () => {

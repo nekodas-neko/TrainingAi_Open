@@ -351,8 +351,15 @@ jobs:
           BADGING="$("$BT/aapt2" dump badging "$RUNNER_TEMP/unsigned/app-release.apk")" || {
             echo "::error::aapt2 could not read the APK. Nothing was signed."; exit 1; }
           PKG="$(/usr/bin/sed -nE "s/^package: name='([^']+)'.*/\1/p" <<< "$BADGING")"
-          CODE="$(/usr/bin/sed -nE "s/^package: .* versionCode='([0-9]+)'.*/\1/p" <<< "$BADGING")"
+          CODE="$(/usr/bin/sed -nE "s/^package: name='[^']+' versionCode='([0-9]+)' .*/\1/p" <<< "$BADGING")"
           [ "$PKG" = "$PACKAGE" ] || { echo "::error::The APK's package is '$PKG', not $PACKAGE. Nothing was signed."; exit 1; }
+          # versionCodeMajor (0x01010576) is compared before the version code, and badging omits it.
+          XML="$("$BT/aapt2" dump xmltree --file AndroidManifest.xml "$RUNNER_TEMP/unsigned/app-release.apk")" || {
+            echo "::error::aapt2 could not read the APK's manifest. Nothing was signed."; exit 1; }
+          if /usr/bin/grep -qF '(0x01010576)' <<< "$XML"; then
+            echo "::error::The APK declares versionCodeMajor. Nothing was signed."
+            exit 1
+          fi
           if ! [[ "$CODE" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$CODE" != "$DISPATCHED_CODE" ] || [ "$CODE" -gt 3999999 ]; then
             echo "::error::The APK's version code is '$CODE': it must be the dispatched '$DISPATCHED_CODE' and at most 3999999. Nothing was signed."
             exit 1

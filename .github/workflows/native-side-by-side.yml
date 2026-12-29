@@ -203,8 +203,15 @@ jobs:
           BADGING="$("$BT/aapt2" dump badging "$RUNNER_TEMP/unsigned/app-release.apk")" || {
             echo "::error::aapt2 could not read the APK. Nothing was signed."; exit 1; }
           PKG="$(sed -nE "s/^package: name='([^']+)'.*/\1/p" <<< "$BADGING")"
-          CODE="$(sed -nE "s/^package: .* versionCode='([0-9]+)'.*/\1/p" <<< "$BADGING")"
+          CODE="$(sed -nE "s/^package: name='[^']+' versionCode='([0-9]+)' .*/\1/p" <<< "$BADGING")"
           [ "$PKG" = "$PACKAGE" ] || { echo "::error::The APK's package is '$PKG', not $PACKAGE. Nothing was signed."; exit 1; }
+          # versionCodeMajor (0x01010576) is compared before the version code, and badging omits it.
+          XML="$("$BT/aapt2" dump xmltree --file AndroidManifest.xml "$RUNNER_TEMP/unsigned/app-release.apk")" || {
+            echo "::error::aapt2 could not read the APK's manifest. Nothing was signed."; exit 1; }
+          if grep -qF '(0x01010576)' <<< "$XML"; then
+            echo "::error::The APK declares versionCodeMajor. Nothing was signed."
+            exit 1
+          fi
           NOW=$(( ($(date -u +%s) - 1767225600) / 60 ))
           LOW=$(( NOW - 90 * 1440 )); HIGH=$(( NOW + 1440 ))
           if ! [[ "$CODE" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$CODE" -lt "$LOW" ] || [ "$CODE" -gt "$HIGH" ]; then
@@ -295,7 +302,7 @@ jobs:
           APK="$RUNNER_TEMP/$APK_NAME"
           BADGING="$("$BT/aapt2" dump badging "$APK")"
           PKG="$(sed -nE "s/^package: name='([^']+)'.*/\1/p" <<< "$BADGING")"
-          CODE="$(sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\1/p" <<< "$BADGING")"
+          CODE="$(sed -nE "s/^package: name='[^']+' versionCode='([0-9]+)' .*/\1/p" <<< "$BADGING")"
           LABEL="$(sed -nE "s/^application-label:'(.*)'/\1/p" <<< "$BADGING")"
           # "V3.0 Signer: certificate SHA-256 digest: <hex>" (build-tools 37) or "Signer #1 …" (older).
           CERT="$("$BT/apksigner" verify --print-certs "$APK" | grep -E '^[[:space:]]*(V[0-9.]+[[:space:]]+)?Signer[^[:alnum:]]' | sed -nE 's/.*certificate SHA-256 digest: ([0-9A-Fa-f:]+).*/\1/p' | tr -d ':' | tr 'A-F' 'a-f' | sort -u || true)"
