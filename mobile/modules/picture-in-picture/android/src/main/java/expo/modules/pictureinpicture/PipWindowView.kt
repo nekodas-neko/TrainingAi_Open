@@ -69,14 +69,14 @@ class PipWindowView(context: Context, private val frameAt: (Long) -> PipFrame) :
   }
 
   // ---- The band.
+  // The state word and the clock's line wrap rather than end in an ellipsis (#5347): "How did it
+  // feel?" and what is left of a paused rest mean nothing cut short.
   private val stateWord = text(9f, MUTED, bold = true).apply {
     isAllCaps = true
     letterSpacing = 0.08f
-    maxLines = 1
-    ellipsize = TextUtils.TruncateAt.END
   }
   private val setLine = text(9f, MUTED).apply { maxLines = 1 }
-  private val clockLabel = text(10f, MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+  private val clockLabel = text(10f, MUTED)
   private val bar = BarView(context)
   private val bandFill = GradientDrawable()
   private val bandLine = View(context)
