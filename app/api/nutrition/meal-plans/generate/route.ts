@@ -20,7 +20,7 @@ import {
   MEAL_COUNT_MIN, MEAL_COUNT_MAX,
 } from '@trainingai/shared/nutrition/meal-split'
 import type { MealPlanDayType, NutritionIngredient } from '@trainingai/shared/types/nutrition'
-import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
+import { planMealTotals } from '@trainingai/shared/nutrition/food-source'
 import { scaleWithTopUp } from '@/lib/nutrition/meal-top-up'
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients'
 import { selectLibraryMeals } from '@trainingai/shared/nutrition/library-match'
@@ -412,7 +412,7 @@ export async function POST(req: Request) {
         // What the listed food ACTUALLY comes to, summed in code. Reported alongside the target
         // rather than reconciled into it: the plan doc's rule is that drift is surfaced, never
         // auto-corrected, and silently rewriting either number would hide a bad suggestion.
-        const actual = ingredients.length > 0 ? sumIngredients(ingredients) : null
+        const actual = ingredients.length > 0 ? planMealTotals(ingredients) : null
         return {
           position: i,
           name: names[i].name,

@@ -11,7 +11,7 @@ import { aiPausedResponse } from '@/lib/ai/provider-paused'
 import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { scaleWithTopUp } from '@/lib/nutrition/meal-top-up'
-import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
+import { planMealTotals } from '@trainingai/shared/nutrition/food-source'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse } from '@/lib/api/route-errors'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
@@ -30,7 +30,7 @@ const MAX_BODY_BYTES = 256 * 1024
  * are echoed back untouched, so a swap can never move the day's totals.
  *
  * Same division of labour as its sibling — the model picks food and states per-100g reference
- * values; every total is summed in code by `sumIngredients`.
+ * values; every total is summed in code by `planMealTotals`.
  */
 
 // Higher than the whole-plan limit: one meal is a fraction of the cost, and rerolling two or three
@@ -212,6 +212,6 @@ export async function POST(req: Request) {
     name: meal.name,
     notes: meal.notes || null,
     ingredients,
-    actual: ingredients.length > 0 ? sumIngredients(ingredients) : null,
+    actual: ingredients.length > 0 ? planMealTotals(ingredients) : null,
   }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

@@ -4,7 +4,7 @@ import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { isPersonLeaving } from '@/lib/ai/person-left'
 import { scaleIngredientsToTargets } from '@trainingai/shared/nutrition/meal-split'
-import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
+import { planMealTotals } from '@trainingai/shared/nutrition/food-source'
 import {
   mealFit, fitDistance, TOP_UP_MIN_IMPROVEMENT, type MacroTotals,
 } from '@trainingai/shared/nutrition/meal-macro-fit'
@@ -110,7 +110,7 @@ export async function scaleWithTopUp(
   const scaled = scaleIngredientsToTargets(ingredients, targets) as NutritionIngredient[]
   if (scaled.length === 0) return scaled
 
-  const actual = sumIngredients(scaled)
+  const actual = planMealTotals(scaled)
   const missing = shortfalls(actual, targets)
   if (missing.length === 0) return scaled
 
@@ -190,6 +190,6 @@ export async function scaleWithTopUp(
   // all" — measured, 40 g of celery in a protein ice cream improves the fit by 0.4%, and a bare
   // better-or-not comparison would happily keep it. Fewer ingredients is a better meal.
   const before = fitDistance(actual, targets)
-  const after = fitDistance(sumIngredients(merged), targets)
+  const after = fitDistance(planMealTotals(merged), targets)
   return after < before * (1 - TOP_UP_MIN_IMPROVEMENT) ? merged : scaled
 }
