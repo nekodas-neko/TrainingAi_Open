@@ -6,7 +6,7 @@ import { IngredientName } from './IngredientName';
 import { logDayLabel, logFoodTitle } from '../data/log-food-copy';
 import { openingDraft } from '../data/opening-draft';
 import { randomUUID } from 'expo-crypto';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { z } from 'zod';
 import { pickNutritionImage } from '../../../integrations/nutrition/photo';
@@ -59,13 +59,16 @@ import { FoodSearchPanel } from './FoodSearchPanel';
 import {
   barcodeError,
   candidatesForDraft,
+  editedFields,
   foodScanError,
-  ingredientEntries,
+  perIngredientEntries,
   photoRetryAllowed,
   readFoodScan,
   savedSource,
   scanBasis,
   scanSource,
+  shownAmount,
+  shownFields,
   type ScanBasis,
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
@@ -201,12 +204,18 @@ export function FoodLogger({
     cur.value = next;
     cur.setValue(next);
   }, []);
+  // #5331. The review's figures. Kept steady between renders: the boxes take a new object as a
+  // change from outside and drop what is being typed.
+  const reviewFields = useMemo(
+    () => shownFields(d.fields, { ingredients: d.ingredients, scanSource: d.scanSource, source: d.source }),
+    [d.fields, d.ingredients, d.scanSource, d.source],
+  );
   // Editing a macro figure by hand ends the ingredient breakdown that computed it.
   const commitFields = useCallback(
     (patch: Record<string, unknown>) => {
-      const fields = patch.fields as Record<string, string>;
-      const before = latestDraft.current.value.fields;
-      commitDraft(macroKeys.some((k) => fields[k] !== before[k]) ? { ...patch, ingredients: [] } : patch);
+      const cur = latestDraft.current.value;
+      const { fields, editedTotal } = editedFields(patch.fields as Record<string, string>, cur.fields, cur);
+      commitDraft(editedTotal ? { ...patch, fields, ingredients: [] } : { ...patch, fields });
     },
     [commitDraft],
   );
@@ -572,24 +581,18 @@ export function FoodLogger({
     try {
       const food = value();
       const entries =
-        latestDraft.current.value.ingredients.length > 1
-          ? ingredientEntries(
-              latestDraft.current.value.ingredients,
-              Number(d.quantity),
-              d.scanSource ?? d.source,
-            )
-          : [
-              {
-                ...food,
-                id: d.itemId ?? undefined,
-                source: food.source ?? d.source,
-                servingSizeG: food.servingSizeG ?? 100,
-                proteinG: food.proteinG ?? 0,
-                carbsG: food.carbsG ?? 0,
-                fatG: food.fatG ?? 0,
-                quantityMultiplier: Number(d.quantity),
-              },
-            ];
+        perIngredientEntries(latestDraft.current.value, Number(d.quantity)) ?? [
+          {
+            ...food,
+            id: d.itemId ?? undefined,
+            source: food.source ?? d.source,
+            servingSizeG: food.servingSizeG ?? 100,
+            proteinG: food.proteinG ?? 0,
+            carbsG: food.carbsG ?? 0,
+            fatG: food.fatG ?? 0,
+            quantityMultiplier: Number(d.quantity),
+          },
+        ];
       // #4431. Closed as soon as the log write resolves: the entry is saved, so nothing after it
       // may leave a live Log food button on screen. The drafts are cleared behind the close.
       await logOnce(
@@ -636,6 +639,17 @@ export function FoodLogger({
     onClose();
   }
   const title = logFoodTitle(d.step);
+  // #5331. What Log food will add at this quantity.
+  const amount = shownAmount(
+    d,
+    {
+      calories: numberFromTyped(d.fields.calories ?? '') || 0,
+      proteinG: numberFromTyped(d.fields.proteinG ?? '') || 0,
+      carbsG: numberFromTyped(d.fields.carbsG ?? '') || 0,
+      fatG: numberFromTyped(d.fields.fatG ?? '') || 0,
+    },
+    Number(d.quantity),
+  );
   return (
     <>
       <Sheet
@@ -865,7 +879,7 @@ export function FoodLogger({
                 }
               />
             )}
-            <ReviewFields value={d.fields} typed={typed} commit={commitFields} />
+            <ReviewFields value={reviewFields} typed={typed} commit={commitFields} />
             {!!d.ingredients.length && (
               <Disclosure title="Ingredients" defaultOpen>
                 {d.ingredients.map((ingredient, index) => (
@@ -880,6 +894,9 @@ export function FoodLogger({
                       onChange={(weight) => {
                         flushTyped();
                         const cur = latestDraft.current.value;
+                        // #5331. A total typed just before ends the ingredient list: nothing left
+                        // to weigh, and an empty list would total zero.
+                        if (!cur.ingredients[index]) return;
                         const ingredients = cur.ingredients.map((item, i) =>
                           i === index ? withWeight(item, Number(weight)) : item,
                         );
@@ -985,8 +1002,7 @@ export function FoodLogger({
               (() => {
                 // #2863: the shared counted intake, with this food superseding its meal's estimate.
                 const after = countedIntakeKcal({
-                  loggedKcal:
-                    n.view.totals.calories + numberFromTyped(d.fields.calories ?? '') * Number(d.quantity),
+                  loggedKcal: n.view.totals.calories + amount.calories,
                   estimates: readEstimateRows(energy.data.balance.estimatedMeals),
                   loggedMealTypeIds: [...n.view.logs.map((x) => x.mealTypeId), d.mealTypeId],
                 });
@@ -1003,15 +1019,7 @@ export function FoodLogger({
                   </Card>
                 );
               })()}
-            <MacroLine
-              value={{
-                calories: numberFromTyped(d.fields.calories ?? '') || 0,
-                proteinG: numberFromTyped(d.fields.proteinG ?? '') || 0,
-                carbsG: numberFromTyped(d.fields.carbsG ?? '') || 0,
-                fatG: numberFromTyped(d.fields.fatG ?? '') || 0,
-              }}
-              portion={Number(d.quantity) || 1}
-            />
+            <MacroLine value={amount.value} portion={amount.portion} />
           </>
         )}
       </Sheet>
