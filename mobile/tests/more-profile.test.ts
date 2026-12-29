@@ -38,7 +38,7 @@ test('the sixth tile follows the current app: cycle, then tenure weeks, then Mem
   );
   assert.deepEqual(
     programTile({ mode: 'cycle', cycleCurrent: 6, cycleTotal: 6, blockComplete: true }, null),
-    { label: 'New block?', value: '6/6' },
+    { label: 'Between blocks', value: '6/6' },
   );
   assert.deepEqual(programTile({ mode: 'cycle', cycleCurrent: 2, cycleTotal: 4 }, null), {
     label: 'Cycle',

@@ -103,8 +103,8 @@ set scheme that came from a trainer is given without the trainer's name.
 
 A second, narrower kind of key reads one day's nutrition totals, targets and what is left, and
 nothing else: no food names, meals, weight, age or goal. It works only at the address below. It is
-refused at `/api/mcp`, and a key with areas is refused here. The app's key screen does not offer this
-kind yet.
+refused at `/api/mcp`, and a key with areas is refused here. To make one, choose **Nutrition totals
+only** under **What it can read** when you add an assistant; the app then shows this address.
 
 ```bash
 curl 'https://your-server.example/api/assistant/nutrition/day?date=2026-03-10' \

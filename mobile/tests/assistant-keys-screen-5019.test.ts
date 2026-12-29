@@ -250,6 +250,100 @@ test('the form: six areas ticked, a name required, one area required, the volume
   assert.deepEqual(posts()[0].body, { name: 'Laptop', areas: ['training', 'food'] });
 });
 
+// #5287: the second choice under "What it can read".
+const mode = (label: string) =>
+  [...doc().querySelectorAll('[role=radio]')].find((r) => r.textContent === label) as HTMLElement;
+const choose = (label: string) => dom.act(async () => mode(label).click());
+const chosen = () => doc().querySelector('[role=radio][aria-checked=true]')!.textContent;
+const titles = ['Body', 'Training', 'Cardio', 'Sleep and recovery', 'Food', 'Injuries'];
+const ticks = () => titles.map((title) => areaRow(title).getAttribute('aria-checked'));
+
+test('totals only: a card and two lines in place of the list and "Never shared"', async () => {
+  await show();
+  await click('Add an assistant');
+  assert.equal(doc().querySelector('[role=radiogroup]')!.getAttribute('aria-label'), 'What it can read');
+  assert.equal(chosen(), 'Choose areas');
+  assert.ok(!text().includes('One day at a time'));
+  await choose('Nutrition totals only');
+  assert.equal(chosen(), 'Nutrition totals only');
+  for (const line of [
+    'One day at a time, read only',
+    'Calories, protein, carbs, fat, fibre, water and calories from exercise. Your targets for the day, and what is left.',
+    'Not included: the foods you ate, supplements, weight, age, workout details or sleep.',
+    'If your assistant uses an online AI, what it reads goes to that company.',
+  ])
+    assert.ok(text().includes(line), line);
+  assert.equal(doc().querySelectorAll('[data-row]').length, 0);
+  assert.ok(!text().includes('Never shared'));
+  assert.ok(!text().includes('Tick at least one.'));
+});
+
+test('switching keeps the ticks and the name, and only Choose areas needs a tick', async () => {
+  await show();
+  await click('Add an assistant');
+  await tick('Body');
+  await type('Laptop');
+  const before = ticks();
+  await choose('Nutrition totals only');
+  await choose('Choose areas');
+  assert.deepEqual(ticks(), before);
+  assert.equal(doc().querySelector('input')!.value, 'Laptop');
+  for (const title of titles.slice(1)) await tick(title);
+  assert.ok(button('Make a key')!.disabled, 'nothing ticked');
+  await choose('Nutrition totals only');
+  assert.ok(!button('Make a key')!.disabled, 'no ticks needed');
+  await type(' ');
+  assert.ok(button('Make a key')!.disabled, 'a name is still needed');
+  await type('Laptop');
+  await choose('Choose areas');
+  assert.ok(button('Make a key')!.disabled, 'still nothing ticked');
+});
+
+test('a totals-only key is asked for by itself and shows the nutrition address', async () => {
+  await show();
+  await click('Add an assistant');
+  await type('Laptop');
+  await choose('Nutrition totals only');
+  await click('Make a key');
+  assert.deepEqual(posts()[0].body, { name: 'Laptop', areas: ['food_totals'] });
+  const address = 'https://app.example.test/api/assistant/nutrition/day';
+  assert.ok(text().includes(address));
+  assert.ok(!text().includes('/api/mcp'));
+  await click('Copy address');
+  assert.deepEqual(clipboard.copied, [address]);
+});
+
+test('going to totals and back still sends the ticked areas and shows /api/mcp', async () => {
+  await show();
+  await click('Add an assistant');
+  await type('Laptop');
+  await choose('Nutrition totals only');
+  await choose('Choose areas');
+  await click('Make a key');
+  assert.deepEqual(posts()[0].body, {
+    name: 'Laptop',
+    areas: ['body', 'training', 'cardio', 'sleep_recovery', 'food', 'injuries'],
+  });
+  assert.ok(text().includes('https://app.example.test/api/mcp'));
+});
+
+test('the choice cannot change while the key is being made, and the address follows the key', async () => {
+  let release = () => {};
+  postGate = new Promise((resolve) => (release = resolve));
+  await show();
+  await click('Add an assistant');
+  await type('Laptop');
+  await choose('Nutrition totals only');
+  await click('Make a key');
+  await choose('Choose areas');
+  assert.equal(chosen(), 'Nutrition totals only');
+  await dom.act(async () => {
+    release();
+    await dom.wait(10);
+  });
+  assert.ok(text().includes('https://app.example.test/api/assistant/nutrition/day'));
+});
+
 test('a double tap on Make a key makes one', async () => {
   let release = () => {};
   postGate = new Promise((resolve) => (release = resolve));

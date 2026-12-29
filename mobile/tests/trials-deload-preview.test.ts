@@ -55,7 +55,7 @@ test('an automatic program: where it is, the phases at this pace, the 8 weeks an
   assert.equal(view.weeks.length, 8);
   assert.equal(view.weeks[0].text, 'Week 1, from 16 Dec: Intensify');
   assert.equal(view.weeks[2].phase, 'Deload');
-  assert.equal(view.weeks[3].text, 'Week 4, from 6 Jan: Deload (last phase finished)');
+  assert.equal(view.weeks[3].text, 'Week 4, from 6 Jan: Between blocks');
   assert.equal(view.early, null);
   assert.match(view.label, /Upper Lower Now: cycle 1 of 2 of Intensify./, 'TalkBack hears the figures together with their labels');
   assert.doesNotMatch(JSON.stringify(view).toLowerCase(), /should|try to|recommend|aim for|you need/, 'no advice');
@@ -98,8 +98,8 @@ test('a program at its last phase has no later deload; one that has run all its 
   assert.equal(atLast.kind === 'ready' && atLast.now, 'Now: cycle 1 of 2 of Intensify.');
   assert.equal(atLast.kind === 'ready' && atLast.deload, 'No deload phase starts in the next 8 weeks at this pace.');
   const finished = deloadPreview(PROGRAM, [SET], [...lastPhase, ...Array.from({ length: 4 }, (_, i) => read(shiftDateStr('2026-12-05', i)))], TODAY, weekAt(7, 'Deload', true));
-  assert.equal(finished.kind === 'ready' && finished.now, 'Now: the last phase, Deload, has run its 1 cycle.');
-  assert.equal(finished.kind === 'ready' && finished.deload, 'No later deload phase: the program is at its last phase.');
+  assert.equal(finished.kind === 'ready' && finished.now, 'Now: between blocks. Every phase has run.');
+  assert.equal(finished.kind === 'ready' && finished.deload, 'The program’s phases have all run; none is ahead.');
 });
 
 test('an early deload week the program already holds is shown, and is running when today falls in it', () => {

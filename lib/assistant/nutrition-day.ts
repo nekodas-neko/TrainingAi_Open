@@ -2,6 +2,7 @@
 // answers it. Every figure comes from the function the app's own screens use; nothing here is a
 // second formula. Fields are picked one by one: no food, meal, body figure, goal or id can leave.
 import { formatInTimeZone } from 'date-fns-tz'
+import { NUTRITION_DAY_PATH } from '@trainingai/shared/assistant/key'
 import { READ } from '@trainingai/shared/health/read-names'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { countedNutritionByDay } from '@/lib/health/counted-nutrition'
@@ -10,7 +11,7 @@ import { reportServerError } from '@/lib/observability'
 import { redactedFault } from '@/lib/observability/redacted-fault'
 import { logError } from '@/lib/observability/log-error'
 
-export const NUTRITION_DAY_PATH = '/api/assistant/nutrition/day'
+export { NUTRITION_DAY_PATH }
 
 export interface NutritionFigures {
   calories_kcal: number | null

@@ -51,6 +51,8 @@ export function WorkoutJournalProvider({ children }: PropsWithChildren) {
       '/api/workout-data',
       '/api/ai-periodization',
       '/api/next-session',
+      // The last workout of a block is what makes Home offer the next one (#5196).
+      '/api/program-week',
       '/api/day-log',
       '/api/workout-sessions/day',
       '/api/calendar-data',

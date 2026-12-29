@@ -21,7 +21,7 @@ import { deadLettered } from '../../core/sync/set-aside.ts';
 import { PROGRAM_CHANGED_ELSEWHERE } from '../workouts/data/program-merge.ts';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
-import { ProgramDraftSchema, programDraft, programPayload } from './editor-model';
+import { PROGRAM_WORDS, ProgramDraftSchema, programDraft, programPayload, type PressedSave } from './editor-model';
 import { ProgramSessionList } from './ProgramSessionList';
 import { scheduleModeLine } from './schedule-copy';
 import { ProgramPhaseRow } from './ProgramPhaseRow';
@@ -55,6 +55,9 @@ export function ProgramEditor({
   );
   const action = useWorkoutAction();
   const value = draft.value;
+  // #5324: the last press of Save. Empty names and slots that were there then are marked, and their
+  // sessions opened; one added since is not, until Save is pressed again.
+  const [pressed, setPressed] = useState<PressedSave>();
   // #3896 step 7: the saved program's lifts, which the "Rep range" row can write for.
   const savedLifts = useMemo(
     () =>
@@ -69,6 +72,14 @@ export function ProgramEditor({
   );
   const mode = value.phaseMode === 'ai_dynamic' ? 'ai' : (value.schedule?.type ?? 'auto');
   async function save() {
+    setPressed((last) => ({
+      count: (last?.count ?? 0) + 1,
+      ids: new Set(
+        value.sessions.flatMap((session) =>
+          [session.id, ...session.exercises.map((exercise) => exercise.id)].flatMap((id) => id ?? []),
+        ),
+      ),
+    }));
     await action.run(async () => {
       const resources = draft.resources;
       if (!resources) {
@@ -126,6 +137,7 @@ export function ProgramEditor({
           <TextField
             label="Program name"
             value={value.name}
+            error={pressed && !value.name ? PROGRAM_WORDS.name!.missing : undefined}
             onChangeText={(name) => draft.setValue({ ...value, name })}
           />
           <AppText variant="eyebrow" tone="muted">
@@ -272,7 +284,7 @@ export function ProgramEditor({
                     'POST',
                     '/api/workout-templates',
                     { recalibrateCycleAnchor: true, programId: program.id },
-                    ['/api/workout-templates', '/api/workout-data'],
+                    ['/api/workout-templates', '/api/workout-data', '/api/program-week'],
                   );
                   workouts.invalidate();
                 }, 'Cycle position recalculated.');
@@ -291,6 +303,7 @@ export function ProgramEditor({
             removable
             disabled={action.busy}
             savedLifts={savedLifts}
+            pressed={pressed}
           />
           <AppButton
             title="Add session"

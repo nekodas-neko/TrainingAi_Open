@@ -215,6 +215,7 @@ export class WorkoutResources {
             '/api/workout-data',
             '/api/ai-periodization',
             '/api/next-session',
+            '/api/program-week',
             '/api/phase-sets',
           ]);
         }
@@ -253,6 +254,11 @@ export class WorkoutResources {
   };
   state<T>(spec: ResourceSpec<T>): ResourceState<T> {
     return (this.entries.get(resourceKey(spec))?.state ?? empty) as ResourceState<T>;
+  }
+  /** Holds an answer still within its lifetime, with no read of it under way (#5323). */
+  isCurrent<T>(spec: ResourceSpec<T>): boolean {
+    const entry = this.entries.get(resourceKey(spec));
+    return !!entry && entry.hydrated && !entry.request && entry.policy.isFresh();
   }
   /** When the server answered the data this view holds (#4996), for a figure that belongs to a period. */
   readAt<T>(spec: ResourceSpec<T>): number | null {

@@ -22,6 +22,7 @@ import { MuscleRecoveryCard } from "@/components/workout/muscle-recovery-card";
 import type { MuscleRecoveryEntry } from "@/app/api/muscle-recovery/route";
 import { useCachedValue } from "@/lib/hooks/use-cached-value";
 import type { NextSessionRecommendation } from "@trainingai/shared/types/program";
+import { BETWEEN_BLOCKS_LABEL } from "@trainingai/shared/ai-periodization/status-labels";
 
 // Module-level so the no-data fallback keeps one identity across renders — `recoveryMuscles`
 // feeds a useMemo dependency list.
@@ -409,7 +410,9 @@ export default function WorkoutSelectContent() {
                       )}
                       {currentSessionPhase && !currentSessionPhase.isDeloadActive && (
                         <p className="text-xs text-muted-foreground">
-                          {currentSessionPhase.openEnded
+                          {currentSessionPhase.blockComplete
+                            ? BETWEEN_BLOCKS_LABEL
+                            : currentSessionPhase.openEnded
                             ? `${currentSessionPhase.phase.name} · Session ${currentSessionPhase.phaseSessionNumber}`
                             : `${currentSessionPhase.phase.name} · Cycle ${currentSessionPhase.cycleInPhase}/${currentSessionPhase.totalPhaseCycles}`}
                         </p>

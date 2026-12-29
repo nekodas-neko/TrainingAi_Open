@@ -16,8 +16,17 @@ import { useWorkoutDraft } from '../workouts/data/useWorkoutDraft';
 import { savedForm } from '../workouts/data/draft-rules.ts';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
+import { checked, type FormWords } from '../../core/validation/refused.ts';
 
 const Draft = ProgressionStyleSaveSchema.extend({ name: z.string() });
+const STYLE_WORDS: FormWords = {
+  name: { label: 'the name', missing: 'Give the progression set a name.' },
+  'sets.*.setNumber': { label: 'the sets', sentence: 'A progression set can have at most 40 sets.' },
+  'sets.*.pct': { label: '% 1RM' },
+  'sets.*.reps': { label: 'the reps' },
+  'sets.*.restSec': { label: 'the rest in seconds' },
+};
+
 export function StyleEditor({ style, onClose }: { style?: SavedStyle; onClose: () => void }) {
   const draft = useWorkoutDraft(`style-editor:${style?.id ?? 'new'}`, Draft, {
     id: style?.id,
@@ -42,10 +51,11 @@ export function StyleEditor({ style, onClose }: { style?: SavedStyle; onClose: (
   }
   async function save() {
     await action.run(async () => {
-      const body = ProgressionStyleSaveSchema.parse({
-        ...value,
-        sets: value.sets.map((set, index) => ({ ...set, setNumber: index + 1 })),
-      });
+      const body = checked(
+        ProgressionStyleSaveSchema,
+        { ...value, sets: value.sets.map((set, index) => ({ ...set, setNumber: index + 1 })) },
+        STYLE_WORDS,
+      );
       if (!draft.resources) {
         throw new Error('Sign in to save progression sets.');
       }

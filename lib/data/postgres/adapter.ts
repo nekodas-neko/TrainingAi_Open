@@ -1265,8 +1265,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async updateProgramPhaseSettings(programId: string, userId: string, settings: { phaseMode?: 'manual' | 'automatic' | 'ai_dynamic'; startedAt?: string | null; sessionsPerCycle?: number | null; phaseSetId?: string | null }): Promise<void> { return prog.updateProgramPhaseSettings(this.db, programId, userId, settings) }
   async countSessionsSinceStart(userId: string, programId: string): Promise<number> { return prog.countSessionsSinceStart(this.db, userId, programId) }
   async countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean; before?: Date }): Promise<Map<string, number>> { return prog.countAllSessionsSinceStart(this.db, userId, programId, opts) }
+  async listCountedWorkouts(userId: string, programId: string, opts?: { before?: Date }): Promise<{ sessionId: string; startedAt: Date }[]> { return prog.listCountedWorkouts(this.db, userId, programId, opts) }
   async getProgramForLateLog(userId: string, programId: string) { return prog.getProgramForLateLog(this.db, userId, programId) }
   async autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void> { return prog.autoRecalibrateCycleAnchor(this.db, userId, programId) }
+  async getCycleAnchor(userId: string, programId: string) { return prog.getCycleAnchor(this.db, userId, programId) }
+  async startNewBlock(userId: string, programId: string, seenAnchor: string | null, at: Date) { return prog.startNewBlock(this.db, userId, programId, seenAnchor, at) }
   async getActiveProgramWithPhases(userId: string) { return prog.getActiveProgramWithPhases(this.db, userId) }
   async confirmEarlyDeload(userId: string, programId: string, today: string, timezone = DEFAULT_TZ): Promise<void> { return prog.confirmEarlyDeload(this.db, userId, programId, today, timezone) }
 
@@ -5945,6 +5948,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async listTrainerRelationships(userId: string) { return trainer.listTrainerRelationships(this.db, userId) }
   async heldRelationshipStates(userId: string, held: HeldRelationship[]) { return trainer.heldRelationshipStates(this.db, userId, held) }
   async acceptedTrainerRelationshipId(trainerId: string, traineeId: string) { return trainer.acceptedTrainerRelationshipId(this.db, trainerId, traineeId) }
+  async programSendLink(senderId: string, receiverId: string) { return trainer.programSendLink(this.db, senderId, receiverId) }
+  async requestProgramLink(senderId: string, friendId: string) { return trainer.requestProgramLink(this.db, senderId, friendId) }
+  async acceptProgramLink(linkId: string, userId: string) { return trainer.acceptProgramLink(this.db, linkId, userId) }
+  async revokeProgramLink(linkId: string, userId: string) { return trainer.revokeProgramLink(this.db, linkId, userId) }
+  async listProgramLinks(userId: string) { return trainer.listProgramLinks(this.db, userId) }
+  async listProgramsSentByFriends(userId: string) { return trainer.listProgramsSentByFriends(this.db, userId) }
   async assignProgramToTrainee(trainerId: string, traineeId: string, program: AssignProgramBody['program']) { return trainer.assignProgramToTrainee(this.db, trainerId, traineeId, program) }
   async listProgramsAssignedBy(trainerId: string, traineeId: string) { return trainer.listProgramsAssignedBy(this.db, trainerId, traineeId) }
   async listProgramsAssignedTo(traineeId: string) { return trainer.listProgramsAssignedTo(this.db, traineeId) }

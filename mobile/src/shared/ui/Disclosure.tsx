@@ -1,7 +1,7 @@
 import { spokenDurations } from '@trainingai/shared/format/units';
 import { useReducedMotion } from './useReducedMotion';
 import { layoutMotion } from './layoutMotion';
-import { useState, type PropsWithChildren, type ReactNode } from 'react';
+import { useEffect, useState, type PropsWithChildren, type ReactNode } from 'react';
 import { Stack } from './Stack';
 import { View } from 'react-native';
 import { Pressable } from './Pressable';
@@ -16,6 +16,7 @@ export function Disclosure({
   title,
   children,
   defaultOpen = false,
+  reveal = 0,
   leading,
   compact = false,
   subtitle,
@@ -24,6 +25,8 @@ export function Disclosure({
 }: PropsWithChildren<{
   title: string;
   defaultOpen?: boolean;
+  /** Opens the row each time this changes to another number than 0, to show something inside it. */
+  reveal?: number;
   leading?: ReactNode;
   compact?: boolean;
   subtitle?: string;
@@ -33,6 +36,9 @@ export function Disclosure({
   const { theme } = useTheme();
   const reduced = useReducedMotion();
   const [expanded, setExpanded] = useState(defaultOpen);
+  useEffect(() => {
+    if (reveal) setExpanded(true);
+  }, [reveal]);
   function toggle() {
     layoutMotion(reduced);
     setExpanded(!expanded);

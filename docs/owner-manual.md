@@ -397,6 +397,20 @@ release left it. That is why a release with a migration takes a snapshot first, 
 summary flags migrations under *Needs your eyes*. If a migration is what broke, say so — that is
 a restore from the snapshot, which is confirm-first and the Orchestrator walks you through it.
 
+**⚠ Before rolling back below the release that added programs-only links** (#4877, migration
+`202612290500`): an older app does not know the link's kind, so it would count a friend who only
+accepted programs as your trainee. End those links first. This changes production data, so it needs
+the owner's yes. It sets a status and deletes nothing:
+
+```sql
+UPDATE trainer_relationships SET status = 'revoked', updated_at = now()
+WHERE kind = 'programs' AND status <> 'revoked';
+```
+
+Then roll back. The newer app keeps serving until the rollback lands and someone can accept a new
+link in that time, so run the statement once more afterwards. Friends ask again after rolling
+forward (not within 14 days).
+
 **⚠ Don't roll the server back below `v1.556.0` while a phone holds an empty workout that has not
 uploaded.** An older server saves it as a normal workout, and it stays one.
 

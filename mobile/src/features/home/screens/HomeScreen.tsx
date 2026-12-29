@@ -45,6 +45,8 @@ import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvide
 import type { SessionPreview } from '../../workouts/catalog';
 import { useNutritionSelector, waitingChanges } from '../../nutrition/data/NutritionProvider';
 import { HomeRecommendation } from '../components/HomeRecommendation';
+import { NewBlockCard } from '../components/NewBlockCard';
+import { newBlockPlace } from '../data/new-block';
 import { HomeTrainingSummary, HomeWeekStrip } from '../components/HomeTrainingSummary';
 import { HomeMetricTiles, HomeWidget } from '../components/HomeWidgets';
 import { HomeTimeline } from '../components/HomeTimeline';
@@ -269,6 +271,9 @@ function HomeScreenImpl(navigation: HomeNavigation) {
               onDetailsSeen={stable.acknowledgeSetAside}
               badge={adminSignups}
             />
+            {newBlockPlace(sections) === 'top' && (
+              <NewBlockCard openPrograms={navigation.openPrograms} />
+            )}
             <TimezoneCard />
             <UnusualDayCard />
             <HomeEnergy
@@ -336,15 +341,17 @@ function HomeScreenImpl(navigation: HomeNavigation) {
                   dragHandle={handle}
                 >
                   {key === 'recommendation' ? (
-                    <HomeRecommendation
-                      key={key}
-                      trained={matched[today] ?? noSessions}
-                      onReadiness={openReadiness}
-                      onStart={navigation.openSession}
-                      onResume={navigation.openWorkout}
-                      openPrograms={navigation.openPrograms}
-                      openExplanation={navigation.openExplanation}
-                    />
+                    <Stack key={key} gap="md">
+                      <NewBlockCard openPrograms={navigation.openPrograms} />
+                      <HomeRecommendation
+                        trained={matched[today] ?? noSessions}
+                        onReadiness={openReadiness}
+                        onStart={navigation.openSession}
+                        onResume={navigation.openWorkout}
+                        openPrograms={navigation.openPrograms}
+                        openExplanation={navigation.openExplanation}
+                      />
+                    </Stack>
                   ) : key === 'streak' ? (
                     <HomeTrainingSummary
                       key={key}

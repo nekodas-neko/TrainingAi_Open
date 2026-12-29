@@ -22,7 +22,7 @@ import { timeLimitLabel } from '@trainingai/shared/workout/duration-model';
 import { View } from 'react-native';
 import { useTheme } from '../../shared/theme/ThemeProvider';
 import type { LibraryExercise, SavedStyle } from '../workouts/data/models';
-import { selectExercise, normalizeSupersets, progressionSetLabel, type ProgramDraft } from './editor-model';
+import { PROGRAM_WORDS, selectExercise, normalizeSupersets, progressionSetLabel, type PressedSave, type ProgramDraft } from './editor-model';
 import { exerciseBlocks, reorderExerciseBlocks, reorderSupersetMembers } from './reorder-model';
 import { defaultStyleIdForSlot } from '@trainingai/shared/workout/default-style';
 import { RepRangeRow } from './RepRangeRow';
@@ -39,6 +39,7 @@ export function SessionEditor({
   disabled = false,
   onRemove,
   savedLifts,
+  pressed,
 }: {
   draft: ProgramDraft;
   index: number;
@@ -51,6 +52,8 @@ export function SessionEditor({
   onRemove?: () => void;
   /** The saved program's lifts, slot id → name: only a saved lift can hold a rep range (#3896). */
   savedLifts?: ReadonlyMap<string, string>;
+  /** The last press of Save (#5324): an empty name or slot that was there then is marked. */
+  pressed?: PressedSave;
 }) {
   const { theme } = useTheme();
   const [choosing, setChoosing] = useState<string | null>(null);
@@ -77,6 +80,9 @@ export function SessionEditor({
     });
   }
   const blocks = exerciseBlocks(session.exercises);
+  const emptyName = !!session.id && !!pressed?.ids.has(session.id) && !session.name;
+  const emptySlot = (item: (typeof session.exercises)[number]) =>
+    !!item.id && !!pressed?.ids.has(item.id) && !item.exerciseName;
   function renderExercise(item: (typeof session.exercises)[number], exerciseHandle?: ReactNode) {
     const at = session.exercises.findIndex((exercise) => exercise.id === item.id);
     return (
@@ -94,10 +100,12 @@ export function SessionEditor({
           </Stack>
         }
         defaultOpen={!item.exerciseName}
+        reveal={emptySlot(item) ? pressed!.count : 0}
       >
         <PickerField
           label="Exercise"
           value={item.exerciseName || 'Choose exercise'}
+          error={emptySlot(item) ? PROGRAM_WORDS['sessions.*.exercises.*.exerciseName']!.missing : undefined}
           onPress={() => setChoosing(item.id!)}
         />
         {/* #3896 D7 / 8c A: under the AI plan the "Progression set" picker becomes "Rep range". A
@@ -207,6 +215,7 @@ export function SessionEditor({
         title={session.name || `Session ${index + 1}`}
         subtitle={`${session.exercises.length} ${session.exercises.length === 1 ? 'exercise' : 'exercises'} · ${budget > 0 ? formatSessionLength(budget) : timeLimitLabel(budget)}`}
         leading={handle}
+        reveal={emptyName || session.exercises.some(emptySlot) ? pressed!.count : 0}
       >
         <Stack
           gap="md"
@@ -217,6 +226,7 @@ export function SessionEditor({
               containerStyle={{ flex: 1, minWidth: 0 }}
               label="Session name"
               value={session.name}
+              error={emptyName ? PROGRAM_WORDS['sessions.*.name']!.missing : undefined}
               onChangeText={(name) => update({ name })}
             />
             <View style={{ width: theme.sizes.touchTarget * 2 }}>

@@ -5,7 +5,7 @@ import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { RequestTraineeBodySchema } from '@trainingai/shared/validation/trainer'
+import { includesProgramLinks, RequestTraineeBodySchema } from '@trainingai/shared/validation/trainer'
 import { isNotFoundError, isUserFacingError } from '@trainingai/shared/errors'
 import { FRIEND_REQUEST_ANSWER } from '@trainingai/shared/friend-request-answer'
 
@@ -19,16 +19,21 @@ const MAX_BODY_BYTES = 4 * 1024
 // about another account (bad body, asking yourself, rate limit, not signed in) keep their own answers.
 const SAME_ANSWER = FRIEND_REQUEST_ANSWER
 
-/** Both sides of the viewer's trainer relationships: who they train, and who trains them. */
-async function handleGet() {
+/**
+ * Both sides of the viewer's trainer relationships: who they train, and who trains them. With
+ * `?include=programs` (#4877) also the programs-only links, under their own key.
+ */
+async function handleGet(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`trainer-relationships:${session.user.id}`, 60, 60 * 1000)) {
     return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }
   try {
-    const relationships = await (await getRepositoryAsync()).listTrainerRelationships(session.user.id)
-    return noStoreJson(relationships)
+    const repo = await getRepositoryAsync()
+    const relationships = await repo.listTrainerRelationships(session.user.id)
+    if (!includesProgramLinks(req.url)) return noStoreJson(relationships)
+    return noStoreJson({ ...relationships, programLinks: await repo.listProgramLinks(session.user.id) })
   } catch (e: unknown) {
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/trainer/relationships' })
     return noStore(refusalResponse(e, 'Could not load trainer relationships'))

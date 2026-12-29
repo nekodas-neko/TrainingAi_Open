@@ -23,6 +23,7 @@ import type {
 import type { Friendship, Season } from '@trainingai/shared/types/friends'
 import type {
   TrainerRelationship, TrainerRelationships, HeldRelationshipState, AssignedProgramSummary, ReceivedProgramAssignment,
+  LinkKind, ProgramLink, ProgramLinks, FriendProgramAssignment,
 } from '@trainingai/shared/types/trainer'
 import type { AssignProgramBody, HeldRelationship } from '@trainingai/shared/validation/trainer'
 import type { AddReactionBody, ReactionEventKind, ReactionKind } from '@trainingai/shared/validation/friend-reactions'
@@ -840,9 +841,13 @@ export interface WorkoutRepository {
   countSessionsSinceStart(userId: string, programId: string): Promise<number>
   // Map is keyed by program-session id (workout_sessions.session_id), not session name (WK-15).
   countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean; before?: Date }): Promise<Map<string, number>>
+  /** #5196: the workouts those counts are made of, each with its current program session and start. */
+  listCountedWorkouts(userId: string, programId: string, opts?: { before?: Date }): Promise<{ sessionId: string; startedAt: Date }[]>
   /** #5202: a program by id with its phases, deleted or not, for a log that arrives late. */
   getProgramForLateLog(userId: string, programId: string): Promise<{ program: Program; phases: ProgramPhase[] } | null>
   autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void>
+  getCycleAnchor(userId: string, programId: string): Promise<string | null>
+  startNewBlock(userId: string, programId: string, seenAnchor: string | null, at: Date): Promise<boolean>
   getActiveProgramWithPhases(userId: string): Promise<{ program: Program; phases: ProgramPhase[] } | null>
   confirmEarlyDeload(userId: string, programId: string, today: string, timezone?: string): Promise<void>
 
@@ -1408,7 +1413,14 @@ export interface WorkoutRepository {
   heldRelationshipStates(userId: string, held: HeldRelationship[]): Promise<HeldRelationshipState[]>
   /** Id of the ACCEPTED relationship in which `trainerId` trains `traineeId`, else null. Read from the table every call. */
   acceptedTrainerRelationshipId(trainerId: string, traineeId: string): Promise<string | null>
-  assignProgramToTrainee(trainerId: string, traineeId: string, program: AssignProgramBody['program']): Promise<{ assignmentId: string; program: Program }>
+  /** #4877: the link that lets `senderId` send `receiverId` a program (a trainer link, else a programs link between friends), else null. */
+  programSendLink(senderId: string, receiverId: string): Promise<{ id: string; kind: LinkKind } | null>
+  requestProgramLink(senderId: string, friendId: string): Promise<void>
+  acceptProgramLink(linkId: string, userId: string): Promise<ProgramLink>
+  revokeProgramLink(linkId: string, userId: string): Promise<ProgramLink>
+  listProgramLinks(userId: string): Promise<ProgramLinks>
+  listProgramsSentByFriends(userId: string): Promise<FriendProgramAssignment[]>
+  assignProgramToTrainee(trainerId: string, traineeId: string, program: AssignProgramBody['program']): Promise<{ assignmentId: string; program: Program; via: LinkKind }>
   listProgramsAssignedBy(trainerId: string, traineeId: string): Promise<AssignedProgramSummary[]>
   listProgramsAssignedTo(traineeId: string): Promise<ReceivedProgramAssignment[]>
 

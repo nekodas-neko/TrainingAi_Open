@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { SortableStack } from '../../shared/ui';
 import { useUndo } from '../../shared/ui/undo/UndoProvider';
 import type { LibraryExercise, SavedStyle } from '../workouts/data/models';
-import type { ProgramDraft } from './editor-model';
+import type { PressedSave, ProgramDraft } from './editor-model';
 import { identifyProgramDraft, reorderSessions, withoutSession, withSession } from './reorder-model';
 import { SessionEditor } from './SessionEditor';
 
@@ -15,6 +15,7 @@ export function ProgramSessionList({
   removable = false,
   disabled = false,
   savedLifts,
+  pressed,
 }: {
   draft: ProgramDraft;
   onChange: (draft: ProgramDraft) => void;
@@ -23,6 +24,8 @@ export function ProgramSessionList({
   removable?: boolean;
   disabled?: boolean;
   savedLifts?: ReadonlyMap<string, string>;
+  /** The last press of Save (#5324). */
+  pressed?: PressedSave;
 }) {
   const value = useMemo(() => identifyProgramDraft(draft, randomUUID), [draft]);
   const undo = useUndo();
@@ -50,6 +53,7 @@ export function ProgramSessionList({
             handle={handle}
             disabled={disabled}
             savedLifts={savedLifts}
+            pressed={pressed}
             onRemove={
               removable
                 ? () => {

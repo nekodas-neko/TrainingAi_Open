@@ -19,11 +19,14 @@ export class RefreshPolicy {
     this.failedIn = network.generation();
   }
 
+  /** Answered within its lifetime. Unlike `shouldRefresh`, asking changes nothing. */
+  isFresh(now = this.now()) {
+    return this.checkedAt !== null && now >= this.checkedAt && now - this.checkedAt < this.staleAfter;
+  }
+
   shouldRefresh() {
     const now = this.now();
-    const stale =
-      this.checkedAt === null || now < this.checkedAt || now - this.checkedAt >= this.staleAfter;
-    if (!stale) return false;
+    if (this.isFresh(now)) return false;
     // #5263: further off than any backoff means the clock was set back since, so it is over.
     if (now >= this.retryAt || this.retryAt - now > MAX_BACKOFF_MS) return true;
     // #3913: a backoff from before the connection came back is void, once.

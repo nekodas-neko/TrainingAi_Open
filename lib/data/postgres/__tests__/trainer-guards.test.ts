@@ -73,7 +73,7 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
   async function setRel(trainerId: string, traineeId: string, status: string) {
     const { rows } = await pool.query(
       `INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES ($1, $2, $3)
-       ON CONFLICT (trainer_id, trainee_id) DO UPDATE SET status = EXCLUDED.status, updated_at = now() RETURNING id`,
+       ON CONFLICT (trainer_id, trainee_id, kind) DO UPDATE SET status = EXCLUDED.status, updated_at = now() RETURNING id`,
       [trainerId, traineeId, status])
     return rows[0].id as string
   }
@@ -125,13 +125,13 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
     const { rels, progs, mine } = await routes()
     const params = { params: Promise.resolve({ traineeId: TRAINEE }) }
     const answers: [string, Response][] = [
-      ['relationships GET', await rels.GET()],
+      ['relationships GET', await rels.GET(new Request('http://localhost/x'))],
       ['relationships POST', await ask('GRD-STRG')],
       ['programs POST', await progs.POST(new Request('http://localhost/x', body(block())), params)],
       ['programs GET', await progs.GET(new Request('http://localhost/x'), params)],
     ]
     as(TRAINEE)
-    answers.push(['assigned-to-me GET', await mine.GET()])
+    answers.push(['assigned-to-me GET', await mine.GET(new Request('http://localhost/x'))])
     const pendingId = (await pool.query(`SELECT id FROM trainer_relationships WHERE trainer_id = $1 AND trainee_id = $2`, [PENDING, TRAINEE])).rows[0].id
     answers.push(['relationships PATCH', await act(pendingId, 'accept')])
     for (const [name, res] of answers) {
@@ -157,12 +157,12 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
     }
 
     as(null)
-    await check('rels GET 401', 401, () => rels.GET())
+    await check('rels GET 401', 401, () => rels.GET(new Request('http://localhost/x')))
     await check('rels POST 401', 401, () => ask('GRD-STRG'))
     await check('relId PATCH 401', 401, () => act(pendingId, 'revoke'))
     await check('progs GET 401', 401, () => list(TRAINEE))
     await check('progs POST 401', 401, () => assign(TRAINEE, block()))
-    await check('mine GET 401', 401, () => mine.GET())
+    await check('mine GET 401', 401, () => mine.GET(new Request('http://localhost/x')))
 
     as(STRANGER)
     await check('progs POST 403', 403, () => assign(TRAINEE, block()))
@@ -250,7 +250,7 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
       expect(after.assignments).toEqual(before.assignments)
       expect((await pool.query(`SELECT user_id FROM programs WHERE id = $1`, [sent.program.id])).rows[0].user_id).toBe(TRAINEE)
       // The trainee still sees where it came from.
-      const mine = await (await (await routes()).mine.GET()).json()
+      const mine = await (await (await routes()).mine.GET(new Request('http://localhost/x'))).json()
       expect(mine.assignments.map((a: { programId: string }) => a.programId)).toContain(sent.program.id)
     })
 

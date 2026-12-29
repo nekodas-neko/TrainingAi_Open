@@ -10,6 +10,7 @@ import ts from 'typescript'
 import type { Pool, PoolClient } from 'pg'
 import { migrationTestLock } from './migration-test-lock'
 import { AI_SECTIONS } from '@/lib/ai/instrument'
+import { NUTRITION_DAY_PATH } from '@trainingai/shared/assistant/key'
 
 const DATABASE_URL = process.env.DATABASE_URL
 const canRun = !!DATABASE_URL && !/railway|rlwy\.net/i.test(DATABASE_URL)
@@ -54,7 +55,9 @@ const BUILT: Record<string, string[]> = {
   // `kind` is handed down by callers in the webhook and backfill, all under those two prefixes.
   'lib/oura/cloud/ingest.ts kind': ['oura:webhook-heartrate', 'oura:connect-backfill'],
   // The path of the route that opened the door with an assistant key (#5287).
-  'lib/api/assistant-door.ts door.url': ['/api/mcp', '/api/assistant/nutrition/day'],
+  'lib/api/assistant-door.ts door.url': ['/api/mcp', NUTRITION_DAY_PATH],
+  // Declared in the shared package, so the phone shows the same path.
+  'lib/assistant/nutrition-day.ts NUTRITION_DAY_PATH': [NUTRITION_DAY_PATH],
   'app/api/oura/webhook/route.ts `webhook-signature:${verdict}`': ['oura:webhook-signature'],
   'lib/oura/cloud/backfill.ts `connect-backfill:${result.error}`': ['oura:connect-backfill'],
   'lib/oura/cloud/freshness.ts `freshness:${label}`': ['oura:freshness'],
