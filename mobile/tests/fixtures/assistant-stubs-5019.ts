@@ -10,6 +10,9 @@ export const Icon = ({ name }: P) => h('i', { 'data-icon': name });
 export const Notice = ({ title, message }: P) => h('div', { role: 'alert' }, `${title}: ${message}`);
 export const AppButton = ({ title, onPress, disabled, busy, accessibilityLabel }: P) =>
   h('button', { onClick: onPress, disabled: disabled || busy, ...spoken(accessibilityLabel) }, title);
+export const SegmentedControl = ({ label, options, value, onChange }: P) =>
+  h('div', { role: 'radiogroup', 'aria-label': label }, options.map((o: { label: string; value: string }) =>
+    h('div', { key: o.value, role: 'radio', 'aria-checked': String(o.value === value), onClick: () => onChange(o.value) }, o.label)));
 export const ListRow = ({ title, subtitle, checked, onPress, disabled }: P) =>
   h('div', { role: 'checkbox', 'aria-checked': String(checked), 'data-row': title, onClick: disabled ? undefined : onPress }, title, subtitle);
 export const TextField = ({ label, value, onChangeText, maxLength }: P) =>
@@ -26,7 +29,9 @@ export const Sheet = ({ title, onClose, onBack, children, footer }: P) => {
   sheet.back = onBack;
   return h('div', { role: 'dialog', 'aria-label': title }, h('h2', null, title), children, footer);
 };
-export const useTheme = () => ({ theme: { sizes: { iconSmall: 16 } } });
+export const useTheme = () => ({
+  theme: { sizes: { iconSmall: 16 }, colors: { raised: '#123' }, radii: { control: 12 }, spacing: { xs: 4, md: 12 } },
+});
 export const clipboard = { copied: [] as string[], fails: false };
 export async function setStringAsync(text: string) {
   if (clipboard.fails) throw new Error(`refused ${text}`);
