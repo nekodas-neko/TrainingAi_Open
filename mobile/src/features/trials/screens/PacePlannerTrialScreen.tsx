@@ -203,7 +203,7 @@ export function PacePlannerTrialScreen({ onBack }: { onBack: () => void }) {
                       </Stack>
                     </Card>
                   ) : runs.error && !runs.data ? (
-                    <InlineRetry message="Your recent runs could not be read, so there is no reference beside the plan." onRetry={runs.refresh} what="your recent runs" />
+                    <InlineRetry failure={runs.error} message="Your recent runs could not be read, so there is no reference beside the plan." onRetry={runs.refresh} what="your recent runs" />
                   ) : null}
                 </>
               ) : null}

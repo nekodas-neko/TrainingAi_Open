@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock.ts';
 import { sanitiseFoodItemNutrition, sourceEveryServerKeeps } from '@trainingai/shared/nutrition/scan-totals';
 import { FoodItemPushSchema, foodSchema, type Food } from './models.ts';
 import { z } from 'zod';
@@ -75,7 +76,7 @@ export function saveErrorMessage(
   options: { food?: boolean } = {},
 ): string {
   if (cause instanceof z.ZodError) return options.food ? foodValidationMessage(cause) : fallback;
-  return cause instanceof Error && cause.message ? cause.message : fallback;
+  return failureLine(cause, cause instanceof Error && cause.message ? cause.message : fallback);
 }
 
 /**

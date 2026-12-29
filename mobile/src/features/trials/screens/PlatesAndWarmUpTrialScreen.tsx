@@ -147,7 +147,7 @@ export function PlatesAndWarmUpTrialScreen({ onBack }: { onBack: () => void }) {
                     </AppText>
                   </>
                 ) : null}
-                {estimatesUnreadable(records, library) ? <InlineRetry message={ESTIMATES_UNREADABLE_NOTE} onRetry={refresh} what="estimated one-rep maxes" /> : null}
+                {estimatesUnreadable(records, library) ? <InlineRetry failure={[records.error, library.error]} message={ESTIMATES_UNREADABLE_NOTE} onRetry={refresh} what="estimated one-rep maxes" /> : null}
                 {lifts.length > 0 ? (
                   <Stack gap="sm">
                     <AppText variant="caption" tone="muted">

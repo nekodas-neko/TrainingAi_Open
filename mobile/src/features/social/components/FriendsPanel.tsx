@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { timeAgo } from '@trainingai/shared/format/time-ago';
 import { Fragment, useState } from 'react';
 import { View } from 'react-native';
@@ -156,7 +157,7 @@ export function FriendsPanel({
                     ? 'Could not load friend activity'
                     : 'Could not load the leaderboard'
                 }
-                message="Check your connection and retry."
+                message={failureLine(status.error, 'Check your connection and retry.')}
                 action="Retry"
                 onAction={status.refresh}
               />

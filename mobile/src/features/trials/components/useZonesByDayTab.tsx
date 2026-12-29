@@ -52,7 +52,7 @@ export function useZonesByDayTab(gate: TrialGate, today: string): OpenTab {
           <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
         </Card>
       ) : !result ? (
-        <ReadFailedCard title="Couldn’t load your zone minutes" loading={refreshing} onRetry={refresh} />
+        <ReadFailedCard failure={reads.map((read) => read.error)} title="Couldn’t load your zone minutes" loading={refreshing} onRetry={refresh} />
       ) : shown === 'empty' ? (
         <AppText tone="muted">{`No zone minutes in the last ${ZONE_DAYS} days. ${noHrDataCopy(zones.data?.hasHrSource, 'range')}`}</AppText>
       ) : (

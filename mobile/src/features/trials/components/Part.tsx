@@ -35,6 +35,7 @@ export function Part({
   return (
     <ReadFailedCard
       title={title}
+      failure={reads.map((read) => read.error)}
       actionLabel={actionLabel}
       loading={reads.some((read) => read.refreshing)}
       onRetry={() => reads.forEach((read) => read.refresh())}

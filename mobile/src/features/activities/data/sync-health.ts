@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock.ts';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import {
   deadLettered,
@@ -135,7 +136,7 @@ export function activityRetryState(queues: Data, item: { list: string; id: strin
   return !row || !row.pending ? 'synced' : row.rejected ? 'failing' : 'waiting';
 }
 // What a Retry did, from where each retried change stands afterwards.
-export function retryNotice(state: RetryState[]) {
+export function retryNotice(state: RetryState[], failure?: unknown) {
   const failing = state.filter((value) => value === 'failing').length;
   const waiting = state.filter((value) => value === 'waiting').length;
   if (failing === state.length) {
@@ -144,5 +145,5 @@ export function retryNotice(state: RetryState[]) {
   if (failing > 0) {
     return `${state.length - failing} synced, ${failing} still failing`;
   }
-  return waiting > 0 ? 'Saved on this phone. It will upload when connected.' : 'Synced';
+  return waiting > 0 ? failureLine(failure, 'Saved on this phone. It will upload when connected.') : 'Synced';
 }

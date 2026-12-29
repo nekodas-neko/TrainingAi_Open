@@ -44,7 +44,7 @@ export function NightBreaksTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <ReadFailedCard
+            <ReadFailedCard failure={sleep.error}
               title="Couldn’t load your sleep"
               loading={sleep.refreshing}
               onRetry={sleep.refresh}

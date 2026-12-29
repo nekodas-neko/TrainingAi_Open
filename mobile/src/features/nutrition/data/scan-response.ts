@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { z } from 'zod';
 import { ApiError } from '../../account/api/client';
 import {
@@ -38,6 +39,7 @@ export function readRecipeScan(value: unknown) {
 
 /** The photo import's failure line: the paused notice and the other photo failures as food scanning. */
 export function recipePhotoError(error: unknown) {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof UnidentifiedFood) {
     return 'No recipe was found in this photo. Try a clearer photo of the whole recipe.';
   }
@@ -45,6 +47,7 @@ export function recipePhotoError(error: unknown) {
 }
 
 export function foodScanError(error: unknown) {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof UnidentifiedFood) {
     return 'No food was identified. Try another photo or describe what you ate.';
   }
@@ -132,6 +135,7 @@ export async function lookupBarcodeScan(
 
 /** The current app's three barcode answers: not in the database, database down, or our failure. */
 export function barcodeError(error: unknown): string {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof ApiError && error.status === 404) {
     return 'No match found. This product isn’t in the database. Try a photo, description or manual entry.';
   }

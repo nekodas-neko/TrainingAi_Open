@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { AppButton, AppText, Card, Icon, LineChart, Stack } from '../../../shared/ui';
@@ -32,7 +33,7 @@ export function ExerciseHrTrendCard({ name }: { name: string }) {
         <Stack direction="row" gap="sm" align="center">
           <Icon name="alert" tone="muted" size={theme.sizes.iconSmall} />
           <AppText variant="caption" tone="muted" style={{ flex: 1 }}>
-            Couldn’t load heart-rate history.
+            {failureLine(state.error, 'Couldn’t load heart-rate history.')}
           </AppText>
         </Stack>
         <AppButton title="Retry" variant="ghost" onPress={state.refresh} />

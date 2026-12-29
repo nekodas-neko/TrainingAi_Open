@@ -45,7 +45,7 @@ export function LiftHistory({
     return (
       <>
         {history.error ? (
-          <ReadFailedCard title={`Couldn’t load ${name}`} actionLabel={`Retry ${name} history`} loading={history.refreshing} onRetry={history.refresh} />
+          <ReadFailedCard failure={history.error} title={`Couldn’t load ${name}`} actionLabel={`Retry ${name} history`} loading={history.refreshing} onRetry={history.refresh} />
         ) : (
           <Card>
             <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

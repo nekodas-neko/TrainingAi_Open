@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
 import { isDateInput } from './admin-content';
 
@@ -226,6 +227,7 @@ export function canWrite(state: {
 
 /** The request client keeps only the status, so the plain-words reason is chosen from it here. */
 export function jobFailure(failure: unknown): string {
+  if (isClockFailure(failure)) return CLOCK_MESSAGE;
   const status = (failure as { status?: unknown } | null)?.status;
   if (status === 429) return 'Too many requests. Wait a minute and try again.';
   if (status === 409) return 'The server refused this run. Nothing was written.';

@@ -1,3 +1,4 @@
+import { isClockFailure } from '../sync/clock.ts';
 // What leaves the phone in an error report (#2913): the shape of a failure, never its data.
 // Tokens, keys, emails and query strings go; so do every number (a weight, a heart rate, a date)
 // and every quoted phrase (a food or exercise name someone typed). The HTTP status is added back
@@ -109,7 +110,7 @@ export function isExpectedFailure(error: unknown): boolean {
   if (status !== null && [401, 403, 404, 409, 429].includes(status)) return true;
   if (codeOf(error) === 'ai_paused') return true;
   // #5263: the phone's date is wrong, which the person is told.
-  if (error instanceof Error && error.name === 'ClockError') return true;
+  if (isClockFailure(error)) return true;
   return error instanceof Error && /^(Sign in before|The account changed)/.test(error.message);
 }
 

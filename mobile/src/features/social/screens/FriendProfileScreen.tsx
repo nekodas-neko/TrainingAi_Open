@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { formatCount, formatLifetimeDistance, formatLifetimeVolume, formatXp } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { levelProgress } from '@trainingai/shared/achievement-display';
@@ -110,7 +111,7 @@ function Profile({
             message={
               state.error?.includes('account')
                 ? 'This profile is visible to accepted friends only.'
-                : 'Could not load this profile. Check your connection and retry.'
+                : failureLine(state.error, 'Could not load this profile. Check your connection and retry.')
             }
             action="Retry"
             onAction={state.refresh}

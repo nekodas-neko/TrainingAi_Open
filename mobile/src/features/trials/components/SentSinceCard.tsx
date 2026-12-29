@@ -19,6 +19,7 @@ export function SentSinceCard({
   theirs,
   timezone,
   onRetryPrograms,
+  programsFailure,
 }: {
   name: string;
   entries: readonly SentEntry[];
@@ -28,6 +29,7 @@ export function SentSinceCard({
   timezone: string | undefined;
   /** Given when your programs could not be read: the card says so and reads them again. */
   onRetryPrograms: (() => void) | null;
+  programsFailure: unknown;
 }) {
   const { theme } = useTheme();
   const listing = theirs?.programs ?? null;
@@ -36,7 +38,7 @@ export function SentSinceCard({
       <Stack gap="xs">
         <AppText variant="label">Changed since you sent it</AppText>
         {onRetryPrograms ? (
-          <InlineRetry message="Your programs could not be loaded, so nothing can be compared yet." onRetry={onRetryPrograms} what="your programs" />
+          <InlineRetry failure={programsFailure} message="Your programs could not be loaded, so nothing can be compared yet." onRetry={onRetryPrograms} what="your programs" />
         ) : null}
         {entries.length === 0 ? (
           <AppText variant="caption" tone="muted">

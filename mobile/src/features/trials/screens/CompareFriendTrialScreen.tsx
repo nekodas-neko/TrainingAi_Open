@@ -46,13 +46,13 @@ export function CompareFriendTrialScreen({ onBack, friendId, tab: asked = null }
           {shown === 'off' ? (
             <TrialOff />
           ) : gate === 'failed' ? (
-            <ReadFailedCard title="Couldn’t load your friends" onRetry={retry} />
+            <ReadFailedCard failure={null} title="Couldn’t load your friends" onRetry={retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <ReadFailedCard title="Couldn’t load your friends" loading={friends.refreshing} onRetry={friends.refresh} />
+            <ReadFailedCard failure={friends.error} title="Couldn’t load your friends" loading={friends.refreshing} onRetry={friends.refresh} />
           ) : !friend ? (
             <FriendPicker friends={accepted} onPick={setPicked} />
           ) : (

@@ -99,7 +99,7 @@ export function FriendsWeekTrialScreen({ onBack, openProfile }: { onBack: () => 
           {gate === 'off' ? (
             <TrialOff />
           ) : gate === 'failed' ? (
-            <ReadFailedCard title="Couldn’t load your friends’ week" onRetry={retry} />
+            <ReadFailedCard failure={null} title="Couldn’t load your friends’ week" onRetry={retry} />
           ) : gate !== 'on' ? (
             loading
           ) : (
@@ -113,7 +113,7 @@ export function FriendsWeekTrialScreen({ onBack, openProfile }: { onBack: () => 
                   onAction={links?.friends}
                 />
               ) : failed ? (
-                <ReadFailedCard title="Couldn’t load your friends’ week" loading={board.refreshing || feed.refreshing} onRetry={refresh} />
+                <ReadFailedCard failure={[board.error, feed.error]} title="Couldn’t load your friends’ week" loading={board.refreshing || feed.refreshing} onRetry={refresh} />
               ) : !have || !card ? (
                 loading
               ) : (

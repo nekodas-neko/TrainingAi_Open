@@ -16,6 +16,7 @@ import {
   Stack,
 } from '../../shared/ui';
 import { useTheme } from '../../shared/theme/ThemeProvider';
+import { failureLine } from '../../core/sync/clock.ts';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { ResourceStatus } from '../workouts/components/ResourceStatus';
 import { useWorkoutResource } from '../workouts/data/WorkoutDataProvider';
@@ -211,7 +212,7 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
               <AppText variant="caption" tone="muted">
                 {strength.data
                   ? 'Log a workout to see how your strength changes.'
-                  : 'Your strength history is unavailable.'}
+                  : failureLine(strength.error, 'Your strength history is unavailable.')}
               </AppText>
             </Card>
           )}

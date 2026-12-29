@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock.ts';
 import { useEffect, useRef, useState } from 'react';
 import { readDurationPreset, type DurationPreset } from '@trainingai/shared/workout/duration-model';
 import {
@@ -176,7 +177,7 @@ export function useSessionPreparation(
     /** A deload the lifter asked for that has not loaded yet: show the link busy. */
     deloadLoading: deloadStatus === 'loading',
     /** Why a deload the lifter asked for is not on screen; null otherwise. A later good read clears it. */
-    deloadFailure: deloadStatus === 'failed' ? DELOAD_FAILED : null,
+    deloadFailure: deloadStatus === 'failed' ? failureLine(deloadCurrent.error, DELOAD_FAILED) : null,
     reverted,
     action,
     budget: session?.budgetMinutes ?? 60,

@@ -591,7 +591,8 @@ export class CoachConversation {
       };
       await this.resources.load(spec, true);
       const state = this.resources.state(spec);
-      if (!state.data || epoch !== this.epoch || this.disposed) throw new Error();
+      if (!state.data || epoch !== this.epoch || this.disposed)
+        throw new Error('Thread not loaded.', { cause: state.error });
       if (!(await this.archiveCurrent())) return false;
       this.chat.messages = state.data.messages.map((message) => ({
         ...message,

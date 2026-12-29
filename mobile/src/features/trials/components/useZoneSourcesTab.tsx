@@ -51,7 +51,7 @@ export function useZoneSourcesTab(gate: TrialGate, today: string): OpenTab {
           {anchorsShown === 'loading' ? (
             skeleton
           ) : !anchors ? (
-            <ReadFailedCard title="Couldn’t load your heart-rate profile" loading={profile.refreshing} onRetry={profile.refresh} />
+            <ReadFailedCard failure={profile.error} title="Couldn’t load your heart-rate profile" loading={profile.refreshing} onRetry={profile.refresh} />
           ) : (
             <>
               <Card>
@@ -69,7 +69,7 @@ export function useZoneSourcesTab(gate: TrialGate, today: string): OpenTab {
           {weeksShown === 'loading' ? (
             skeleton
           ) : !view ? (
-            <ReadFailedCard title="Couldn’t load your heart rate" actionLabel="Retry heart rate readings" loading={body.refreshing || sleep.refreshing} onRetry={retryWeeks} />
+            <ReadFailedCard failure={[body.error, sleep.error]} title="Couldn’t load your heart rate" actionLabel="Retry heart rate readings" loading={body.refreshing || sleep.refreshing} onRetry={retryWeeks} />
           ) : weeksShown === 'empty' ? (
             <AppText tone="muted">{`No resting heart rate in the last ${READING_WEEKS} weeks. Once it has been recorded, each week’s figures show here.`}</AppText>
           ) : (

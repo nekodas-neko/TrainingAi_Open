@@ -1,3 +1,4 @@
+import { CLOCK_MESSAGE, isClockFailure } from '../../../core/sync/clock.ts';
 import { z } from 'zod';
 import { AssignProgramBodySchema, RequestTraineeBodySchema, type AssignProgramBody } from '@trainingai/shared/validation/trainer';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
@@ -28,6 +29,7 @@ export class TrainerRefusal extends Error {
  * error. "Nothing was changed" would be a guess, so these never say it.
  */
 export function unconfirmed(error: unknown): boolean {
+  if (isClockFailure(error)) return false;
   if (error instanceof TrainerRefusal) return false;
   if (!(error instanceof ApiError)) return true;
   // A gateway's 408 may have passed the request on before it gave up.
@@ -55,6 +57,7 @@ const UNCONFIRMED: Record<TrainerAct, string> = {
  * changed, because on a refusal nothing did; a failure that cannot tell says so instead.
  */
 export function trainerRefusalText(error: unknown, act: TrainerAct): string {
+  if (isClockFailure(error)) return CLOCK_MESSAGE;
   if (error instanceof TrainerRefusal) return error.message;
   if (unconfirmed(error)) return UNCONFIRMED[act];
   const { status } = error as ApiError;

@@ -73,7 +73,7 @@ export function StepsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !calendar || !month ? (
-            <ReadFailedCard
+            <ReadFailedCard failure={error}
               title="Couldn’t load your steps"
               loading={refreshing}
               onRetry={gate === 'failed' ? retry : refresh}

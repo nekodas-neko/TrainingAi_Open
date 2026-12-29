@@ -183,6 +183,13 @@ export class ScaleOutbox {
     await this.save().catch(() => {});
   }
 
+  private failure: unknown = null;
+
+  /** What the last send stopped on, or null. */
+  lastFailure() {
+    return this.failure;
+  }
+
   /** Sends everything saved, oldest first. Stops at the first network failure and keeps the rest. */
   sync(): Promise<void> {
     return (this.uploading ??= this.upload().finally(() => {
@@ -206,6 +213,7 @@ export class ScaleOutbox {
       );
     }
     let stopped = false;
+    this.failure = null;
     for (const next of [...this.readings]) {
       // Set aside, or still waiting out the back-off after a refusal.
       if (deadLettered(next) || (next.rejected?.retryAt ?? 0) > this.now()) continue;
@@ -240,6 +248,7 @@ export class ScaleOutbox {
             ? (error as ApiError).status
             : null;
         if (status === null) {
+          this.failure = error;
           stopped = true;
           break;
         }

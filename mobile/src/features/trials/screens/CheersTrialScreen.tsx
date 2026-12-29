@@ -44,7 +44,7 @@ export function CheersTrialScreen({ onBack, openProfile, tab: asked = null }: { 
           {gate === 'off' ? (
             <TrialOff />
           ) : gate === 'failed' ? (
-            <ReadFailedCard title="Couldn’t load your cheers" onRetry={retry} />
+            <ReadFailedCard failure={null} title="Couldn’t load your cheers" onRetry={retry} />
           ) : gate !== 'on' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

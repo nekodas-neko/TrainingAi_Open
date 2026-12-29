@@ -65,7 +65,7 @@ export function MorningHabits({
             <AppText variant="caption" tone="muted">{NOT_INCLUDED_WITH_DAYS}</AppText>
           ) : stillReading(days) ? null : days.error ? (
             // The days read failed, which is not the same as an older server that never answers it.
-            <ReadFailedCard
+            <ReadFailedCard failure={days.error}
               title="Couldn’t load check-ins and supplements"
               message={days.error}
               actionLabel="Retry check-ins and supplements"

@@ -1,3 +1,4 @@
+import { failureLine } from '../../../core/sync/clock';
 import { View } from 'react-native';
 import {
   PageLayout,
@@ -42,7 +43,7 @@ export function CollectionScreen({ onBack }: { onBack: () => void }) {
           <StateCard
             error
             title="Couldn’t load your collection"
-            message="Check your connection and try again."
+            message={failureLine(state.error, 'Check your connection and try again.')}
             action="Retry"
             loading={state.loading || state.refreshing}
             onAction={state.refresh}
