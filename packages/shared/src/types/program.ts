@@ -109,6 +109,11 @@ export interface NextSessionRecommendation {
    * done, when it is the one the rotation puts next.
    */
   upNextSessionId?: string
+  /**
+   * Server-internal, beside `upNextSessionId`: the session up next has a workout from today that is still
+   * unfinished, started at this moment. The program's phase is counted without it (#5196).
+   */
+  upNextOpenSince?: Date
   // Per-exercise-name muscle assignments (main vs secondary) for `session`'s exercises —
   // populated so the sore-muscle check-in can predict computePerExerciseDeload's whole-session
   // escalation client-side (Q-115-followup) without re-deriving it from the flat

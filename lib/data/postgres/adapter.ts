@@ -2584,8 +2584,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (lastWs && toAestDay(lastWs.startedAt, timezone) === todayAest) {
       const todaySession = programSessionFor(lastWs, sessions)
       // #5196: a workout counts as today's from its first set. Until it is finished it is still the one up
-      // next, so the program's phase stays the one the workout screen is showing.
-      if (todaySession) return { isRestDay: false, session: todaySession, reason: `Already trained: ${todaySession.name}`, ...common, ...(lastWs.completedAt ? {} : upNext(todaySession.id)) }
+      // next, and the program's phase is the one it started on (`upNextOpenSince`).
+      if (todaySession) return { isRestDay: false, session: todaySession, reason: `Already trained: ${todaySession.name}`, ...common, ...(lastWs.completedAt || program.phaseMode !== 'automatic' ? {} : { upNextSessionId: todaySession.id, upNextOpenSince: lastWs.startedAt }) }
     }
 
     // BF-84 — a rest day the user CHOSE outranks every inference below it, because it is the one

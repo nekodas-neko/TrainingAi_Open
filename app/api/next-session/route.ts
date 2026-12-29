@@ -67,6 +67,7 @@ async function getHandler() {
 
   // #5196: server-internal too.
   delete recommendation.upNextSessionId;
+  delete recommendation.upNextOpenSince;
 
   // RV-82: `program` is server-internal — it exists so the two routes that used to re-fetch it can
   // read it off the recommendation. This route serialises the recommendation WHOLESALE, so leaving

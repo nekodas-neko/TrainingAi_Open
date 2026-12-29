@@ -24,18 +24,34 @@ export interface ProgramPhaseNow {
   sessionsCounted: number
 }
 
+/**
+ * The counts the program-wide phase is read from. A workout counts for its session from its first set, so
+ * while the one up next is under way the phase would read a step ahead and go back when it is finished.
+ * The counts from before it started give the phase it started on, the one stored on it.
+ */
+export async function programPhaseCounts(
+  repo: Pick<WorkoutRepository, 'countAllSessionsSinceStart'>,
+  userId: string,
+  programId: string,
+  sessionCounts: Map<string, number>,
+  openSince: Date | undefined,
+): Promise<Map<string, number>> {
+  return openSince ? repo.countAllSessionsSinceStart(userId, programId, { before: openSince }) : sessionCounts
+}
+
 /** `null` for a program that is not automatic or has no phases. `program` is the active one. */
 export async function readProgramPhaseNow(
-  repo: Pick<WorkoutRepository, 'getProgramPhaseState' | 'getNextSession'>,
+  repo: Pick<WorkoutRepository, 'getProgramPhaseState' | 'getNextSession' | 'countAllSessionsSinceStart'>,
   userId: string,
   program: Program,
   tz: string,
 ): Promise<ProgramPhaseNow | null> {
   if (program.phaseMode !== 'automatic') return null
-  const { phases, sessionCounts } = await repo.getProgramPhaseState(userId, program.id)
+  const { phases, sessionCounts: allCounts } = await repo.getProgramPhaseState(userId, program.id)
   if (phases.length === 0) return null
   const next = await repo.getNextSession(userId, tz, program)
   const session = upNextProgramSession(program, next.upNextSessionId)
+  const sessionCounts = await programPhaseCounts(repo, userId, program.id, allCounts, next.upNextOpenSince)
   const count = session ? sessionCounts.get(session.id) ?? 0 : 0
   const status = resolveSessionPhase({
     program, todayStr: todayInTz(tz), allPhases: phases, thisSessionCount: count, periodization: null,

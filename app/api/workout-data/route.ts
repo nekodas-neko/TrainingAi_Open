@@ -31,7 +31,8 @@ import { completedDay } from "@trainingai/shared/ai-periodization/last-trained";
 import { lostReads } from "@/lib/degraded-reads";
 import { readSessionFromStoredState, resolveSessionPhase, withProgramWeek } from "@trainingai/shared/workout/read-session";
 import { withNoStore } from '@/lib/api/no-store'
-import { upNextProgramSession } from '@trainingai/shared/workout/program-phase-now'
+import { programPhaseCounts, upNextProgramSession } from '@trainingai/shared/workout/program-phase-now'
+import { logError } from '@/lib/observability/log-error'
 import { phaseLongLabel } from '@trainingai/shared/ai-periodization/status-labels';
 
 // Re-exported so existing type imports (e.g. `import('@/app/api/workout-data/route').PhaseStatus`)
@@ -151,10 +152,23 @@ async function handleWorkoutData(req: NextRequest, person: { userId?: string }) 
         })
 
         // The program's one phase is that of the session up next (#5196), as on every other screen.
+        // A failed read costs the phase line only: the Workouts tab still needs the program.
         if (perSessionPhaseStatus.length > 0) {
-          const next = await repo.getNextSession(userId, tz, program)
-          const upNext = upNextProgramSession(program, next.upNextSessionId)
-          phaseStatus = perSessionPhaseStatus.find(p => p.sessionId === upNext?.id)?.phaseStatus ?? null
+          try {
+            const next = await repo.getNextSession(userId, tz, program)
+            const upNext = upNextProgramSession(program, next.upNextSessionId)
+            phaseStatus = perSessionPhaseStatus.find(p => p.sessionId === upNext?.id)?.phaseStatus ?? null
+            // Under way: counted without the open workout, so it is the phase that workout started on.
+            if (upNext && next.upNextOpenSince) {
+              const counts = await programPhaseCounts(repo, userId, program.id, sessionCounts, next.upNextOpenSince)
+              phaseStatus = resolveSessionPhase({
+                program, todayStr: today, allPhases: phases,
+                thisSessionCount: counts.get(upNext.id) ?? 0, periodization: null,
+              }).phaseStatus
+            }
+          } catch (err) {
+            logError('[workout-data] program phase read failed:', err)
+          }
         }
       }
     }

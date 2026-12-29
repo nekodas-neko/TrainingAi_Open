@@ -121,10 +121,46 @@ describe.skipIf(!canRun)('an automatic program counts its own workouts, one answ
       }
     }
 
-    expect(await read()).toEqual({ screenPush: 'Peak', meta: 'Peak', more: 'Peak', health: 'Peak', shared: 'Peak', calories: false, into: 'You are 0 of 2 s' })
+    // Under way: the workout screen already reads ahead (#5196 round two, filed separately); the program does not.
+    expect(await read()).toEqual({ screenPush: 'Peak', meta: 'Deload', more: 'Deload', health: 'Deload', shared: 'Deload', calories: true, into: 'You are 0 of 2 s' })
     await pool.query(`UPDATE workout_sessions SET completed_at = started_at WHERE id = $1`, [third])
     // Finished: Pull is up next, with two workouts, at the deload.
     expect(await read()).toEqual({ screenPush: 'Peak', meta: 'Deload', more: 'Deload', health: 'Deload', shared: 'Deload', calories: true, into: 'You are 1 of 2 s' })
+  })
+
+  it('walking a rotation set by set never moves the phase or the cycle up and then back', async () => {
+    const short = await make.phaseSet([['Build', 'normal', 1], ['Deload', 'deload', 1], ['Peak', 'normal', 1]])
+    const p = await make.program({ set: short })
+    const order = ['Build', 'Deload', 'Peak']
+    const seen: { at: number; phase: number }[] = []
+    const read = async () => {
+      const week = await programWeek()
+      const tab = await meta()
+      expect(tab.phaseStatus.phase.name).toBe(week.phaseName)
+      seen.push({ at: week.sessionsCount, phase: order.indexOf(week.phaseName) })
+    }
+    for (let i = 0; i < 6; i++) {
+      await read()
+      const id = await make.workout(p.sessions[i % 2], i % 2 ? 'Pull' : 'Push', 0)
+      await pool.query(`UPDATE workout_sessions SET completed_at = NULL WHERE id = $1`, [id])
+      await read()
+      await pool.query(`UPDATE workout_sessions SET completed_at = started_at WHERE id = $1`, [id])
+      await read()
+      await pool.query(`UPDATE workout_sessions SET started_at = $2, completed_at = $2 WHERE id = $1`, [id, noon(6 - i)])
+    }
+    expect(seen.map(r => r.at)).toEqual([...seen.map(r => r.at)].sort((a, b) => a - b))
+    expect(seen.map(r => r.phase)).toEqual([...seen.map(r => r.phase)].sort((a, b) => a - b))
+    expect([seen[0], seen[1], seen[seen.length - 1]]).toEqual([{ at: 0, phase: 0 }, { at: 0, phase: 0 }, { at: 6, phase: 2 }])
+  })
+
+  it('the Workouts tab still gets the program when the next-session read fails', async () => {
+    const p = await make.program({ set })
+    const broken = vi.spyOn(repo, 'getNextSession').mockRejectedValue(new Error('read failed'))
+    const tab = await meta()
+    broken.mockRestore()
+    expect(tab.program.id).toBe(p.id)
+    expect(tab.phaseStatus).toBeNull()
+    expect(tab.perSessionPhaseStatus).toHaveLength(p.sessions.length)
   })
 
   it('reading the program phase hands the program on, so it is not read twice', async () => {
