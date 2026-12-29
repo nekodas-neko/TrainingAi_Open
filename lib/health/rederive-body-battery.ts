@@ -42,9 +42,9 @@ export const REDERIVE_BODY_BATTERY_MAX_RANGE_DAYS = 31
  * This is a guard on rewriting HISTORY, not a gate on the drain. The drain is gated on capability
  * alone (`body-battery-exercise.ts`): it applies wherever a per-minute heart-rate series does not
  * cover the training. Before the switch the ring's daytime heart rate was not per-minute either, so
- * a recompute would drain those days too, and the owner signed off on none of them. Only the
- * re-derive ever recomputes a past day (the live route computes today), so this is the floor is
- * needed (the settle of a just-finished day, #3925, honours it too). Move it with the next model's sign-off.
+ * a recompute would drain those days too, and the owner signed off on none of them. A past day is
+ * recomputed by the re-derive and by the settle of a finished day (#3925), and both stop here; the
+ * live route computes today. Move it with the next model's sign-off.
  */
 export const BODY_BATTERY_RESCORE_SIGNED_OFF_FROM = '2026-10-17'
 

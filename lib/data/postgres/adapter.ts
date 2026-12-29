@@ -9681,7 +9681,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
   async upsertBodyBatteryDaily(userId: string, row: import('../repository').BodyBatteryDailyRow, asOf?: Date) { return bodyBattery.upsertBodyBatteryDaily(this.db, userId, row, asOf) }
   async markBodyBatterySettled(userId: string, date: string, asOf: Date) { return bodyBattery.markBodyBatterySettled(this.db, userId, date, asOf) }
-  async listBodyBatteryDaysToSettle(userId: string, tz: string, from: string, before: string) { return bodyBattery.listBodyBatteryDaysToSettle(this.db, userId, tz, from, before) }
+  async listBodyBatteryDaysToSettle(userId: string, tz: string, from: string, before: string, recheckBefore: Date) { return bodyBattery.listBodyBatteryDaysToSettle(this.db, userId, tz, from, before, recheckBefore) }
   async getBodyBatteryHistory(userId: string, startDate: string, endDate: string) { return bodyBattery.getBodyBatteryHistory(this.db, userId, startDate, endDate) }
   async releaseBodyBatteryAnchor(userId: string, date: string) { return bodyBattery.releaseBodyBatteryAnchor(this.db, userId, date) }
   async upsertOuraSleep(userId: string, sessions: import('../repository').OuraSleepUpsertRow[], source: HealthSource) { return oura.upsertOuraSleep(this.db, userId, sessions, source) }

@@ -421,7 +421,7 @@ export async function POST(req: NextRequest) {
 
   // #3779: Health Connect's steps, workouts and heart rate may finish a walking-plan day.
   settleWalkingPlanSoon(repo, userId, tz);
-  settleBodyBatteryDaysSoon(repo, userId, tz);
+  settleBodyBatteryDaysSoon(repo, userId);
 
   return NextResponse.json({ ok: true, enrichmentCandidates, rejected, heartRateAccepted, intervalsAccepted, exercisesTombstoned, exercisesRevived });
 }

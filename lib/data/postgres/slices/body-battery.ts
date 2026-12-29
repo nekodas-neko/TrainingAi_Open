@@ -119,12 +119,16 @@ export async function markBodyBatterySettled(db: Db, userId: string, date: strin
 const INPUT_COMMIT_MARGIN_MINUTES = 2
 
 /**
- * #3925: the stored days in `[from, before)` that are due again, oldest first: last worked out before
- * the local day ended, or with heart rate, a workout (a deletion included), a sleep, the day's body
- * metrics, a logged activity or the source's daily row written since.
+ * #3925: the stored days in `[from, before)` that are due, in the order to take them.
+ *
+ * First those never settled (last worked out before the local day ended), newest first. Then settled
+ * days, least recently worked out first: last worked out before `recheckBefore`, with heart rate, a
+ * workout (a deletion included), a sleep, the day's body metrics, a logged activity or the source's
+ * daily row written since. The order and `recheckBefore` matter because a routine health sync
+ * re-stamps rows it did not change, which makes every day it covers look newer each time.
  */
 export async function listBodyBatteryDaysToSettle(
-  db: Db, userId: string, tz: string, from: string, before: string,
+  db: Db, userId: string, tz: string, from: string, before: string, recheckBefore: Date,
 ): Promise<string[]> {
   const res = await db.execute<{ date: string }>(sql`
     SELECT d.date::text AS date
@@ -150,8 +154,11 @@ export async function listBodyBatteryDaysToSettle(
     WHERE d.user_id = ${userId}
       AND d.date >= ${from}::date AND d.date < ${before}::date
       AND (d.computed_at < w.day_end
-        OR i.newest > d.computed_at - make_interval(mins => ${INPUT_COMMIT_MARGIN_MINUTES}))
-    ORDER BY d.date
+        OR (d.computed_at < ${recheckBefore.toISOString()}::timestamptz
+          AND i.newest > d.computed_at - make_interval(mins => ${INPUT_COMMIT_MARGIN_MINUTES})))
+    ORDER BY (d.computed_at < w.day_end) DESC,
+      CASE WHEN d.computed_at < w.day_end THEN d.date END DESC,
+      d.computed_at, d.date DESC
   `)
   return res.rows.map(r => r.date)
 }

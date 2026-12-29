@@ -188,7 +188,7 @@ async function handlePost(req: NextRequest) {
     // day. Fire-and-forget and throttled; a user without a walking plan costs one plan read.
     if (valid.length > 0) settleWalkingPlanSoon(repo, userId, session.user?.timezone);
     // #3925: a workout pushed, edited or deleted makes its finished day's Body Battery due again.
-    if (valid.length > 0) settleBodyBatteryDaysSoon(repo, userId, session.user?.timezone);
+    if (valid.length > 0) settleBodyBatteryDaysSoon(repo, userId);
 
     // Rejections first: they are the ones a reader is looking for when a mutation vanished.
     return NextResponse.json(

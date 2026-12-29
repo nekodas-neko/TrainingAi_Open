@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     const result = rebuild
       ? await repo.rebuildAppleHealth(userId, session.user.timezone ?? DEFAULT_TZ)
       : await repo.applyAppleHealthBatch(userId, valid!, session.user.timezone ?? DEFAULT_TZ);
-    if (rebuild) settleBodyBatteryDaysSoon(repo, userId, session.user.timezone); // #3925
+    if (rebuild) settleBodyBatteryDaysSoon(repo, userId); // #3925
     return NextResponse.json(rebuild ? result : { ...result, deferred, rejected: batch!.rejected });
   } catch (error) {
     reportServerError(error, { userId, url: '/api/apple-health/sync' });

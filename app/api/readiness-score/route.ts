@@ -30,7 +30,7 @@ async function getHandler() {
     // throttled: it cannot fail, slow or change this response, and it writes only its own table.
     scheduleDailyShadowReadiness(userId, tz)
     // #3925: and finished Body Battery days, behind the read like the Activity score's.
-    void getRepository().then(repo => settleBodyBatteryDaysSoon(repo, userId, tz))
+    void getRepository().then(repo => settleBodyBatteryDaysSoon(repo, userId))
       .catch(err => reportServerError(err, { userId, url: '/api/body-battery#store' }))
     return NextResponse.json(payload, {
       headers: { "Cache-Control": "private, no-store" },

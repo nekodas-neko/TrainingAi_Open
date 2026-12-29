@@ -131,7 +131,7 @@ export async function reconcileOuraUser(
     })
     // #3925: the daily backstop for a day the app is never opened on.
     const { settleBodyBatteryDaysSoon } = await import('@/lib/health/body-battery-settle')
-    settleBodyBatteryDaysSoon(deps.repo, userId, tz)
+    settleBodyBatteryDaysSoon(deps.repo, userId)
     const outcome = outcomeOf(result)
     if (result.ok) reportReconcileGaps(userId, from, to, result.report)
     if (outcome !== 'ok') {

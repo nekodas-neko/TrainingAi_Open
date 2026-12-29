@@ -218,10 +218,18 @@ readiness anchor on the 75-centred scale) and holds no copy of a constant or a f
 
 Behind the readiness read and every route that brings health data in (sync push, the health
 imports, heart-rate upload, the Oura webhook and daily reconcile), each finished day of the last 7
-that is due is recomputed with `finishedBodyBatteryDay`, oldest first, 3 a pass, through the same
-per-day step as the re-derive job (`lib/health/body-battery-rescore-day.ts`). A day is due when its
-`computed_at` is before its local midnight, or when heart rate, a workout, a sleep, the day's body
-metrics, a logged activity or the source's daily row was written since. The job's guards hold: no
+that is due is recomputed with `finishedBodyBatteryDay`, 3 a pass, through the same per-day step as
+the re-derive job (`lib/health/body-battery-rescore-day.ts`). The day ends at midnight in the
+person's stored timezone, whatever the caller's session says.
+
+- **Never settled** (`computed_at` before the day's local midnight): due at once, taken first, newest
+  first.
+- **Settled:** due again when heart rate, a workout, a sleep, the day's body metrics, a logged
+  activity or the source's daily row was written since (less a 2-minute commit margin), and
+  `computed_at` is more than 60 minutes old. Least recently computed first. The hour matters because
+  a routine health sync re-stamps rows it did not change.
+
+The job's guards hold: no
 row is created, a recompute that lost a read is not stored, a measured day is never replaced by one
 with no movement, and no day before `BODY_BATTERY_RESCORE_SIGNED_OFF_FROM` is touched.
 

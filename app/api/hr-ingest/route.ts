@@ -116,7 +116,7 @@ export async function POST(req: Request) {
   if (rrRows.length > 0) await repo.insertRrIntervals(userId, rrRows)
 
   // #3925: heart rate for a day already over makes it due again.
-  settleBodyBatteryDaysSoon(repo, userId, session.user.timezone)
+  settleBodyBatteryDaysSoon(repo, userId)
 
   return NextResponse.json({ ok: true, stored: hrSamples.length, rrStored: rrRows.length, refusedOld, refusedFuture })
 }

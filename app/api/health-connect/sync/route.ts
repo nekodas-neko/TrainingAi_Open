@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
     const acceptedTypes = acceptedHealthConnectTypes;
     if (rebuild) {
       const rebuilt = await repo.rebuildHealthConnect(userId, timezone);
-      settleBodyBatteryDaysSoon(repo, userId, timezone); // #3925
+      settleBodyBatteryDaysSoon(repo, userId); // #3925
       return NextResponse.json({ ...rebuilt, acceptedTypes });
     }
     const result = await repo.applyHealthConnectBatch(userId, valid!, timezone);
