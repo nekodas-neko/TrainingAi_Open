@@ -6,7 +6,7 @@ import { HomeStore } from '../src/features/home/data/HomeStore.ts';
 import {
   breakChoiceOf,
   breakDays,
-  lastCompletedDay,
+  lastTrainedDay,
   type BreakPromptInput,
   type LastWorkoutInput,
 } from '../src/features/home/data/after-break.ts';
@@ -61,22 +61,22 @@ const lastDay: LastWorkoutInput = {
 };
 
 test('the last completed workout: calendars, the program, the phone, and no guess', () => {
-  assert.equal(lastCompletedDay(lastDay), '2026-02-20');
+  assert.equal(lastTrainedDay(lastDay), '2026-02-20');
   assert.equal(
-    lastCompletedDay({ ...lastDay, workouts: [{ status: 'completed', completedAt: Date.parse('2026-03-01T02:00:00Z') }] }),
+    lastTrainedDay({ ...lastDay, workouts: [{ status: 'completed', completedAt: Date.parse('2026-03-01T02:00:00Z') }] }),
     '2026-03-01',
   );
   assert.equal(
-    lastCompletedDay({ ...lastDay, workouts: [{ status: 'active', completedAt: null }] }),
+    lastTrainedDay({ ...lastDay, workouts: [{ status: 'active', completedAt: null }] }),
     '2026-02-20',
   );
-  assert.equal(lastCompletedDay({ ...lastDay, calendars: [{}, {}], sessionDays: ['2025-11-03'],
+  assert.equal(lastTrainedDay({ ...lastDay, calendars: [{}, {}], sessionDays: ['2025-11-03'],
     startedDays: {} }), '2025-11-03', 'older than the calendars, from the program');
-  assert.equal(lastCompletedDay({ ...lastDay, calendars: [{}, {}], sessionDays: ['2025-11-03'],
+  assert.equal(lastTrainedDay({ ...lastDay, calendars: [{}, {}], sessionDays: ['2025-11-03'],
     startedDays: { '2026/01/10': ['Arms'] } }), null, 'trained since, on a day nothing vouches for');
-  assert.equal(lastCompletedDay({ ...lastDay, calendars: [{}, undefined] }), null);
-  assert.equal(lastCompletedDay({ ...lastDay, startedDays: undefined }), null);
-  assert.equal(lastCompletedDay({ ...lastDay, calendars: [{}, {}], startedDays: {} }), null, 'never trained');
+  assert.equal(lastTrainedDay({ ...lastDay, calendars: [{}, undefined] }), null);
+  assert.equal(lastTrainedDay({ ...lastDay, startedDays: undefined }), null);
+  assert.equal(lastTrainedDay({ ...lastDay, calendars: [{}, {}], startedDays: {} }), null, 'never trained');
 });
 
 const lift = { id: 'a', name: 'Lift', muscles: ['chest'], deloaded: false };
@@ -260,4 +260,17 @@ test('no Deload choice on this kind of program, or no readable last workout: not
   delete world.resources['/api/calendar-data:2'];
   await open();
   assert.deepEqual(buttons(), ['Start workout']);
+});
+
+// #5321, with #5315's rule: a workout with logged sets that was never finished was trained on the day
+// it started. The server's streak read holds only days with logged sets. One unfinished on this phone
+// is the active workout, and the card then offers to resume it and asks nothing.
+test('an unfinished workout the server holds with sets counts from the day it started', async () => {
+  for (const [day, days] of [['2026/03/20', null], ['2026/03/05', 20]] as const) {
+    setUp();
+    world.resources['/api/streak-data'] = { trainedDays: { [day]: ['Push'] } };
+    await open();
+    if (days === null) assert.ok(!text().includes("haven't trained"), text());
+    else assert.ok(text().includes(`You haven't trained for ${days} days.`), text());
+  }
 });

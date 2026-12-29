@@ -8,7 +8,7 @@ import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvide
 import { selectWorkouts } from '../../workouts/logging/journal-selectors';
 import { useHealthClock } from '../../health/data/HealthDataProvider';
 import type { ResourceSpec, WorkoutResources } from '../../workouts/data/WorkoutResources';
-import { breakDays, lastCompletedDay, trainedToday } from './after-break';
+import { breakDays, lastTrainedDay, trainedToday } from './after-break';
 import type { RecommendationModel } from './recommendation-model';
 import { trainingDaySpecs } from './training-days';
 
@@ -55,7 +55,7 @@ export function useAfterBreak(
     // The reads are asked once per change of day or of what is stale, not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [today, ...stale]);
-  const lastDay = lastCompletedDay({
+  const lastDay = lastTrainedDay({
     today,
     timezone,
     calendars: [
