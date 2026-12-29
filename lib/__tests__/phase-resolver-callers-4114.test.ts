@@ -40,6 +40,8 @@ const repo = {
   listBodyMetrics: vi.fn(async () => []),
   listFoodLogsSummary: vi.fn(async () => []),
   getWorkoutSessionsFrom: vi.fn(async () => []),
+  // #5196: the session up next, whose status is the program's.
+  getNextSession: vi.fn(async () => ({ upNextSessionId: 'ps-2' })),
 }
 let seq = 0
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: `u-${++seq}`, timezone: TZ } }) }))
@@ -118,22 +120,22 @@ describe('?tab=meta takes each session\'s phase status from the shared resolver 
       const body = await (await workoutData(new NextRequest('http://localhost/api/workout-data?tab=meta'))).json() as {
         phaseStatus: unknown; perSessionPhaseStatus: unknown[]
       }
-      // The oracle: the loop the route ran itself, and its leader.
+      // The oracle: the loop the route ran itself, and the status of the session up next (#5196).
       const program = state.program as never as { sessions: typeof SESSIONS; earlyDeloadWeekStart?: string }
       let oldPer: Array<{ sessionId: string; sessionName: string; phaseStatus: ReturnType<typeof buildAutomaticPhaseStatus> }> = []
-      let oldLeader: unknown = null
+      let upNextStatus: unknown = null
       if ((state.program as Row).phaseMode === 'automatic' && state.phases.length > 0) {
         const perWeek = getScheduledSessionsPerWeek(program as never) / Math.max(1, program.sessions.length)
         oldPer = program.sessions.map(s => ({ sessionId: s.id, sessionName: s.name,
           phaseStatus: buildAutomaticPhaseStatus(state.phases as never, state.counts.get(s.id) ?? 0, program, today, perWeek) }))
-        oldLeader = oldPer.reduce((best, curr) => curr.phaseStatus.completedCycles > best.phaseStatus.completedCycles ? curr : best).phaseStatus
+        upNextStatus = oldPer.find(p => p.sessionId === 'ps-2')!.phaseStatus
       }
       const same = JSON.stringify(body.perSessionPhaseStatus) === JSON.stringify(JSON.parse(JSON.stringify(oldPer)))
-        && JSON.stringify(body.phaseStatus) === JSON.stringify(JSON.parse(JSON.stringify(oldLeader)))
+        && JSON.stringify(body.phaseStatus) === JSON.stringify(JSON.parse(JSON.stringify(upNextStatus)))
       tally.meta++
       if (!same) tally.differences++
       expect(body.perSessionPhaseStatus).toEqual(JSON.parse(JSON.stringify(oldPer)))
-      expect(body.phaseStatus).toEqual(JSON.parse(JSON.stringify(oldLeader)))
+      expect(body.phaseStatus).toEqual(JSON.parse(JSON.stringify(upNextStatus)))
       expect(resolver.calls).toBe(oldPer.length)
       expect(reads.oldPhases + reads.oldCounts).toBe(0)
     })

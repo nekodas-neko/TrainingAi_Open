@@ -1264,7 +1264,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async deletePhaseSet(phaseSetId: string, userId: string): Promise<void> { return prog.deletePhaseSet(this.db, phaseSetId, userId) }
   async updateProgramPhaseSettings(programId: string, userId: string, settings: { phaseMode?: 'manual' | 'automatic' | 'ai_dynamic'; startedAt?: string | null; sessionsPerCycle?: number | null; phaseSetId?: string | null }): Promise<void> { return prog.updateProgramPhaseSettings(this.db, programId, userId, settings) }
   async countSessionsSinceStart(userId: string, programId: string): Promise<number> { return prog.countSessionsSinceStart(this.db, userId, programId) }
-  async countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean }): Promise<Map<string, number>> { return prog.countAllSessionsSinceStart(this.db, userId, programId, opts) }
+  async countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean; before?: Date }): Promise<Map<string, number>> { return prog.countAllSessionsSinceStart(this.db, userId, programId, opts) }
   async getProgramForLateLog(userId: string, programId: string) { return prog.getProgramForLateLog(this.db, userId, programId) }
   async autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void> { return prog.autoRecalibrateCycleAnchor(this.db, userId, programId) }
   async getActiveProgramWithPhases(userId: string) { return prog.getActiveProgramWithPhases(this.db, userId) }
@@ -2502,12 +2502,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   // ── Scheduling ─────────────────────────────────────────────────────────────
-  async getNextSession(userId: string, timezone = DEFAULT_TZ): Promise<NextSessionRecommendation> {
+  async getNextSession(userId: string, timezone = DEFAULT_TZ, activeProgram?: Program): Promise<NextSessionRecommendation> {
     const todayAest = todayInTz(timezone)
     // Fetched alongside the program rather than after it: the common path needs both, and the rest
     // choice gates everything below including the readiness/AI branch, which is the expensive one.
+    // A caller that has already read the active program hands it in, so it is not read twice (#5196).
     const [program, restChosen] = await Promise.all([
-      this.getActiveProgram(userId),
+      activeProgram ?? this.getActiveProgram(userId),
       this.isRestDayChosen(userId, todayAest),
     ])
     if (!program || !program.sessions.length) {
@@ -2523,16 +2524,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       reminderEnabled: schedule?.reminderEnabled ?? false,
       reminderTime: schedule?.reminderTime ?? null,
     }
-    // Spread into every recommendation this method returns directly. RV-82 adds the program so a
-    // caller need not run `getActiveProgram` — a fixed 5-query composite — a second time in the
-    // same request. Every return past this point is after the `!program` guard, so it is never
-    // null here.
-    //
-    // ⚠ The ai_dynamic branch returns the SCORER's object, not this one, so it attaches `program`
-    // itself. `program` is optional on the type, so TypeScript cannot catch a path that forgets —
-    // `next-session-carries-program.test.ts` covers every return instead.
-    const common = { ...reminders, program }
-
     // Fetch recent workout sessions with their program-session id and stored name: matched by id,
     // name as the fallback (issue 3665, `loggedAsSession`).
     // Only include sessions that have at least one logged exercise — orphaned sessions
@@ -2544,6 +2535,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       sessionName:      s.workoutSessions.sessionName,
       programSessionId: s.workoutSessions.programSessionId,
       phaseType:        s.workoutSessions.phaseType,
+      completedAt:      s.workoutSessions.completedAt,
     })
       .from(s.workoutSessions)
       .where(and(
@@ -2556,24 +2548,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .limit(30)
 
     const lastWs = recentWsWithName[0] ?? null
-
-    // Always show today's actual session first — overrides rest-day rules
-    if (lastWs && toAestDay(lastWs.startedAt, timezone) === todayAest) {
-      const todaySession = programSessionFor(lastWs, sessions)
-      if (todaySession) return { isRestDay: false, session: todaySession, reason: `Already trained: ${todaySession.name}`, ...common }
-    }
-
-    // BF-84 — a rest day the user CHOSE outranks every inference below it, because it is the one
-    // signal here that is a statement rather than a deduction. Before this, the choice lived only
-    // in a `localStorage` marker the client re-applied over this route's answer, so refetching
-    // `/api/next-session` reverted it and the second device never saw it at all.
-    //
-    // Deliberately AFTER the already-trained branch: logging a workout is a stronger statement than
-    // having said earlier that you would rest, and the row stays put so the choice is still there
-    // tomorrow if the session is later deleted.
-    if (restChosen) {
-      return { isRestDay: true, reason: 'Rest day — you chose to rest today', ...common }
-    }
 
     // Most-overdue session. Issue 3665: matched by `session_id` first, so a renamed session keeps
     // its history; the stored name is the fallback for a row with no id or one from another
@@ -2592,6 +2566,40 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (!bDate) return 1
       return aDate.getTime() - bDate.getTime()
     })[0]
+
+    // Spread into every recommendation this method returns directly. RV-82 adds the program so a
+    // caller need not run `getActiveProgram` — a fixed 5-query composite — a second time in the
+    // same request. Every return past this point is after the `!program` guard, so it is never
+    // null here.
+    //
+    // ⚠ The ai_dynamic branch returns the SCORER's object, not this one, so it attaches `program`
+    // itself. `program` is optional on the type, so TypeScript cannot catch a path that forgets —
+    // `next-session-carries-program.test.ts` covers every return instead.
+    //
+    // #5196: and, on an automatic program, which session is up (`upNextSessionId`). A branch that names a
+    // session of its own says so there.
+    const upNext = (id: string) => (program.phaseMode === 'automatic' ? { upNextSessionId: id } : {})
+    const common = { ...reminders, program, ...upNext(nextSession.id) }
+
+    // Always show today's actual session first — overrides rest-day rules
+    if (lastWs && toAestDay(lastWs.startedAt, timezone) === todayAest) {
+      const todaySession = programSessionFor(lastWs, sessions)
+      // #5196: a workout counts as today's from its first set. Until it is finished it is still the one up
+      // next, and the program's phase is the one it started on (`upNextOpenSince`).
+      if (todaySession) return { isRestDay: false, session: todaySession, reason: `Already trained: ${todaySession.name}`, ...common, ...(lastWs.completedAt || program.phaseMode !== 'automatic' ? {} : { upNextSessionId: todaySession.id, upNextOpenSince: lastWs.startedAt }) }
+    }
+
+    // BF-84 — a rest day the user CHOSE outranks every inference below it, because it is the one
+    // signal here that is a statement rather than a deduction. Before this, the choice lived only
+    // in a `localStorage` marker the client re-applied over this route's answer, so refetching
+    // `/api/next-session` reverted it and the second device never saw it at all.
+    //
+    // Deliberately AFTER the already-trained branch: logging a workout is a stronger statement than
+    // having said earlier that you would rest, and the row stays put so the choice is still there
+    // tomorrow if the session is later deleted.
+    if (restChosen) {
+      return { isRestDay: true, reason: 'Rest day — you chose to rest today', ...common }
+    }
 
     // ── AI Dynamic mode ────────────────────────────────────────────────────────
     if (program.phaseMode === 'ai_dynamic') {
@@ -2761,7 +2769,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       } else if (todayEntry.sessionId) {
         const pinned = sessions.find(sess => sess.id === todayEntry.sessionId)
         return pinned
-          ? { isRestDay: false, session: pinned, reason: `Scheduled: ${pinned.name}`, ...common }
+          ? { isRestDay: false, session: pinned, reason: `Scheduled: ${pinned.name}`, ...common, ...upNext(pinned.id) }
           : { isRestDay: false, session: nextSession, reason: `Scheduled day — rotate: ${nextSession.name}`, ...common }
       }
       return { isRestDay: false, session: nextSession, reason: `Scheduled day — rotate: ${nextSession.name}`, ...common }

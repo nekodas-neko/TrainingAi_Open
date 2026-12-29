@@ -158,12 +158,13 @@ describe('session counts (#4329)', () => {
       { sessionId: 'push-id', sessionName: 'push', count: 1 },
       { sessionId: null, sessionName: 'pull', count: 1 },
     ]
-    const counts = foldSessionCounts(live, groups)
+    const removed = new Set(['old-pull'])
+    const counts = foldSessionCounts(live, removed, groups)
     expect(counts.get('new-pull')).toBe(3)
     expect(counts.get('push-id')).toBe(1)
     // The same answer rotation gives, row by row.
     for (const g of groups) {
-      expect(programSessionFor({ programSessionId: g.sessionId, sessionName: g.sessionName }, live)).toBeDefined()
+      expect(programSessionFor({ programSessionId: g.sessionId, sessionName: g.sessionName }, live, removed)).toBeDefined()
     }
   })
 })

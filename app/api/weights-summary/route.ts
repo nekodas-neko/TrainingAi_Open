@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { DEFAULT_TZ, toAestDay } from "@trainingai/shared/date-utils";
-import { getCurrentPhase } from "@trainingai/shared/phase-engine";
+import { readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
 import { withNoStore } from '@/lib/api/no-store'
 
 export interface ExerciseSummary {
@@ -76,20 +76,10 @@ async function getHandler(_req: NextRequest) {
     }
   }
 
-  // Phase info for automatic-phase programs
-  let phaseName: string | null = null;
-  let cycleLabel: string | null = null;
-  if (program?.phaseMode === 'automatic' && program.sessionsPerCycle && program.sessionsPerCycle >= 1) {
-    const [phases, sessionsCount] = await Promise.all([
-      repo.listProgramPhases(userId, program.id),
-      repo.countSessionsSinceStart(userId, program.id),
-    ]);
-    if (phases.length > 0) {
-      const result = getCurrentPhase(phases, program.sessionsPerCycle, sessionsCount);
-      phaseName = result.phase.name;
-      cycleLabel = `C${result.cycleInPhase}/${result.totalPhaseCycles}`;
-    }
-  }
+  // Phase info for automatic-phase programs: that of the session up next (#5196).
+  const phaseNow = program ? await readProgramPhaseNow(repo, userId, program, tz) : null;
+  const phaseName = phaseNow?.status.phase.name ?? null;
+  const cycleLabel = phaseNow ? `C${phaseNow.status.cycleInPhase}/${phaseNow.status.totalPhaseCycles}` : null;
 
   return NextResponse.json({ exercises, canonical, phaseName, cycleLabel }, { headers: { "Cache-Control": "private, no-store" } });
 }

@@ -30,6 +30,8 @@ const getBodyFatCalibration = vi.fn(async (_u: string) => null as Row | null)
 const getLatestMeasuredRmr = vi.fn(async (_u: string) => null as Row | null)
 const listProgramPhases = vi.fn(async () => [] as Row[])
 const countSessionsSinceStart = vi.fn(async () => 0)
+const getProgramPhaseState = vi.fn(async () => ({ phases: [] as Row[], sessionCounts: new Map<string, number>() }))
+const getNextSession = vi.fn(async () => ({} as Row))
 const createGoalRecommendation = vi.fn(async (_u: string, _d: Row) => ({ id: 'rec-1' }))
 /** The route must never call this; every case below can assert it. */
 const generateObject = vi.fn(async (_o: unknown) => ({ object: {} }))
@@ -44,7 +46,7 @@ vi.mock('@/lib/data', () => {
     getUserById, listBodyMetrics, getWorkoutSessionsFrom,
     listRecentPersonalRecords, getUserGoals, getNutritionTargets, getActiveProgram, listActivityLogs,
     getBodyFatCalibration, getLatestMeasuredRmr, listProgramPhases,
-    countSessionsSinceStart, createGoalRecommendation,
+    countSessionsSinceStart, createGoalRecommendation, getProgramPhaseState, getNextSession,
   })
   return { getRepository: repo, getRepositoryAsync: repo }
 })
@@ -329,5 +331,23 @@ describe('POST /api/nutrition-goals/recommend — the steps it quotes (#3134)', 
     expect(res.status).toBe(200)
     // (6000 + 4000 + 8000) / 2, not the device-only 7,000.
     expect(JSON.stringify(createGoalRecommendation.mock.calls)).toContain('Average daily steps: 9,000.')
+  })
+})
+
+// #5196: the explanation names the phase of the session up next, not the one all workouts together reach.
+describe('POST /api/nutrition-goals/recommend — the phase of an automatic program (#5196)', () => {
+  it('is that of the session up next', async () => {
+    const sessions = [{ id: 'push', name: 'Push', position: 0 }, { id: 'pull', name: 'Pull', position: 1 }]
+    getActiveProgram.mockResolvedValue({ id: 'p1', name: 'Block', phaseMode: 'automatic', sessionsPerCycle: 2, sessions } as never)
+    const phases = [
+      { id: 'a', phaseSetId: 's', position: 0, name: 'Build', durationCycles: 2, phaseType: 'normal' },
+      { id: 'b', phaseSetId: 's', position: 1, name: 'Deload', durationCycles: 1, phaseType: 'deload' },
+    ]
+    listProgramPhases.mockResolvedValue(phases)
+    countSessionsSinceStart.mockResolvedValue(0)
+    getProgramPhaseState.mockResolvedValue({ phases, sessionCounts: new Map([['pull', 2]]) })
+    getNextSession.mockResolvedValue({ upNextSessionId: 'pull' })
+    const body = await (await post()).json()
+    expect(body.reasoning).toContain('phase is a deload phase')
   })
 })

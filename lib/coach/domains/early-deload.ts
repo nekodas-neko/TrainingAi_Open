@@ -4,6 +4,7 @@ import * as s from '@/lib/data/postgres/schema'
 import { notEmptiedWorkoutSql } from '@/lib/data/postgres/emptied-workout'
 import { aestMidnight, DEFAULT_TZ, toAestDay } from '@trainingai/shared/date-utils'
 import { countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
+import { readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
 import { DELETED_PROGRAM_UNDO, undoRefused } from './types'
 import { deletedProgramUndos } from './program-phase'
 import { drawnForAnotherProgram } from './drawn-program'
@@ -38,6 +39,7 @@ interface DeloadState {
   phaseMode: string
   earlyDeloadWeekStart: string | null
   sessionsPerCycle: number | null
+  phaseSetId: string | null
   sessionsThisCycle: number
   /** Sessions logged today — the rows `confirmEarlyDeload` flags, and the ones undo must restore. */
   todaySessionIds: string[]
@@ -63,6 +65,7 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
       phaseMode: s.programs.phaseMode,
       earlyDeloadWeekStart: s.programs.earlyDeloadWeekStart,
       sessionsPerCycle: s.programs.sessionsPerCycle,
+      phaseSetId: s.programs.phaseSetId,
     })
     .from(s.programs)
     .where(and(
@@ -89,6 +92,7 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
     phaseMode: program.phaseMode,
     earlyDeloadWeekStart: program.earlyDeloadWeekStart ?? null,
     sessionsPerCycle: program.sessionsPerCycle,
+    phaseSetId: program.phaseSetId,
     sessionsThisCycle: await countSessionsSinceStart(db, userId, program.id),
     todaySessionIds: todayRows.map(r => r.id),
     todayEmptiedIds: todayRows.filter(r => !r.holds).map(r => r.id),
@@ -187,9 +191,17 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
       if (change?.to === true) {
         // Measured, not described. Sessions per cycle is the denominator the phase engine uses;
         // how far in the user already is says exactly how early this is.
-        const per = state.sessionsPerCycle ?? 0
+        // An automatic program's cycle is each of its sessions once (#5196), the count its screens show.
+        let per = state.sessionsPerCycle ?? 0
+        let counted = state.sessionsThisCycle
+        if (state.phaseMode === 'automatic' && state.phaseSetId) {
+          const repo = await (await import('@/lib/data')).getRepository()
+          const program = await repo.getActiveProgram(userId)
+          const now = program ? await readProgramPhaseNow(repo, userId, program, timezone) : null
+          if (now) ({ sessionsPerCycle: per, sessionsCounted: counted } = now)
+        }
         if (per > 0) {
-          const into = state.sessionsThisCycle % per
+          const into = counted % per
           const remaining = per - into
           consequences.push({
             kind: 'info',
