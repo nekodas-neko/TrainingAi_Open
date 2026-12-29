@@ -24,6 +24,7 @@ import { StartWorkoutCountdown } from "./start-workout-countdown";
 import { useTransitionRouter } from "@/lib/view-transition";
 import { useUserTimezone } from "@/components/shell/user-timezone-provider";
 import { formatInTimeZone } from "date-fns-tz";
+import { BETWEEN_BLOCKS_LABEL } from "@trainingai/shared/ai-periodization/status-labels";
 
 const ExerciseStatsSheet = dynamic(
   () => import("./exercise-stats-sheet").then((m) => ({ default: m.ExerciseStatsSheet })),
@@ -193,7 +194,9 @@ export function PreWorkoutScreen({
           <p className="text-sm text-muted-foreground">{today}</p>
           {phaseStatus && !phaseStatus.isDeloadActive && (
             <p className="text-xs text-muted-foreground">
-              {phaseStatus.openEnded
+              {phaseStatus.blockComplete
+                ? BETWEEN_BLOCKS_LABEL
+                : phaseStatus.openEnded
                 ? `${phaseStatus.phase.name} · Session ${phaseStatus.phaseSessionNumber}`
                 : `${phaseStatus.phase.name} · Cycle ${phaseStatus.cycleInPhase}/${phaseStatus.totalPhaseCycles}`}
             </p>
@@ -223,7 +226,7 @@ export function PreWorkoutScreen({
             ? phaseStatus.openEnded
               ? `Deload — ${phaseStatus.phase.name} · Session ${phaseStatus.phaseSessionNumber}`
               : `Deload — ${phaseStatus.phase.name} · Cycle ${phaseStatus.cycleInPhase} of ${phaseStatus.totalPhaseCycles}`
-            : `Recovery Week — Fatigue detected · ${phaseStatus.phase.name} paused`}
+            : `Recovery Week — Fatigue detected · ${phaseStatus.blockComplete ? BETWEEN_BLOCKS_LABEL : `${phaseStatus.phase.name} paused`}`}
         </div>
       )}
 

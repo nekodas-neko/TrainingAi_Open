@@ -215,6 +215,7 @@ export class WorkoutResources {
             '/api/workout-data',
             '/api/ai-periodization',
             '/api/next-session',
+            '/api/program-week',
             '/api/phase-sets',
           ]);
         }

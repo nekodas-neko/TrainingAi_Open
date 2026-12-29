@@ -79,6 +79,19 @@ export interface AutomaticPhaseStatus {
   isBaseline: boolean
 }
 
+/**
+ * #5196: what an automatic program trains on between blocks: ordinary sessions, never the deload, testing or
+ * peak phase it may have just finished. The last phase stands only if it is an ordinary or accessory one (the
+ * built-in sets end in their open-ended Accessory phase); otherwise the first such phase. A phase of no
+ * length counts too. `phases` are in position order.
+ */
+function betweenBlocksPhase(phases: ProgramPhase[]): ProgramPhase {
+  const ordinary = (p: ProgramPhase) => p.phaseType === 'normal' || p.phaseType === 'accessory'
+  const last = phases[phases.length - 1]
+  if (ordinary(last)) return last
+  return phases.find(ordinary) ?? phases.find(p => p.phaseType !== 'deload') ?? last
+}
+
 // Builds the PhaseStatus shape shared by workout-data's per-session-summary loop
 // and its per-session-detail branch (previously duplicated inline in both places —
 // also reused by the daily digest for "today's trained session type").
@@ -90,18 +103,19 @@ export function buildAutomaticPhaseStatus(
   sessionPerWeek: number,
 ): AutomaticPhaseStatus {
   const result = getCurrentPhase(phases, 1, sessionsLoggedSinceStart)
+  const phase = result.blockComplete ? betweenBlocksPhase(phases) : result.phase
   return {
-    phase: result.phase,
-    cycleInPhase: result.cycleInPhase,
-    totalPhaseCycles: result.totalPhaseCycles,
+    phase,
+    cycleInPhase: result.blockComplete ? phase.durationCycles : result.cycleInPhase,
+    totalPhaseCycles: result.blockComplete ? phase.durationCycles : result.totalPhaseCycles,
     completedCycles: result.completedCycles,
     totalProgramCycles: result.totalProgramCycles,
     sessionsPerCycle: 1,
     sessionsInCurrentCycle: 0,
     blockComplete: result.blockComplete,
     approxWeeksRemaining: sessionPerWeek > 0 ? result.approxWeeksRemaining(sessionPerWeek) : null,
-    isDeloadActive: isDeloadActive(result.phase, program, todayStr),
-    isBaseline: result.phase.phaseType === 'baseline',
+    isDeloadActive: isDeloadActive(phase, program, todayStr),
+    isBaseline: phase.phaseType === 'baseline',
   }
 }
 

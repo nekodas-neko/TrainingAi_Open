@@ -1064,15 +1064,9 @@ export async function countSessionsSinceStart(db: Db, userId: string, programId:
 // phase (a deload trained before "Recalculate" stored as a full workout); it counts them all instead.
 export async function countAllSessionsSinceStart(
   db: Db, userId: string, programId: string,
-  { includeDeleted = false, before }: { includeDeleted?: boolean; before?: Date } = {},
+  opts: { includeDeleted?: boolean; before?: Date } = {},
 ): Promise<Map<string, number>> {
-  const [prog] = await db
-    .select({ cycleAnchorAt: s.programs.cycleAnchorAt, startedAt: s.programs.startedAt })
-    .from(s.programs)
-    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), includeDeleted ? undefined : isNull(s.programs.deletedAt)))
-
   const { live, removedIds } = await programSessionsForCount(db, programId)
-
   const sessionNameLower = sql<string>`lower(${s.workoutSessions.sessionName})`
   const rows = await db
     .select({
@@ -1081,19 +1075,55 @@ export async function countAllSessionsSinceStart(
       count: sql<number>`count(*)::int`,
     })
     .from(s.workoutSessions)
-    .where(and(
-      eq(s.workoutSessions.userId, userId),
-      eq(s.workoutSessions.isEarlyDeload, false),
-      isNull(s.workoutSessions.deletedAt),
-      sql.raw(notEmptiedWorkoutSql()),
-      sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
-      sql`${s.workoutSessions.startedAt} > coalesce(${prog?.cycleAnchorAt ?? null}, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz)`,
-      before ? sql`(${s.workoutSessions.startedAt} < ${before.toISOString()}::timestamptz
-        OR ${before.toISOString()}::timestamptz <= coalesce(${prog?.cycleAnchorAt?.toISOString() ?? null}::timestamptz, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz))` : undefined,
-    ))
+    .where(await countedWorkouts(db, userId, programId, opts))
     .groupBy(s.workoutSessions.programSessionId, sessionNameLower)
 
   return foldSessionCounts(live, removedIds, rows)
+}
+
+/** Which workouts a program's cycle counts are made of (see the notes above). */
+async function countedWorkouts(
+  db: Db, userId: string, programId: string,
+  { includeDeleted = false, before }: { includeDeleted?: boolean; before?: Date },
+) {
+  const [prog] = await db
+    .select({ cycleAnchorAt: s.programs.cycleAnchorAt, startedAt: s.programs.startedAt })
+    .from(s.programs)
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), includeDeleted ? undefined : isNull(s.programs.deletedAt)))
+
+  return and(
+    eq(s.workoutSessions.userId, userId),
+    eq(s.workoutSessions.isEarlyDeload, false),
+    isNull(s.workoutSessions.deletedAt),
+    sql.raw(notEmptiedWorkoutSql()),
+    sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
+    sql`${s.workoutSessions.startedAt} > coalesce(${prog?.cycleAnchorAt ?? null}, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz)`,
+    before ? sql`(${s.workoutSessions.startedAt} < ${before.toISOString()}::timestamptz
+      OR ${before.toISOString()}::timestamptz <= coalesce(${prog?.cycleAnchorAt?.toISOString() ?? null}::timestamptz, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz))` : undefined,
+  )
+}
+
+/**
+ * #5196: the same workouts one by one, each with its session and start, for the question a count cannot
+ * answer: whether every session being trained has finished the block (`blockFinished`).
+ */
+export async function listCountedWorkouts(
+  db: Db, userId: string, programId: string, opts: { before?: Date } = {},
+): Promise<{ sessionId: string; startedAt: Date }[]> {
+  const { live, removedIds } = await programSessionsForCount(db, programId)
+  const rows = await db
+    .select({
+      sessionId: s.workoutSessions.programSessionId,
+      sessionName: s.workoutSessions.sessionName,
+      startedAt: s.workoutSessions.startedAt,
+    })
+    .from(s.workoutSessions)
+    .where(await countedWorkouts(db, userId, programId, opts))
+
+  return rows.flatMap(r => {
+    const id = programSessionFor({ programSessionId: r.sessionId, sessionName: r.sessionName.toLowerCase() }, live, removedIds)?.id
+    return id ? [{ sessionId: id, startedAt: r.startedAt }] : []
+  })
 }
 
 /** One group of completed workouts: the program-session id they carry (null on legacy and APK-sync rows), the lower-cased name, how many. */
@@ -1197,6 +1227,34 @@ export async function autoRecalibrateCycleAnchor(db: Db, userId: string, program
   await db.update(s.programs)
     .set({ cycleAnchorAt: anchor, startedAt: toAestDateStr(anchor) })
     .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+}
+
+/** #5196: the block's start as it is now, to the millisecond; what `startNewBlock` is later told it saw. */
+export async function getCycleAnchor(db: Db, userId: string, programId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ cycleAnchorAt: s.programs.cycleAnchorAt })
+    .from(s.programs)
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+  return row?.cycleAnchorAt?.toISOString() ?? null
+}
+
+/**
+ * #5196: starts an automatic program's block again from `at`. Only the anchor moves: workouts, weights and
+ * records stay. Written only while the anchor is still the one the caller saw, so a double tap, a retry or a
+ * second phone cannot move it twice. False when nothing was written.
+ */
+export async function startNewBlock(
+  db: Db, userId: string, programId: string, seenAnchor: string | null, at: Date,
+): Promise<boolean> {
+  const rows = await db.update(s.programs)
+    .set({ cycleAnchorAt: at })
+    .where(and(
+      eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt),
+      eq(s.programs.phaseMode, 'automatic'),
+      sql`date_trunc('milliseconds', ${s.programs.cycleAnchorAt}) IS NOT DISTINCT FROM ${seenAnchor}::timestamptz`,
+    ))
+    .returning({ id: s.programs.id })
+  return rows.length > 0
 }
 
 export async function getActiveProgramWithPhases(db: Db, userId: string) {

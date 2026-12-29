@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { DEFAULT_TZ, toAestDay } from "@trainingai/shared/date-utils";
 import { readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
+import { BETWEEN_BLOCKS_LABEL } from '@trainingai/shared/ai-periodization/status-labels'
 import { withNoStore } from '@/lib/api/no-store'
 
 export interface ExerciseSummary {
@@ -78,8 +79,8 @@ async function getHandler(_req: NextRequest) {
 
   // Phase info for automatic-phase programs: that of the session up next (#5196).
   const phaseNow = program ? await readProgramPhaseNow(repo, userId, program, tz) : null;
-  const phaseName = phaseNow?.status.phase.name ?? null;
-  const cycleLabel = phaseNow ? `C${phaseNow.status.cycleInPhase}/${phaseNow.status.totalPhaseCycles}` : null;
+  const phaseName = !phaseNow ? null : phaseNow.status.blockComplete ? BETWEEN_BLOCKS_LABEL : phaseNow.status.phase.name;
+  const cycleLabel = phaseNow && !phaseNow.status.blockComplete ? `C${phaseNow.status.cycleInPhase}/${phaseNow.status.totalPhaseCycles}` : null;
 
   return NextResponse.json({ exercises, canonical, phaseName, cycleLabel }, { headers: { "Cache-Control": "private, no-store" } });
 }

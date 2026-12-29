@@ -1,4 +1,4 @@
-import { storedPhaseName } from '@trainingai/shared/ai-periodization/status-labels';
+import { BETWEEN_BLOCKS_LABEL, storedPhaseName } from '@trainingai/shared/ai-periodization/status-labels';
 import { z } from 'zod';
 import { plural } from '@trainingai/shared/format/plural';
 import { formatKg } from '@trainingai/shared/format/units';
@@ -199,7 +199,7 @@ export function programTile(
 ): { label: string; value: string } {
   if (program?.mode === 'cycle') {
     return {
-      label: program.blockComplete ? 'New block?' : (program.phaseName ? storedPhaseName(program.phaseName) : 'Cycle'),
+      label: program.blockComplete ? BETWEEN_BLOCKS_LABEL : (program.phaseName ? storedPhaseName(program.phaseName) : 'Cycle'),
       value: `${program.cycleCurrent ?? '—'}/${program.cycleTotal ?? '—'}`,
     };
   }

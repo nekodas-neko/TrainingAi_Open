@@ -1,4 +1,4 @@
-import { storedPhaseName } from '@trainingai/shared/ai-periodization/status-labels';
+import { BETWEEN_BLOCKS_LABEL, storedPhaseName } from '@trainingai/shared/ai-periodization/status-labels';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
 import { daysBetweenDateStrs, isCalendarDate, toAestDay } from '@trainingai/shared/date-utils';
 import type { DeloadReasonInput, DeloadStrength } from '@trainingai/shared/ai-periodization/deload-reasons';
@@ -434,8 +434,13 @@ export function buildCatalog(
         throw new Error('An exercise belongs to a different session.');
       }
       unique(exercises.map((value) => value.id));
+      const betweenBlocks = data.phaseStatus != null && object(data.phaseStatus).blockComplete === true;
       const phase =
-        data.phaseStatus == null ? null : storedPhaseName(text(object(object(data.phaseStatus).phase).name));
+        data.phaseStatus == null
+          ? null
+          : betweenBlocks
+            ? BETWEEN_BLOCKS_LABEL
+            : storedPhaseName(text(object(object(data.phaseStatus).phase).name));
       const phaseStatus = data.phaseStatus == null ? null : object(data.phaseStatus);
       const phaseDetail = !phaseStatus
         ? null
@@ -443,7 +448,9 @@ export function buildCatalog(
           ? object(phaseStatus.phase).phaseType === 'deload'
             ? 'Deload week'
             : 'Recovery week'
-          : phaseStatus.openEnded &&
+          : betweenBlocks
+            ? phase
+            : phaseStatus.openEnded &&
               typeof phaseStatus.weekNumber === 'number' &&
               typeof phaseStatus.windowWeeks === 'number'
             ? `${phase} · week ${phaseStatus.weekNumber} of ${phaseStatus.windowWeeks}`

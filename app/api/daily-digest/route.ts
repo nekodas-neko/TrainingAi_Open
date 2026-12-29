@@ -175,7 +175,8 @@ export async function POST(_req: Request) {
         program, todayStr: todayIso, allPhases: phases,
         thisSessionCount: sessionCounts.get(programSession.id) ?? 0, periodization: null,
       }).phaseStatus
-      if (status) {
+      // #5196: between blocks there is no phase to count through.
+      if (status && !status.blockComplete) {
         facts.phase = { name: status.phase.name, cycleInPhase: status.cycleInPhase, totalPhaseCycles: status.totalPhaseCycles }
       }
     }

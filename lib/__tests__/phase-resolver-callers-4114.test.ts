@@ -85,6 +85,7 @@ function oldDigestPhaseSentence(): string | null {
   const programSession = program.sessions.find(s => s.name === 'Pull')!
   const perWeek = getScheduledSessionsPerWeek(program as never) / Math.max(1, program.sessions.length)
   const st = buildAutomaticPhaseStatus(state.phases as never, state.counts.get(programSession.id) ?? 0, program, today, perWeek)
+  if (st.blockComplete) return null // #5196: no phase to count through between blocks.
   const text = buildDailyDigestText({ training: null, prs: [], nutrition: null, steps: null, checkin: null,
     phase: { name: st.phase.name, cycleInPhase: st.cycleInPhase, totalPhaseCycles: st.totalPhaseCycles } })
   return text.replace('Today was a rest day, with no training logged. ', '')

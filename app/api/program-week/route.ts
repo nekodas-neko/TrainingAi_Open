@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { PostgresWorkoutRepository } from '@/lib/data/postgres/adapter'
-import { readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
+import { newBlockDue, readProgramPhaseNow } from '@trainingai/shared/workout/program-phase-now'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { withNoStore } from '@/lib/api/no-store'
 
@@ -18,6 +18,8 @@ async function getHandler() {
   if (!program) return NextResponse.json({ mode: null, programName: null }, cacheHeaders)
 
   // #5196: the phase of the session up next, as the workout screen shows it.
+  // The anchor is read first: one that moves while the phase is worked out makes the tap be refused.
+  const anchor = program.phaseMode === 'automatic' ? await repo.getCycleAnchor(userId, program.id) : null
   const now = await readProgramPhaseNow(repo, userId, program, session.user.timezone ?? DEFAULT_TZ)
   if (now) {
     const { status } = now
@@ -31,6 +33,10 @@ async function getHandler() {
       // For the Deload preview Trial: the position in sessions, and how many make a cycle. Older phones ignore the second.
       sessionsCount: now.sessionsCounted,
       sessionsPerCycle: now.sessionsPerCycle,
+      // #5196: present only while a new block can be started. A phone shows its button for this alone.
+      ...(await newBlockDue(repo, userId, program.id, now, new Date())
+        ? { newBlock: { programId: program.id, anchor, phaseName: now.firstPhaseName } }
+        : {}),
     }, cacheHeaders)
   }
 
