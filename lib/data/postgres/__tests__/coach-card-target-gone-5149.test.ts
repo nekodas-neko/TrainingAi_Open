@@ -164,6 +164,8 @@ describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () =>
   })
 
   describe.each([['program_phase', PHASE], ['early_deload', DELOAD]] as const)('a %s card', (domain, changes) => {
+    // #5301: an automatic program refuses the phase card's sessions per cycle; the early deload needs one.
+    const mode = domain === 'program_phase' ? 'manual' : 'automatic'
     const swapPrograms = async () => {
       const drawn = await program('Q5149 drawn')
       await pool.query(`UPDATE programs SET is_active = false, deleted_at = now() WHERE id = $1`, [drawn.id])
@@ -182,13 +184,13 @@ describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () =>
     })
 
     it('drawn for the active program applies to it', async () => {
-      const { id } = await program('Q5149')
+      const { id } = await program('Q5149', { mode })
       expect((await look(patchOf(domain, id, [...changes]))).refusal).toBeUndefined()
       expect(await run({ domain, targetId: id, changes: [...changes] } as never)).toMatchObject({ ok: true })
     })
 
     it('for a program deleted with none active is not found in preview', async () => {
-      const { id } = await program('Q5149')
+      const { id } = await program('Q5149', { mode })
       await pool.query(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [id])
       expect(await look(patchOf(domain, id, [...changes]))).toMatchObject(GONE)
       expect(await routeStatus(patchOf(domain, id, [...changes]))).toBe(404)
@@ -207,7 +209,7 @@ describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () =>
       ['no stored card', null, false],
       ["only another account's card", 'theirs', false],
     ])('without the id, with %s', async (_n, at, applies) => {
-      await program('Q5149')
+      await program('Q5149', { mode })
       if (at === 'theirs') await storeCard('2026-03-01T00:00:00Z', OTHER)
       else if (at) await storeCard(at)
       const patch = { domain, targetId: null, changes: [...changes] }

@@ -127,6 +127,11 @@ describe.skipIf(!canRun)("undo takes its domain's lock (#4082 review)", () => {
     (await pool.query(`SELECT id, undone_at FROM coach_changes WHERE user_id = $1 AND domain = $2 ORDER BY applied_at`, [U, domain])).rows
 
   describe.each(cases)('$domain', c => {
+    // #5301: an automatic program refuses sessions per cycle; the early deload needs an automatic one.
+    beforeEach(async () => {
+      if (c.domain === 'program_phase') await pool.query(`UPDATE programs SET phase_mode = 'manual' WHERE id = $1`, [ids.program])
+    })
+
     it('an undo behind a writer that holds the domain lock answers busy past the wait, restores nothing, reports once; after release it undoes', async () => {
       const applied = await run(c.domain, c.target(), c.changes())
       expect(applied).toMatchObject({ ok: true })
