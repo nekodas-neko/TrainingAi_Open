@@ -73,9 +73,11 @@ jobs:
   # signed with (#5139, as native-release.yml since #3947):
   #   android  installs, tests and builds. No secret. Its APKs carry only Gradle's per-runner debug
   #            signature.
-  #   sign     published runs only (push and release calls): a fresh runner that signs those exact
-  #            files and checks the certificate. Checks out and installs nothing.
-  #   publish  the only job with a write token.
+  #   sign     published runs only (push and release calls): a fresh runner that reads the package
+  #            and version code of those exact files before the key is used, signs them and checks
+  #            the certificate. Checks out and installs nothing.
+  #   publish  the only job with a write token. It compares the signed files' SHA-256 from `sign`
+  #            before it touches a release.
   # lib/__tests__/signing-jobs-workflows.test.ts pins that.
   android:
     name: Android (Kotlin tests + debug APK)
@@ -231,6 +233,9 @@ jobs:
     timeout-minutes: 10
     # No token use at all: the artifacts are this run's own.
     permissions: {}
+    outputs:
+      apk_sha256: ${{ steps.signed.outputs.sha256 }}
+      dev_apk_sha256: ${{ steps.signed.outputs.dev_sha256 }}
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
@@ -256,6 +261,37 @@ jobs:
           BT="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -V | tail -1)"
           [ -x "$BT/apksigner" ] || { echo "::error::apksigner is not on this runner."; exit 1; }
           echo "BT=$BT" >> "$GITHUB_ENV"
+
+      # Read from the files themselves. This job has no checkout, so it cannot redo build.gradle's
+      # formula; it holds the code to what the schemes can make. The formula (major × 1,000,000 +
+      # minor × 1,000 + patch) starts at 1,000,000, and nothing real reaches 4,000,000: the native
+      # app's codes are below 3,000,500 (docs/runbooks/native-switch-over.md). A larger code would
+      # block every later build. A rollback's code must be the number typed at dispatch.
+      - name: Check the packages and version codes before signing
+        env:
+          DISPATCHED_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          check() {
+            local badging pkg code
+            badging="$("$BT/aapt2" dump badging "$RUNNER_TEMP/unsigned/$1")" || {
+              echo "::error::aapt2 could not read $1. Nothing was signed."; exit 1; }
+            pkg="$(sed -nE "s/^package: name='([^']+)'.*/\1/p" <<< "$badging")"
+            code="$(sed -nE "s/^package: .* versionCode='([0-9]+)'.*/\1/p" <<< "$badging")"
+            [ "$pkg" = "$2" ] || { echo "::error::$1's package is '$pkg', not $2. Nothing was signed."; exit 1; }
+            if ! [[ "$code" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$code" -gt 3999999 ]; then
+              echo "::error::$1's version code is '$code', not a whole number up to 3999999. Nothing was signed."
+              exit 1
+            fi
+            if [ -n "$DISPATCHED_CODE" ]; then
+              [ "$code" = "$DISPATCHED_CODE" ] || { echo "::error::$1's version code is $code, not the dispatched $DISPATCHED_CODE. Nothing was signed."; exit 1; }
+            elif [ "$code" -lt 1000000 ]; then
+              echo "::error::$1's version code is $code, below 1000000. Nothing was signed."
+              exit 1
+            fi
+          }
+          check app-debug.apk com.trainingai.app
+          check app-dev-debug.apk com.trainingai.app.dev
 
       - name: Use the runner's Java 21
         run: |
@@ -322,6 +358,16 @@ jobs:
             echo "$apk is signed by $got, the installed app's certificate."
           done
 
+      # The publish job uploads the files with these digests and no others.
+      - name: Record the signed APKs' digests
+        id: signed
+        run: |
+          set -euo pipefail
+          SUM="$(sha256sum "$RUNNER_TEMP/signed/app-debug.apk")"
+          DEV_SUM="$(sha256sum "$RUNNER_TEMP/signed/app-dev-debug.apk")"
+          echo "sha256=${SUM%% *}" >> "$GITHUB_OUTPUT"
+          echo "dev_sha256=${DEV_SUM%% *}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: app-debug-apk
@@ -355,6 +401,25 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           name: app-dev-debug-apk
+
+      # Before any release is changed, so a refusal leaves the last good builds there. Every publish
+      # step below uploads one of these two files.
+      - name: Check the APKs are the ones the sign job signed
+        env:
+          EXPECTED_SIGNED_SHA256: ${{ needs.sign.outputs.apk_sha256 }}
+          EXPECTED_SIGNED_DEV_SHA256: ${{ needs.sign.outputs.dev_apk_sha256 }}
+        run: |
+          set -euo pipefail
+          check() {
+            local sum
+            sum="$(sha256sum "$1")"
+            if [ -z "$2" ] || [ "${sum%% *}" != "$2" ]; then
+              echo "::error::The downloaded $1 is not the one the sign job signed (SHA-256 ${sum%% *}, expected '$2'). Nothing is published."
+              exit 1
+            fi
+          }
+          check app-debug.apk "$EXPECTED_SIGNED_SHA256"
+          check app-dev-debug.apk "$EXPECTED_SIGNED_DEV_SHA256"
 
       # On merge to main only (not PRs): publish the freshly-built APK to a single
       # rolling "apk-latest" release so there's always one stable, non-expiring

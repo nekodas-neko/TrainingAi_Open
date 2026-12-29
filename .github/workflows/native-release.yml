@@ -16,11 +16,12 @@ name: Native release build
 # THREE JOBS, so that no code run by the build shares a machine with the key (#3947):
 #   build    installs, builds and checks the manifest. No secret. Hands over an APK carrying only
 #            the template's debug signature, and its SHA-256.
-#   sign     a fresh runner. Signs that exact file, reads the certificate back, and only then, with
+#   sign     a fresh runner. Reads the package and version code of that exact file before the key
+#            is used, signs it, reads the certificate back, and only then, with
 #            the key deleted, checks out this workflow's own commit of main to run the full check.
 #            Installs nothing. The checks stay in this job so that a signed APK is never uploaded
 #            before it has passed them.
-#   publish  as below, only when asked.
+#   publish  as below, only when asked. It first compares the signed APK's SHA-256 from `sign`.
 #
 # The APK is kept as a 14-day WORKFLOW ARTIFACT. By default nothing is published, and this
 # workflow never touches `apk-latest`: lib/github-release.ts offers the first `.apk` there to the
@@ -316,6 +317,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    outputs:
+      apk_sha256: ${{ steps.signed.outputs.sha256 }}
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
@@ -335,6 +338,25 @@ jobs:
           BT="$ANDROID_HOME/build-tools/$(/usr/bin/find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | /usr/bin/sort -V | /usr/bin/tail -1)"
           [ -x "$BT/apksigner" ] || { echo "::error::apksigner is not on this runner."; exit 1; }
           echo "BT=$BT" >> "$GITHUB_ENV"
+
+      # Read from the file itself, and held to the number typed at dispatch, not to the build job's
+      # report. The ceiling: releases are 2,000,000 + minor × 1,000 + patch and a rollback adds 500
+      # (docs/runbooks/native-switch-over.md), so nothing real reaches 4,000,000, and a larger code
+      # would block every later build.
+      - name: Check the package and version code before signing
+        env:
+          DISPATCHED_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          BADGING="$("$BT/aapt2" dump badging "$RUNNER_TEMP/unsigned/app-release.apk")" || {
+            echo "::error::aapt2 could not read the APK. Nothing was signed."; exit 1; }
+          PKG="$(/usr/bin/sed -nE "s/^package: name='([^']+)'.*/\1/p" <<< "$BADGING")"
+          CODE="$(/usr/bin/sed -nE "s/^package: .* versionCode='([0-9]+)'.*/\1/p" <<< "$BADGING")"
+          [ "$PKG" = "$PACKAGE" ] || { echo "::error::The APK's package is '$PKG', not $PACKAGE. Nothing was signed."; exit 1; }
+          if ! [[ "$CODE" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$CODE" != "$DISPATCHED_CODE" ] || [ "$CODE" -gt 3999999 ]; then
+            echo "::error::The APK's version code is '$CODE': it must be the dispatched '$DISPATCHED_CODE' and at most 3999999. Nothing was signed."
+            exit 1
+          fi
 
       # apksigner and apkanalyzer get the Java the build used, from the runner's own copy.
       - name: Use the runner's Java 21
@@ -387,6 +409,14 @@ jobs:
             echo "::error::The signed APK's certificate is '$FOUND', not $EXPECTED_CERT_SHA256. Nothing is uploaded."
             exit 1
           fi
+
+      # Taken as soon as the signature has passed: publish uploads the file with this digest only.
+      - name: Record the signed APK's digest
+        id: signed
+        run: |
+          set -euo pipefail
+          SUM="$(/usr/bin/sha256sum "$RUNNER_TEMP/$APK_NAME")"
+          echo "sha256=${SUM%% *}" >> "$GITHUB_OUTPUT"
 
       # From here the key is gone from disk and from every later step's environment. The checks are
       # this workflow's own commit of main, not the built ref's, and need no installed packages.
@@ -458,6 +488,18 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           name: trainingai-release-apk
+
+      # Before anything on the release is changed, so a refusal leaves the last good build there.
+      - name: Check the APK is the one the sign job signed
+        env:
+          EXPECTED_SIGNED_SHA256: ${{ needs.sign.outputs.apk_sha256 }}
+        run: |
+          set -euo pipefail
+          SUM="$(sha256sum "$APK_NAME")"
+          if [ -z "$EXPECTED_SIGNED_SHA256" ] || [ "${SUM%% *}" != "$EXPECTED_SIGNED_SHA256" ]; then
+            echo "::error::The downloaded $APK_NAME is not the one the sign job signed (SHA-256 ${SUM%% *}, expected '$EXPECTED_SIGNED_SHA256'). Nothing is published."
+            exit 1
+          fi
 
       - name: Publish to the rolling release
         env:
