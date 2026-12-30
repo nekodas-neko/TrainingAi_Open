@@ -676,7 +676,10 @@ async function receivedPrograms(db: Db, userId: string, kind: LinkKind = 'traine
     .innerJoin(s.trainerRelationships, eq(s.trainerRelationships.id, s.trainerProgramAssignments.relationshipId))
     .innerJoin(s.programs, eq(s.programs.id, s.trainerProgramAssignments.programId))
     .innerJoin(s.users, eq(s.users.id, s.trainerRelationships.trainerId))
-    .where(and(eq(s.trainerRelationships.traineeId, userId), linkOfKind(kind), eq(s.programs.userId, userId)))
+    // #4877: a friend's program that was deleted is not listed, or a phone would look for it for ever.
+    // The trainer list keeps its deleted ones, as it always has.
+    .where(and(eq(s.trainerRelationships.traineeId, userId), linkOfKind(kind), eq(s.programs.userId, userId),
+      kind === 'programs' ? isNull(s.programs.deletedAt) : undefined))
     .orderBy(desc(s.trainerProgramAssignments.createdAt))
   return rows.map(r => ({
     program: {

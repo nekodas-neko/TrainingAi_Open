@@ -7,7 +7,7 @@ import { programSpec, type SavedProgram } from '../src/features/workouts/data/mo
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { ApiError } from '../src/features/account/api/client.ts';
 import type { AccountConnection } from '../src/features/account/session.ts';
-import { assignBodyFor, assignable, ownPrograms, reviewLines, sessionLines, NOT_SENT } from '../src/features/trials/data/trainer-assign.ts';
+import { assignBodyFor, assignable, ownPrograms, reviewLines, sessionLines, NOT_SENT } from '../src/features/programs/send/assign-program.ts';
 import { TrainerActions, TrainerRefusal, withRefusalText } from '../src/features/trials/data/trainer-actions.ts';
 import type { TrainerRelationshipRow } from '../src/features/trials/data/trainer-models.ts';
 
@@ -280,7 +280,8 @@ test('a second press while one is being sent is refused, so a program is not sen
 test('building a program calls no model', () => {
   const dir = join(import.meta.dirname, '../src/features/trials');
   const files = [
-    'data/trainer-assign.ts',
+    '../programs/send/assign-program.ts',
+    '../programs/send/SendParts.tsx',
     'data/trainer-actions.ts',
     'components/SendProgram.tsx',
     ...readdirSync(join(dir, 'screens')).filter((name) => name.startsWith('TrainingOthers')).map((name) => `screens/${name}`),

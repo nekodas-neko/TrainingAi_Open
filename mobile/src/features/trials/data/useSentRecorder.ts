@@ -22,7 +22,7 @@ export function useSentRecorder() {
   const accountKey = connection ? trialsAccountKey(connection.origin, connection.userId) : null;
   const scoped = useMemo(() => (connection ? storage.account(connection.origin, connection.userId) : null), [storage, connection]);
   return useCallback(
-    (row: TrainerRelationshipRow, body: AssignProgramBody, programId: string) => {
+    (row: Pick<TrainerRelationshipRow, 'id' | 'traineeId'>, body: AssignProgramBody, programId: string) => {
       if (!on || !scoped || !row.traineeId) return;
       const relationshipId = row.id;
       const at = new Date().toISOString();

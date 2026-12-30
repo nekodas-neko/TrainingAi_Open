@@ -2,9 +2,10 @@ import { plural } from '@trainingai/shared/format/plural';
 import { AppButton, AppText, Card, Stack, SwitchRow } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { SavedProgram } from '../../workouts/data/models';
-import { CHECK_NOTE, sendCheck } from '../data/before-you-send';
+import { assignable } from '../../programs/send/assign-program';
+import { ProgramChanges, WhatIsSent } from '../../programs/send/SendParts';
+import { CHECK_NOTE } from '../../programs/send/send-check';
 import { SEND_MAX_PEOPLE, locksPerson, type SendResult } from '../data/send-several';
-import { NOT_SENT, assignable, reviewLines, sessionLines } from '../data/trainer-assign';
 import type { TrainerRelationshipRow } from '../data/trainer-models';
 import { personName } from '../data/trainer-view';
 
@@ -12,37 +13,6 @@ export const SEVERAL_NOTE =
   'Each person gets exactly what a single send gives, and is not told who else got it. One at a time, in the order shown. A person who refuses never stops the others. A send that gets no answer is not repeated: check with them before sending it again.';
 export const SENT_OFF_LINE = 'A program you sent is in their account, switched off. Their current program keeps running until they choose to start it.';
 export const NOBODY_TO_SEND_LINE = 'You are not training anyone yet, so there is nobody to send it to.';
-
-/** The first step: your own programs, each with why it cannot be sent when it cannot. */
-export function PickProgram({ programs, onPick, openPrograms }: { programs: readonly SavedProgram[]; onPick: (id: string) => void; openPrograms: () => void }) {
-  return (
-    <>
-      <Card>
-        <AppText variant="heading">Pick a program</AppText>
-        <AppText tone="muted">One of your own programs. You read what will change or drop before anything goes.</AppText>
-      </Card>
-      {programs.length === 0 ? (
-        <>
-          <AppText tone="muted">You have no programs yet. Create one in Programs, then come back.</AppText>
-          <AppButton title="Open Programs" variant="surface" onPress={openPrograms} />
-        </>
-      ) : null}
-      {programs.map((program) => {
-        const check = assignable(program);
-        return (
-          <Card key={program.id}>
-            <AppText variant="heading">{program.name}</AppText>
-            <AppText variant="caption" tone="muted">
-              {plural(program.sessions.length, 'session', 'sessions')}
-              {check.ok ? '' : ` · ${check.reason}`}
-            </AppText>
-            <AppButton title={`Choose ${program.name}`} variant="surface" onPress={() => onPick(program.id!)} />
-          </Card>
-        );
-      })}
-    </>
-  );
-}
 
 /**
  * The second step: what will change or drop, what is sent, and who gets it. It only draws; the ticks, the results and
@@ -71,49 +41,19 @@ export function ReviewAndSend({
 }) {
   const { theme } = useTheme();
   const ready = assignable(program);
-  const check = sendCheck(program);
   const body = ready.ok ? ready.body : null;
   const pick = trainees.filter((row) => ticked.includes(row.traineeId!) && !locksPerson(results[row.traineeId!]));
   const failed = trainees.filter((row) => results[row.traineeId!]?.outcome === 'refused');
   const tooMany = pick.length > SEND_MAX_PEOPLE;
   const anySent = Object.values(results).some((result) => result.outcome === 'sent');
-  const changes = [plural(check.sessions, 'session', 'sessions'), ...check.lines];
   return (
     <>
-      <Card>
-        <Stack gap="xs" accessible accessibilityLabel={`${program.name}. ${changes.join('. ')}`}>
-          <AppText variant="heading">{program.name}</AppText>
-          <AppText variant="caption" tone="muted">
-            {changes[0]}
-          </AppText>
-          {check.lines.map((line) => (
-            <AppText key={line}>{line}</AppText>
-          ))}
-        </Stack>
-      </Card>
+      <ProgramChanges program={program} />
       {!body ? (
         <AppText tone="muted">{ready.ok ? '' : ready.reason}</AppText>
       ) : (
         <>
-          <Card>
-            <AppText variant="eyebrow" tone="muted">
-              What is sent
-            </AppText>
-            {reviewLines(body, 'each person').map((line) => (
-              <AppText key={line}>{line}</AppText>
-            ))}
-            {sessionLines(body).map((session, index) => (
-              <Stack key={`${index}:${session.name}`} gap="xxs" style={{ paddingVertical: theme.spacing.xs }}>
-                <AppText variant="label">{session.name}</AppText>
-                <AppText variant="caption" tone="muted" numberOfLines={3}>
-                  {session.exercises}
-                </AppText>
-              </Stack>
-            ))}
-          </Card>
-          <AppText variant="caption" tone="muted">
-            {NOT_SENT}
-          </AppText>
+          <WhatIsSent body={body} into="each person" />
           <Card>
             <AppText variant="heading">Who to send it to</AppText>
             {trainees.length === 0 ? <AppText tone="muted">{NOBODY_TO_SEND_LINE}</AppText> : null}

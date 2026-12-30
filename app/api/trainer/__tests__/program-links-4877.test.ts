@@ -358,6 +358,18 @@ describe.skipIf(!canRun)('programs-only links (#4877)', () => {
     })
   })
 
+  describe('a program that was deleted', () => {
+    it('leaves the friends\' list, and the trainer list keeps it as before', async () => {
+      await accepted()
+      await send(SENDER, FRIEND)
+      await pool.query('UPDATE programs SET deleted_at = now() WHERE user_id = $1', [FRIEND])
+      expect((await received(FRIEND)).body.fromFriends).toEqual([])
+      expect((await repo.listProgramsAssignedTo(FRIEND))).toEqual([])
+      await pool.query(`UPDATE trainer_relationships SET kind = 'trainer' WHERE trainee_id = $1`, [FRIEND])
+      expect((await repo.listProgramsAssignedTo(FRIEND))).toHaveLength(1)
+    })
+  })
+
   describe('after the right ends', () => {
     it.each([['the sender', SENDER], ['the receiver', FRIEND]])('removing the friend, by %s, ends it both ways for good', async (_who, by) => {
       await accepted()

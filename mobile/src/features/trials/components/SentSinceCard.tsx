@@ -3,7 +3,7 @@ import { AppText, Card, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { SavedProgram } from '../../workouts/data/models';
 import { NOTHING_KEPT_NOTE, SENT_LOCAL_NOTE, SENT_RECORD_NOTE, changeLine, compareBodies, type SentEntry } from '../data/sent-record';
-import { assignBodyFor } from '../data/trainer-assign';
+import { assignBodyFor } from '../../programs/send/assign-program';
 import { assignedDay } from '../data/trainer-view';
 import { InlineRetry } from './InlineRetry';
 import type { TraineeAnswer } from './TraineeReader';

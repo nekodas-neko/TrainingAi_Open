@@ -448,8 +448,8 @@ export function createApiClient(
     put(path: string, body: unknown) {
       return request(path, 'PUT', body, true);
     },
-    patch(path: string, body: unknown) {
-      return request(path, 'PATCH', body, true);
+    patch(path: string, body: unknown, query?: Record<string, string>) {
+      return request(path, 'PATCH', body, true, query);
     },
     delete(path: string, body: unknown, query?: Record<string, string>) {
       return request(path, 'DELETE', body, true, query);

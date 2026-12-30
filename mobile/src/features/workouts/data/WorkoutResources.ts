@@ -1380,7 +1380,9 @@ export class WorkoutResources {
             ? await this.connection.delete(path, body, query)
             : method === 'POST'
               ? await this.connection.post(path, body, query)
-              : await operation(path, body);
+              : method === 'PATCH' && query
+                ? await this.connection.patch!(path, body, query)
+                : await operation(path, body);
       } finally {
         // A shared read of what was just written (#4467) is out of date whether or not the answer
         // arrived: the server may have applied the write.

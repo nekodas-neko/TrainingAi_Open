@@ -31,20 +31,23 @@ import { useTrialSurfaceGate } from '../../trials/data/useTrials';
 import { friendshipWith, mealsRowPending } from '../data/friend-meals';
 import { useFriendMeals } from '../data/useFriendMeals';
 import { FriendWeekCard } from '../components/FriendWeekCard';
+import { ProgramLinkRows } from '../components/ProgramLinkRows';
 export function FriendProfileScreen({
   userId,
   onBack,
   openMeals,
   openCompare,
+  openSend,
 }: {
   userId: string;
   onBack: () => void;
   openMeals: () => void;
   openCompare: () => void;
+  openSend: () => void;
 }) {
   const valid = z.uuid().safeParse(userId);
   return valid.success ? (
-    <Profile userId={valid.data} onBack={onBack} openMeals={openMeals} openCompare={openCompare} />
+    <Profile userId={valid.data} onBack={onBack} openMeals={openMeals} openCompare={openCompare} openSend={openSend} />
   ) : (
     <PageLayout title="Profile" onBack={onBack}>
       <StateCard title="Profile unavailable" message="This profile address is invalid." />
@@ -56,11 +59,13 @@ function Profile({
   onBack,
   openMeals,
   openCompare,
+  openSend,
 }: {
   userId: string;
   onBack: () => void;
   openMeals: () => void;
   openCompare: () => void;
+  openSend: () => void;
 }) {
   const profileSpec = friendProfileSpec(userId);
   const state = useWorkoutResource(profileSpec),
@@ -205,6 +210,9 @@ function Profile({
                   divider={false}
                 />
               </Card>
+            )}
+            {friendship && (
+              <ProgramLinkRows friendId={userId} name={profile.displayName ?? profile.name ?? 'Friend'} openSend={openSend} />
             )}
             <Card>
               <AppText variant="eyebrow" tone="muted">

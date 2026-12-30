@@ -4,10 +4,10 @@ import { ApiError } from '../src/features/account/api/client.ts';
 import { TRIAL_JOINS, joinedScreen, trialById } from '../src/features/trials/registry.ts';
 import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
 import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
-import { assignBodyFor } from '../src/features/trials/data/trainer-assign.ts';
+import { assignBodyFor } from '../src/features/programs/send/assign-program.ts';
 import { SENT_RECORD_KEY } from '../src/features/trials/data/sent-record.ts';
 import { TRAINER_NOTES_KEY } from '../src/features/trials/data/trainer-notes.ts';
-import { sendCheck } from '../src/features/trials/data/before-you-send.ts';
+import { sendCheck } from '../src/features/programs/send/send-check.ts';
 import { traineeListRow } from '../src/features/trials/data/training-others.ts';
 import { unreadableTraineesLine } from '../src/features/trials/data/programs-sent.ts';
 import { pruneTrainerStores } from '../src/features/trials/data/trainer-stores.ts';
@@ -32,6 +32,7 @@ const dom = await loadDom([
   { from: src('components/PersonNoteCard.tsx'), to: stubs, specifiers: [UI] },
   { from: src('components/SentSinceCard.tsx'), to: stubs, specifiers: [UI, THEME, './InlineRetry'] },
   { from: src('components/SendProgram.tsx'), to: stubs, specifiers: [UI, THEME] },
+  { from: here('../../src/features/programs/send/SendParts.tsx'), to: stubs, specifiers: [UI, THEME] },
   { from: src('components/TrainerPeople.tsx'), to: stubs, specifiers: [UI, THEME] },
   { from: src('components/TrainerReceived.tsx'), to: stubs, specifiers: [UI, '../../../shared/ui/undo/UndoProvider', '../../workouts/data/WorkoutDataProvider', './InlineRetry'] },
   { from: src('components/JoinedPage.tsx'), to: stubs, specifiers: [UI, THEME, './TrialOff'] },
@@ -291,7 +292,7 @@ test('your programs are offered only once both lists are read, never one a train
   assert.equal(named('Choose Test Base'), undefined);
   refreshed.length = 0;
   await click('Retry');
-  assert.deepEqual([...refreshed].sort(), [ASSIGNED, PROGRAMS].sort());
+  assert.deepEqual([...refreshed].sort(), [ASSIGNED, ASSIGNED, PROGRAMS].sort());
 
   full();
   read(ASSIGNED, { assignments: [{ assignmentId: 'z', programId: pid(1), name: 'Test Base', isActive: false, assignedAt: '2026-12-01T00:00:00.000Z', trainer: { id: 't', displayName: 'Coach Test', name: null, avatar: null } }] });
@@ -300,6 +301,42 @@ test('your programs are offered only once both lists are read, never one a train
   assert.equal(named('Choose Test Base'), undefined);
   await click('Open Programs');
   assert.deepEqual(opened, ['programs']);
+});
+
+test('a program a friend sent you is never offered to send on (#4877)', async () => {
+  full();
+  read(ASSIGNED, {
+    assignments: [],
+    fromFriends: [{ assignmentId: 'f', programId: pid(1), name: 'Test Base', isActive: false, assignedAt: '2026-12-01T02:00:00.000Z', sender: { id: null, displayName: null, name: null, avatar: null } }],
+  });
+  await mount();
+  await click('Send a program');
+  assert.match(text(), /Pick a program/);
+  assert.ok(!named('Choose Test Base'));
+});
+
+test('a saved friends’ list that could not be read again offers nothing (#4877)', async () => {
+  full();
+  reads.set(ASSIGNED, { data: { assignments: [], fromFriends: [] }, error: 'down' });
+  await mount();
+  await click('Send a program');
+  assert.ok(!named('Choose Test Base'));
+});
+
+test('a program a friend sent while the list was up is not sent on (#4877)', async () => {
+  full();
+  await mount();
+  await click('Send a program');
+  await click('Choose Test Base');
+  await click('Aroha Test');
+  // It arrives now; the screen has not read it yet.
+  read(ASSIGNED, {
+    assignments: [],
+    fromFriends: [{ assignmentId: 'f', programId: pid(1), name: 'Test Base', isActive: false, assignedAt: '2026-12-17T01:00:00.000Z', sender: { id: null, displayName: null, name: null, avatar: null } }],
+  });
+  await click('Send to 1 person');
+  assert.deepEqual(writes, []);
+  assert.match(text(), /That program was sent to you/);
 });
 
 test('the list still loading or failed is never "nobody", and its Retry reads it again', async () => {
@@ -332,7 +369,7 @@ test('one pull reads the list, the programs and each person once', async () => {
   await mount();
   refreshed.length = 0;
   await dom.act(async () => page.pull!());
-  assert.deepEqual([...refreshed].sort(), [RELATIONSHIPS, sentPath(2)].sort(), 'the two program lists go through the one refresh of both');
+  assert.deepEqual([...refreshed].sort(), [ASSIGNED, RELATIONSHIPS, sentPath(2)].sort(), 'the two program lists go through the one refresh of both, and the friends’ one is asked too');
 });
 
 test('stopping and cancelling ask first, from the person', async () => {
@@ -413,7 +450,7 @@ const prune = (gone: number, storage = phoneStorage().account() as any) =>
 test('on open the two program lists are read again, and not while off', async () => {
   full();
   await mount();
-  assert.deepEqual([...loaded].sort(), [ASSIGNED, PROGRAMS].sort());
+  assert.deepEqual([...loaded].sort(), [ASSIGNED, ASSIGNED, PROGRAMS].sort());
   loaded.length = 0;
   gateNow.current = 'off';
   await mount();
@@ -664,7 +701,7 @@ test('when the list of programs sent to you fails, the comparison says it could 
   assert.ok(alert.closest('section')?.textContent?.includes('Changed since you sent it'), 'said on the card');
   refreshed.length = 0;
   await click(alert.querySelector('button')!);
-  assert.deepEqual([...refreshed].sort(), [ASSIGNED, PROGRAMS].sort());
+  assert.deepEqual([...refreshed].sort(), [ASSIGNED, ASSIGNED, PROGRAMS].sort());
 });
 
 for (const [what, key, title] of [['notes', TRAINER_NOTES_KEY, 'Couldn’t read your notes'], ['kept sends', SENT_RECORD_KEY, 'Couldn’t read what you sent']] as const) {

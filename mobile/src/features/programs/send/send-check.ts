@@ -1,7 +1,7 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { ASSIGN_LIMITS, AssignedExerciseSchema } from '@trainingai/shared/validation/trainer';
 import type { SavedProgram } from '../../workouts/data/models.ts';
-import { assignable } from './trainer-assign.ts';
+import { assignable } from './assign-program.ts';
 
 /**
  * Before you send (#4840): what the assign route will change or drop from one of your own programs, listed

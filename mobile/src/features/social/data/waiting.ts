@@ -6,6 +6,7 @@ import type { ChallengeSummary } from '../../trials/data/friend-challenges.ts';
 import type { TrainerRelationshipRow } from '../../trials/data/trainer-models.ts';
 import { TRIALS, type TrialId } from '../../trials/registry.ts';
 import { friendName, pendingRequests, type Friendship } from './models.ts';
+import { waitingProgramLinks, type ProgramLink, type ProgramLinksData } from './program-links.ts';
 
 type Person = { key: string; name: string; avatar: string | null; line: string };
 /** One thing another person is waiting on an answer to. */
@@ -14,19 +15,22 @@ export type Waiting = Person &
     | { kind: 'trainer'; row: TrainerRelationshipRow }
     | { kind: 'challenge'; challenge: ChallengeSummary }
     | { kind: 'friend'; row: Friendship }
+    | { kind: 'programs'; link: ProgramLink }
   );
 
-/** Trainer requests, challenge invites and friend requests waiting on `userId`, from the lists the server sent. */
+/** Trainer and program requests, challenge invites and friend requests waiting on `userId`, from the lists the server sent. */
 export function waitingItems({
   userId,
   friendships,
   relationships,
   challenges,
+  programLinks = null,
 }: {
   userId: string | null;
   friendships: readonly Friendship[] | undefined;
   relationships: { asTrainer: TrainerRelationshipRow[]; asTrainee: TrainerRelationshipRow[] } | null;
   challenges: readonly ChallengeSummary[] | undefined;
+  programLinks?: ProgramLinksData | null;
 }): Waiting[] {
   if (!userId) return [];
   const rows = [...(friendships ?? [])];
@@ -43,6 +47,19 @@ export function waitingItems({
         row,
       }),
     ),
+    ...waitingProgramLinks(programLinks, userId)
+      // Ended with the friendship: a saved request from someone no longer a friend is not shown.
+      .filter((link) => !friendships || rows.some((row) => row.status === 'accepted' && row.otherUser.id === link.senderId))
+      .map(
+        (link): Waiting => ({
+          kind: 'programs',
+          key: `programs:${link.id}`,
+          name: personName(link.otherUser),
+          avatar: link.otherUser.avatar,
+          line: 'Wants to send you programs',
+          link,
+        }),
+      ),
     ...(challenges ?? [])
       .filter((challenge) => challenge.myState === 'invited' && !challenge.finished)
       .map(
@@ -83,6 +100,18 @@ export function friendsTab(waiting: number, unseen: number) {
     spoken: waiting ? ['Friends', `${waiting} waiting for you`, cheers].filter(Boolean).join(', ') : friendsTabSpoken(unseen),
   };
 }
+
+/** What the person reads before agreeing to programs from a friend. */
+export const programsReview = (name: string) => ({
+  title: `Accept programs from ${name}?`,
+  message: `Each one arrives switched off, and it’s yours to use, change or delete. ${name} sees no more of your training than now. You can stop this any time on ${name}’s profile.`,
+});
+
+export const programsDecline = (name: string) => ({
+  title: `Decline programs from ${name}?`,
+  message: `${name} won’t be able to send you programs. They can ask again later.`,
+  confirm: 'Decline',
+});
 
 /** Where a Trial is, by the name it carries there. */
 const inTrials = (id: TrialId) => `under More, Trials, ${TRIALS.find((trial) => trial.id === id)!.name}`;

@@ -9,6 +9,7 @@ import {
 } from './delete-copy';
 import { plural } from '@trainingai/shared/format/plural';
 import { useEffect, useState } from 'react';
+import { useFriendProgramLines } from '../social/data/useFriendProgramLines';
 import { useUndo } from '../../shared/ui/undo/UndoProvider';
 import {
   AppButton,
@@ -126,6 +127,7 @@ export function ProgramsScreen({
       ]);
     });
   }
+  const fromFriend = useFriendProgramLines(programs, sync.store?.resolveProgramId.bind(sync.store), workouts.timezone);
   const activeId = resolveActiveProgram(programs.data?.programs ?? [])?.id;
   if (
     editor?.kind === 'program' &&
@@ -199,6 +201,7 @@ export function ProgramsScreen({
             <ProgramCard
               key={program.id}
               program={program}
+              received={fromFriend.get(program.id)}
               active={program.id === activeId}
               pending={!!sync.store?.pendingFor(programSpec.path, program.id).length}
               busy={action.busy}

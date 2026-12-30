@@ -20,6 +20,7 @@ export type DetailScreen =
   | 'fitness-baselines'
   | 'friend-profile'
   | 'friend-meals'
+  | 'friend-send-program'
   | 'who-sees-what'
   | 'cardio'
   | 'activity-recording'
