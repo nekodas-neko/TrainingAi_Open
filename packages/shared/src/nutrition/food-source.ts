@@ -2,7 +2,7 @@ import type { NutritionIngredient, ScanOrigin } from '@trainingai/shared/types/n
 import {
   sanitiseFoodItemNutrition, sanitiseNutrition, sourceEveryServerKeeps, sumIngredients, type RawNutrition,
 } from './scan-totals'
-import { splitLoggableIngredients } from './quantity-bounds'
+import { QUANTITY_MULTIPLIER_MIN, splitLoggableIngredients } from './quantity-bounds'
 import { roundTo } from '../stats'
 
 // Pure, so the native app can import it: `log-food.ts` reaches the web local store and cannot be
@@ -224,6 +224,37 @@ export interface NewFoodEntry {
 
 function r1(n: number) { return Math.round(n * 10) / 10 }
 
+/** One ingredient as a food whose serving is what was weighed. */
+function weighedEntry(ing: NutritionIngredient, quantity: number, source: NewFoodEntry['source']) {
+  const scale = ing.weightG / 100
+  return {
+    name: ing.name,
+    servingSizeG: Math.round(ing.weightG),
+    calories: Math.round(ing.caloriesPer100g * scale),
+    proteinG: r1(ing.proteinPer100g * scale),
+    carbsG: r1(ing.carbsPer100g * scale),
+    fatG: r1(ing.fatPer100g * scale),
+    source,
+    quantityMultiplier: quantity,
+  }
+}
+
+/**
+ * #5352. Under 0.5 g that serving would be 0 g, which is stored as 100 g. Such a pinch is saved as a
+ * 10 g food of which a part is logged. 10 g and not 1 g because calories are a whole number: per gram
+ * they would read 0 for most foods.
+ */
+const PINCH_SERVING_G = 10
+
+function pinchEntry(ing: NutritionIngredient, quantity: number, source: NewFoodEntry['source']) {
+  const logged = roundTo((ing.weightG * quantity) / PINCH_SERVING_G, 4)
+  return {
+    ...weighedEntry({ ...ing, weightG: PINCH_SERVING_G }, quantity, source),
+    // Below 0.1 g of food there is no smaller quantity the write accepts.
+    quantityMultiplier: Math.max(QUANTITY_MULTIPLIER_MIN, logged),
+  }
+}
+
 /** Split a multi-ingredient meal into one entry per component with its own macros. */
 export function ingredientsToEntries(
   ings: NutritionIngredient[],
@@ -231,17 +262,8 @@ export function ingredientsToEntries(
   source: NewFoodEntry['source'] = 'ai',
 ): NewFoodEntry[] {
   return ings.map(ing => {
-    const scale = ing.weightG / 100
-    const entry = {
-      name: ing.name,
-      servingSizeG: Math.round(ing.weightG),
-      calories: Math.round(ing.caloriesPer100g * scale),
-      proteinG: r1(ing.proteinPer100g * scale),
-      carbsG: r1(ing.carbsPer100g * scale),
-      fatG: r1(ing.fatPer100g * scale),
-      source,
-      quantityMultiplier: quantity,
-    }
+    const pinch = ing.weightG > 0 && Math.round(ing.weightG) === 0
+    const entry = (pinch ? pinchEntry : weighedEntry)(ing, quantity, source)
     return source === 'ai' ? { ...entry, source: scannedFoodSource(entry, [ing]) } : entry
   })
 }
@@ -255,7 +277,8 @@ export function ingredientsToEntries(
 export function sumIngredientEntries(ings: NutritionIngredient[], quantity = 1): {
   servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number
 } {
-  return ingredientsToEntries(ings, quantity).reduce(
+  // The weighed figures, not the entries: a pinch's entry is a 10 g food of which a part is logged.
+  return ings.map(ing => weighedEntry(ing, quantity, 'ai')).reduce(
     (acc, e) => ({
       servingSizeG: acc.servingSizeG + e.servingSizeG,
       calories: acc.calories + e.calories,

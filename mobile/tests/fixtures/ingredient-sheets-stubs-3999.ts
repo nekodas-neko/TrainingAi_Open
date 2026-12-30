@@ -14,6 +14,8 @@ export const world = {
 
 const box = ({ children }: P) => h('div', null, children);
 export const [Card, Stack, Grid, Disclosure] = [box, box, box, box];
+// The sections hand their report to what they hold (#5343).
+export const AmountDisclosure = ({ children }: P) => box({ children: (children as unknown as (report: () => void) => ReactNode)(() => {}) });
 export const AppText = ({ children }: P) => h('span', null, children);
 export const Sheet = ({ children, visible }: P) => (visible === false ? null : h('div', null, children));
 export const AppButton = ({ title, onPress }: P) => h('button', { onClick: onPress }, title);

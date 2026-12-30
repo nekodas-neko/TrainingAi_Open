@@ -19,9 +19,10 @@ name: Native side-by-side build
 # native-release.yml since #3947):
 #   build    installs and builds. No secret. Hands over an APK carrying only the template's debug
 #            signature, and its SHA-256.
-#   sign     a fresh runner. Signs that exact file and checks the package, version code and
-#            certificate. Checks out and installs nothing.
-#   publish  the only job with a write token.
+#   sign     a fresh runner. Reads the package and version code of that exact file before the key
+#            is used, signs it, and checks the package, version code and certificate. Hands over the
+#            signed APK's SHA-256. Checks out and installs nothing.
+#   publish  the only job with a write token. It compares that SHA-256 before it touches the release.
 # lib/__tests__/signing-jobs-workflows.test.ts pins that.
 
 on:
@@ -171,6 +172,7 @@ jobs:
     outputs:
       key_mode: ${{ steps.key.outputs.mode }}
       cert: ${{ steps.verify.outputs.cert }}
+      apk_sha256: ${{ steps.signed.outputs.sha256 }}
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
@@ -190,6 +192,32 @@ jobs:
           BT="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -V | tail -1)"
           [ -x "$BT/apksigner" ] || { echo "::error::apksigner is not on this runner."; exit 1; }
           echo "BT=$BT" >> "$GITHUB_ENV"
+
+      # Read from the file itself. The version code is minutes since 2026-01-01 at build time, so it
+      # is held to this job's own clock: no more than 1 day ahead (clock drift; a code far ahead
+      # would block every later build) and no more than 90 days behind (GitHub allows a re-run for
+      # 30 days and ends a run after 35).
+      - name: Check the package and version code before signing
+        run: |
+          set -euo pipefail
+          BADGING="$("$BT/aapt2" dump badging "$RUNNER_TEMP/unsigned/app-release.apk")" || {
+            echo "::error::aapt2 could not read the APK. Nothing was signed."; exit 1; }
+          PKG="$(sed -nE "s/^package: name='([^']+)'.*/\1/p" <<< "$BADGING")"
+          CODE="$(sed -nE "s/^package: name='[^']+' versionCode='([0-9]+)' .*/\1/p" <<< "$BADGING")"
+          [ "$PKG" = "$PACKAGE" ] || { echo "::error::The APK's package is '$PKG', not $PACKAGE. Nothing was signed."; exit 1; }
+          # versionCodeMajor (0x01010576) is compared before the version code, and badging omits it.
+          XML="$("$BT/aapt2" dump xmltree --file AndroidManifest.xml "$RUNNER_TEMP/unsigned/app-release.apk")" || {
+            echo "::error::aapt2 could not read the APK's manifest. Nothing was signed."; exit 1; }
+          if grep -qF '(0x01010576)' <<< "$XML"; then
+            echo "::error::The APK declares versionCodeMajor. Nothing was signed."
+            exit 1
+          fi
+          NOW=$(( ($(date -u +%s) - 1767225600) / 60 ))
+          LOW=$(( NOW - 90 * 1440 )); HIGH=$(( NOW + 1440 ))
+          if ! [[ "$CODE" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$CODE" -lt "$LOW" ] || [ "$CODE" -gt "$HIGH" ]; then
+            echo "::error::The APK's version code is '$CODE', outside $LOW to $HIGH. Nothing was signed."
+            exit 1
+          fi
 
       # keytool and apksigner get the Java the build used, from the runner's own copy.
       - name: Use the runner's Java 21
@@ -274,7 +302,7 @@ jobs:
           APK="$RUNNER_TEMP/$APK_NAME"
           BADGING="$("$BT/aapt2" dump badging "$APK")"
           PKG="$(sed -nE "s/^package: name='([^']+)'.*/\1/p" <<< "$BADGING")"
-          CODE="$(sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\1/p" <<< "$BADGING")"
+          CODE="$(sed -nE "s/^package: name='[^']+' versionCode='([0-9]+)' .*/\1/p" <<< "$BADGING")"
           LABEL="$(sed -nE "s/^application-label:'(.*)'/\1/p" <<< "$BADGING")"
           # "V3.0 Signer: certificate SHA-256 digest: <hex>" (build-tools 37) or "Signer #1 …" (older).
           CERT="$("$BT/apksigner" verify --print-certs "$APK" | grep -E '^[[:space:]]*(V[0-9.]+[[:space:]]+)?Signer[^[:alnum:]]' | sed -nE 's/.*certificate SHA-256 digest: ([0-9A-Fa-f:]+).*/\1/p' | tr -d ':' | tr 'A-F' 'a-f' | sort -u || true)"
@@ -296,6 +324,14 @@ jobs:
             echo "**$LABEL** \`$PKG\`, version code $CODE, $(du -h "$APK" | cut -f1)."
             echo "Signed by \`$CERT\` ($MODE key)."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The publish job uploads the file with this digest and no other.
+      - name: Record the signed APK's digest
+        id: signed
+        run: |
+          set -euo pipefail
+          SUM="$(sha256sum "$RUNNER_TEMP/$APK_NAME")"
+          echo "sha256=${SUM%% *}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -328,6 +364,18 @@ jobs:
         if: needs.sign.outputs.key_mode == 'new'
         with:
           name: side-by-side-new-key
+
+      # Before anything on the release is changed, so a refusal leaves the last good build there.
+      - name: Check the APK is the one the sign job signed
+        env:
+          EXPECTED_SIGNED_SHA256: ${{ needs.sign.outputs.apk_sha256 }}
+        run: |
+          set -euo pipefail
+          SUM="$(sha256sum "$APK_NAME")"
+          if [ -z "$EXPECTED_SIGNED_SHA256" ] || [ "${SUM%% *}" != "$EXPECTED_SIGNED_SHA256" ]; then
+            echo "::error::The downloaded $APK_NAME is not the one the sign job signed (SHA-256 ${SUM%% *}, expected '$EXPECTED_SIGNED_SHA256'). Nothing is published."
+            exit 1
+          fi
 
       - name: Publish to the rolling release
         env:

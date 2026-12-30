@@ -1,4 +1,4 @@
-import { eq, and, gte, lte, asc, sql } from 'drizzle-orm'
+import { eq, and, gte, lte, lt, asc, sql } from 'drizzle-orm'
 import type { getDb } from '../client'
 import * as s from '../schema'
 import type { BodyBatteryDailyRow } from '../../repository'
@@ -33,7 +33,11 @@ type Db = ReturnType<typeof getDb>
 //
 // Returns whether the row was written. `false` means the guard kept the stored day. The re-derive
 // reports that rather than counting the day as moved (#2230).
-export async function upsertBodyBatteryDaily(db: Db, userId: string, row: BodyBatteryDailyRow): Promise<boolean> {
+//
+// #3925: `computed_at` is when the row's inputs were read (`asOf`), not when it was inserted. A write
+// worked out from older inputs than the stored row's is refused: a live read of "today" that lands
+// after midnight must not put its part-day value back over the settled day.
+export async function upsertBodyBatteryDaily(db: Db, userId: string, row: BodyBatteryDailyRow, asOf: Date = new Date()): Promise<boolean> {
   const written = await db.insert(s.bodyBatteryDaily)
     .values({
       userId,
@@ -50,6 +54,7 @@ export async function upsertBodyBatteryDaily(db: Db, userId: string, row: BodyBa
       hrMaxObserved: row.hrMaxObserved ?? null,
       hrSampleCount: row.hrSampleCount,
       modelVersion:  row.modelVersion,
+      computedAt:    asOf,
     })
     .onConflictDoUpdate({
       target: [s.bodyBatteryDaily.userId, s.bodyBatteryDaily.date],
@@ -66,6 +71,7 @@ export async function upsertBodyBatteryDaily(db: Db, userId: string, row: BodyBa
         hrMaxObserved: row.hrMaxObserved ?? null,
         hrSampleCount: row.hrSampleCount,
         modelVersion:  row.modelVersion,
+        computedAt:    asOf,
         updatedAt:     sql`now()`,
       },
       // Never overwrite a day that RECORDED MOVEMENT with one that recorded none. A row that
@@ -87,13 +93,74 @@ export async function upsertBodyBatteryDaily(db: Db, userId: string, row: BodyBa
       //
       // It still repairs: a later read that does see movement passes and overwrites the flat row.
       setWhere: sql`
-        (excluded.hr_sample_count > 0 AND (excluded.total_charged > 0 OR excluded.total_drained > 0))
-        OR ${s.bodyBatteryDaily.hrSampleCount} = 0
-        OR (${s.bodyBatteryDaily.totalCharged} = 0 AND ${s.bodyBatteryDaily.totalDrained} = 0)
+        excluded.computed_at >= ${s.bodyBatteryDaily.computedAt} AND (
+          (excluded.hr_sample_count > 0 AND (excluded.total_charged > 0 OR excluded.total_drained > 0))
+          OR ${s.bodyBatteryDaily.hrSampleCount} = 0
+          OR (${s.bodyBatteryDaily.totalCharged} = 0 AND ${s.bodyBatteryDaily.totalDrained} = 0)
+        )
       `,
     })
     .returning({ date: s.bodyBatteryDaily.date })
   return written.length > 0
+}
+
+/**
+ * #3925: records that the stored day is what its inputs gave at `asOf`, leaving every value and
+ * `updated_at` as they are.
+ */
+export async function markBodyBatterySettled(db: Db, userId: string, date: string, asOf: Date): Promise<void> {
+  await db.update(s.bodyBatteryDaily)
+    .set({ computedAt: asOf })
+    .where(and(eq(s.bodyBatteryDaily.userId, userId), eq(s.bodyBatteryDaily.date, date), lt(s.bodyBatteryDaily.computedAt, asOf)))
+}
+
+/** An input stamped this long before a row's `computed_at` can still have been unread then: its
+ *  `updated_at` is its transaction's start, and it shows only once that transaction commits. */
+const INPUT_COMMIT_MARGIN_MINUTES = 2
+
+/**
+ * #3925: the stored days in `[from, before)` that are due, in the order to take them.
+ *
+ * First those never settled (last worked out before the local day ended), newest first. Then settled
+ * days, least recently worked out first: last worked out before `recheckBefore`, with heart rate, a
+ * workout (a deletion included), a sleep, the day's body metrics, a logged activity or the source's
+ * daily row written since. The order and `recheckBefore` matter because a routine health sync
+ * re-stamps rows it did not change, which makes every day it covers look newer each time.
+ */
+export async function listBodyBatteryDaysToSettle(
+  db: Db, userId: string, tz: string, from: string, before: string, recheckBefore: Date,
+): Promise<string[]> {
+  const res = await db.execute<{ date: string }>(sql`
+    SELECT d.date::text AS date
+    FROM body_battery_daily d
+    CROSS JOIN LATERAL (
+      SELECT d.date::timestamp AT TIME ZONE ${tz}::text AS day_start,
+             (d.date + 1)::timestamp AT TIME ZONE ${tz}::text AS day_end
+    ) w
+    CROSS JOIN LATERAL (
+      SELECT GREATEST(
+        (SELECT max(h.updated_at) FROM oura_heartrate h
+          WHERE h.user_id = d.user_id AND h.timestamp >= w.day_start AND h.timestamp < w.day_end),
+        (SELECT max(GREATEST(ws.updated_at, el.updated_at, sl.updated_at)) FROM workout_sessions ws
+          LEFT JOIN exercise_logs el ON el.workout_session_id = ws.id
+          LEFT JOIN set_logs sl ON sl.exercise_log_id = el.id
+          WHERE ws.user_id = d.user_id AND ws.started_at >= w.day_start AND ws.started_at < w.day_end),
+        (SELECT max(ss.updated_at) FROM sleep_sessions ss WHERE ss.user_id = d.user_id AND ss.date = d.date),
+        (SELECT max(bm.updated_at) FROM body_metrics bm WHERE bm.user_id = d.user_id AND bm.date = d.date),
+        (SELECT max(al.updated_at) FROM activity_logs al WHERE al.user_id = d.user_id AND al.date = d.date),
+        (SELECT max(od.synced_at) FROM oura_daily od WHERE od.user_id = d.user_id AND od.date = d.date)
+      ) AS newest
+    ) i
+    WHERE d.user_id = ${userId}
+      AND d.date >= ${from}::date AND d.date < ${before}::date
+      AND (d.computed_at < w.day_end
+        OR (d.computed_at < ${recheckBefore.toISOString()}::timestamptz
+          AND i.newest > d.computed_at - make_interval(mins => ${INPUT_COMMIT_MARGIN_MINUTES})))
+    ORDER BY (d.computed_at < w.day_end) DESC,
+      CASE WHEN d.computed_at < w.day_end THEN d.date END DESC,
+      d.computed_at, d.date DESC
+  `)
+  return res.rows.map(r => r.date)
 }
 
 /**

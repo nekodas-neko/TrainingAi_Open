@@ -86,6 +86,64 @@ describe.each(WORKFLOWS)('$file signs away from the build', ({ file, build, secr
   })
 })
 
+// #5299. The signed file itself is checked: what it says it is before the key is used, and that the
+// publish job holds the same bytes before it touches a release.
+describe.each([
+  { file: 'native-release.yml', build: 'build', digests: ['apk_sha256'] },
+  { file: 'native-side-by-side.yml', build: 'build', digests: ['apk_sha256'] },
+  { file: 'android.yml', build: 'android', digests: ['apk_sha256', 'dev_apk_sha256'] },
+])('$file checks the signed file', ({ file, build, digests }) => {
+  const { jobs } = parse(file)
+
+  it('reads the package and version code in the sign job, before the key is read', () => {
+    const steps = jobs.sign.steps
+    const badging = steps.findIndex(step => step.run?.includes('aapt2" dump badging "$RUNNER_TEMP/unsigned/'))
+    const key = steps.findIndex(step => JSON.stringify(step).includes('secrets.'))
+    expect(badging).toBeGreaterThan(0)
+    expect(badging).toBeLessThan(key)
+    // Its bounds are its own: nothing the build job reported.
+    expect(JSON.stringify(steps[badging])).not.toContain(`needs.${build}.`)
+  })
+
+  it('passes each signed file\'s digest to publish, which compares it before anything else', () => {
+    const record = jobs.sign.steps.findIndex(step => step.id === 'signed')
+    const key = jobs.sign.steps.findIndex(step => JSON.stringify(step).includes('secrets.'))
+    const upload = jobs.sign.steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'))
+    expect(record).toBeGreaterThan(key)
+    expect(record).toBeLessThan(upload)
+
+    const steps = jobs.publish.steps
+    const compare = steps.findIndex(step => step.env?.EXPECTED_SIGNED_SHA256 !== undefined)
+    const releases = steps.flatMap((step, index) => (/\bgh release\b/.test(step.run ?? '') ? [index] : []))
+    expect(releases.length).toBeGreaterThan(0)
+    expect(compare).toBeGreaterThanOrEqual(0)
+    expect(compare).toBeLessThan(releases[0])
+    expect(steps[compare].if).toBeUndefined()
+    expect(steps[compare]['continue-on-error']).toBeUndefined()
+    const env = Object.values(steps[compare].env ?? {})
+    expect(env).toEqual(digests.map(name => `\${{ needs.sign.outputs.${name} }}`))
+    for (const name of digests) expect(jobs.sign.outputs?.[name]).toMatch(/^\$\{\{ steps\.signed\.outputs\.\w+ \}\}$/)
+    // Downloads come first; nothing may rewrite a file between the comparison and the upload.
+    for (const step of steps.slice(compare + 1)) expect(step.uses).toBeUndefined()
+  })
+})
+
+// #5299. `.*versionCode=` takes the last match, and the version name printed after it is not escaped.
+describe('every read of the version code', () => {
+  const lines = WORKFLOWS.flatMap(({ file }) =>
+    Object.values(parse(file).jobs).flatMap(job => job.steps.flatMap(step => (step.run ?? '').split('\n'))),
+  ).filter(line => /\bsed\b.*versionCode='/.test(line))
+
+  it('is anchored to the field after the package name', () => {
+    expect(lines.length).toBe(5)
+    for (const line of lines) expect(line).toContain("^package: name='[^']+' versionCode='([0-9]+)' .*")
+  })
+
+  it('offers no override that the sign job would refuse', () => {
+    expect(read('android.yml')).toContain('override the versionCode (1 to 3999999)')
+  })
+})
+
 describe('the triggers and keys that must not change', () => {
   it('opens Preview\'s key on main only', () => {
     const key = parse('native-side-by-side.yml').jobs.sign.steps.find(step => step.id === 'key')
@@ -257,6 +315,224 @@ describe.runIf(process.platform === 'linux')('the sign jobs\' scripts', () => {
       // A fork has its own key; an emptied pin is the documented way to replace ours.
       expect(check(other, 'existing', { GITHUB_REPOSITORY: 'someone/fork' })).toBe(0)
       expect(check(other, 'new', { PREVIEW_CERT_SHA256: '' })).toBe(0)
+    })
+  })
+
+  // Each made-up "APK" holds what the stand-in aapt2 reports for it.
+  describe('the package and version code, before the key is used', () => {
+    const release = parse('native-release.yml')
+    const badging = (pkg: string, code: number | string) =>
+      `package: name='${pkg}' versionCode='${code}' versionName='1.0.0'\napplication-label:'Made up'\n`
+    const stepRun = (workflow: Workflow) =>
+      script(workflow, step => !!step.run?.includes('aapt2" dump badging "$RUNNER_TEMP/unsigned/'))
+
+    // What `dump xmltree` prints for a manifest; `null` makes the read fail.
+    const manifest = (...extra: string[]) => [
+      'N: android=http://schemas.android.com/apk/res/android (line=1)',
+      '  E: manifest (line=1)',
+      '    A: http://schemas.android.com/apk/res/android:versionCode(0x0101021b)=7',
+      ...extra,
+    ].join('\n')
+    const MAJOR = '    A: http://schemas.android.com/apk/res/android:versionCodeMajor(0x01010576)=1'
+    type Manifests = Record<string, string | null>
+
+    function check(workflow: Workflow, files: Record<string, string>, env: Record<string, string> = {}, manifests: Manifests = {}) {
+      const box = sandbox({
+        aapt2: [
+          'if [ "$2" = xmltree ]; then',
+          '  [ "$3 $4" = "--file AndroidManifest.xml" ] && [ -f "$5.xml" ] || { echo "ERROR: no manifest" >&2; exit 1; }',
+          '  cat "$5.xml"; exit 0',
+          'fi',
+          'grep -q "^package:" "$3" || { echo "ERROR: not an APK" >&2; exit 1; }',
+          'cat "$3"',
+        ].join('\n'),
+      })
+      for (const [name, body] of Object.entries(files)) {
+        writeFileSync(join(box.dir, 'unsigned', name), body)
+        const xml = manifests[name] === undefined ? manifest() : manifests[name]
+        if (xml !== null) writeFileSync(join(box.dir, 'unsigned', `${name}.xml`), xml)
+      }
+      return box.run(stepRun(workflow), { PACKAGE: workflow.env?.PACKAGE ?? '', DISPATCHED_CODE: '', ...env })
+    }
+    const refused = (result: { status: number | null; output: string }, message: string) => {
+      expect(result.output).toContain(message)
+      expect(result.output).toContain('Nothing was signed.')
+      expect(result.status).toBe(1)
+    }
+
+    describe('Preview', () => {
+      const PACKAGE = 'com.trainingai.app.preview'
+      const DAY = 1440
+      // Minutes since 2026-01-01, as the build job's "Choose the version code" counts them.
+      const now = () => Math.floor((Date.now() / 1000 - 1767225600) / 60)
+      const run = (body: string, xml?: string | null) =>
+        check(preview, { 'app-release.apk': body }, {}, { 'app-release.apk': xml === undefined ? manifest() : xml })
+
+      it('counts from the same moment the build job does', () => {
+        expect(preview.jobs.build.steps.find(step => step.id === 'version')?.run).toContain('1767225600')
+        expect(stepRun(preview)).toContain('1767225600')
+      })
+
+      it.each([
+        ['built just now', 0],
+        ['from a runner clock an hour ahead', 60],
+        ['that waited hours', -12 * 60],
+        ['from a run re-run after 30 days', -30 * DAY],
+        ['from the longest run GitHub allows', -35 * DAY],
+      ])('accepts a build %s', (_case, offset) => {
+        expect(run(badging(PACKAGE, now() + offset)).status).toBe(0)
+      })
+
+      it.each([
+        ['two days ahead', () => now() + 2 * DAY],
+        ['the largest Android takes', () => 2100000000],
+        ['91 days old', () => now() - 91 * DAY],
+        ['missing', () => ''],
+      ])('refuses a version code %s', (_case, code) => {
+        refused(run(badging(PACKAGE, code())), 'version code')
+      })
+
+      it('refuses the wrong package and output it cannot read', () => {
+        refused(run(badging('com.trainingai.app', now())), 'package is \'com.trainingai.app\'')
+        refused(run('not an apk'), 'aapt2 could not read')
+        refused(run('package: something else entirely\n'), 'package is \'\'')
+      })
+
+      it('reads the version code from its own place, whatever the version name holds', () => {
+        const named = (code: number, name: string) => `package: name='${PACKAGE}' versionCode='${code}' versionName='${name}'\n`
+        refused(run(named(2100000000, `1' versionCode='${now()}`)), 'version code is \'2100000000\'')
+        expect(run(named(now(), "1' versionCode='2100000000")).status).toBe(0)
+      })
+
+      it('refuses a manifest with versionCodeMajor, or one it cannot read', () => {
+        refused(run(badging(PACKAGE, now()), manifest(MAJOR)), 'declares versionCodeMajor')
+        refused(run(badging(PACKAGE, now()), null), 'could not read the APK\'s manifest')
+      })
+    })
+
+    describe('the native release', () => {
+      const run = (body: string, dispatched: string) =>
+        check(release, { 'app-release.apk': body }, { DISPATCHED_CODE: dispatched })
+
+      it('accepts the dispatched code, from a test build of 1 to a rollback-era one', () => {
+        for (const code of ['1', '2561000', '3000499']) expect(run(badging('com.trainingai.app', code), code).status).toBe(0)
+      })
+
+      it('refuses another code, one too high, the wrong package and unreadable output', () => {
+        refused(run(badging('com.trainingai.app', 2561001), '2561000'), 'version code')
+        refused(run(badging('com.trainingai.app', 4000000), '4000000'), 'version code')
+        refused(run(badging('com.trainingai.app.preview', 2561000), '2561000'), 'package is')
+        refused(run('not an apk', '2561000'), 'aapt2 could not read')
+      })
+
+      it('reads the code from its own place, and refuses versionCodeMajor or an unreadable manifest', () => {
+        const app = 'com.trainingai.app'
+        const quoted = `package: name='${app}' versionCode='4000000' versionName='1' versionCode='2561000'\n`
+        refused(run(quoted, '2561000'), 'version code is \'4000000\'')
+        for (const [xml, message] of [[manifest(MAJOR), 'declares versionCodeMajor'], [null, 'manifest. Nothing']] as const) {
+          refused(check(release, { 'app-release.apk': badging(app, 2561000) }, { DISPATCHED_CODE: '2561000' }, { 'app-release.apk': xml }), message)
+        }
+      })
+
+      it('takes the number from the dispatch', () => {
+        const step = release.jobs.sign.steps.find(candidate => candidate.env?.DISPATCHED_CODE !== undefined)
+        expect(step?.env?.DISPATCHED_CODE).toBe('${{ inputs.version_code }}')
+      })
+    })
+
+    describe('the old app', () => {
+      const real = 'com.trainingai.app'
+      const dev = 'com.trainingai.app.dev'
+      const run = (app: string, devApp: string, dispatched = '') =>
+        check(android, { 'app-debug.apk': app, 'app-dev-debug.apk': devApp }, { DISPATCHED_CODE: dispatched })
+
+      it('accepts the formula\'s codes, and a rollback\'s dispatched one', () => {
+        for (const code of [1000000, 1561000, 2000000]) expect(run(badging(real, code), badging(dev, code)).status).toBe(0)
+        expect(run(badging(real, 2561500), badging(dev, 2561500), '2561500').status).toBe(0)
+      })
+
+      it('checks both files', () => {
+        const good = [badging(real, 1561000), badging(dev, 1561000)]
+        const bad = [
+          [badging(dev, 1561000), 'package is'],
+          [badging(real, 4000000), 'version code'],
+          [badging(real, 999999), 'below 1000000'],
+          ['not an apk', 'aapt2 could not read'],
+        ]
+        for (const [body, message] of bad) refused(run(body, good[1]), message)
+        refused(run(good[0], badging(real, 1561000)), 'package is')
+        refused(run(good[0], badging(dev, 4000000)), 'version code')
+        refused(run(good[0], badging(dev, 999999)), 'below 1000000')
+        refused(run(good[0], 'not an apk'), 'aapt2 could not read')
+        refused(run(badging(real, 2561500), badging(dev, 1561000), '2561500'), 'not the dispatched')
+      })
+
+      it('reads each code from its own place, and refuses versionCodeMajor or an unreadable manifest', () => {
+        const good = { 'app-debug.apk': badging(real, 1561000), 'app-dev-debug.apk': badging(dev, 1561000) }
+        for (const [name, pkg] of [['app-debug.apk', real], ['app-dev-debug.apk', dev]]) {
+          const quoted = `package: name='${pkg}' versionCode='4000000' versionName='1' versionCode='1561000'\n`
+          refused(check(android, { ...good, [name]: quoted }), 'version code is \'4000000\'')
+          refused(check(android, good, {}, { [name]: manifest(MAJOR) }), `${name} declares versionCodeMajor`)
+          refused(check(android, good, {}, { [name]: null }), `could not read ${name}'s manifest`)
+        }
+      })
+
+      it('takes the override from the dispatch', () => {
+        const step = android.jobs.sign.steps.find(candidate => candidate.env?.DISPATCHED_CODE !== undefined)
+        expect(step?.env?.DISPATCHED_CODE).toBe('${{ inputs.version_code }}')
+      })
+    })
+  })
+
+  describe('publish compares the signed file', () => {
+    const compare = (workflow: Workflow) =>
+      workflow.jobs.publish.steps.find(step => step.env?.EXPECTED_SIGNED_SHA256 !== undefined)?.run ?? 'exit 99'
+    const record = (workflow: Workflow) => workflow.jobs.sign.steps.find(step => step.id === 'signed')?.run ?? 'exit 99'
+
+    function run(source: string, files: Record<string, string>, env: Record<string, string>) {
+      const box = sandbox({})
+      for (const [name, body] of Object.entries(files)) writeFileSync(join(box.dir, name), body)
+      // The publish job's downloads land in its working directory.
+      return { ...box, ...box.run(`cd "$RUNNER_TEMP"\n${source}`, env) }
+    }
+
+    it.each([
+      ['native-release.yml', parse('native-release.yml').env!.APK_NAME],
+      ['native-side-by-side.yml', preview.env!.APK_NAME],
+    ])('%s: accepts what sign recorded, and refuses anything else', (file, apk: string) => {
+      const workflow = parse(file)
+      const signed = run(record(workflow), { [apk]: 'signed' }, { APK_NAME: apk })
+      expect(signed.status).toBe(0)
+      expect(signed.file('github-output')).toBe(`sha256=${sha('signed')}`)
+
+      const publish = (body: string, expected: string) =>
+        run(compare(workflow), { [apk]: body }, { APK_NAME: apk, EXPECTED_SIGNED_SHA256: expected })
+      expect(publish('signed', sha('signed')).status).toBe(0)
+      for (const [body, expected] of [['swapped', sha('signed')], ['signed', '0'.repeat(64)], ['signed', '']]) {
+        const refusal = publish(body, expected)
+        expect(refusal.output).toContain('Nothing is published.')
+        expect(refusal.status).toBe(1)
+      }
+    })
+
+    it('android.yml: accepts what sign recorded, and refuses either APK changed or unrecorded', () => {
+      const box = sandbox({})
+      mkdirSync(join(box.dir, 'signed'))
+      writeFileSync(join(box.dir, 'signed/app-debug.apk'), 'real')
+      writeFileSync(join(box.dir, 'signed/app-dev-debug.apk'), 'dev')
+      expect(box.run(record(android)).status).toBe(0)
+      expect(box.file('github-output')).toBe(`sha256=${sha('real')}\ndev_sha256=${sha('dev')}`)
+
+      const files = { 'app-debug.apk': 'real', 'app-dev-debug.apk': 'dev' }
+      const good = { EXPECTED_SIGNED_SHA256: sha('real'), EXPECTED_SIGNED_DEV_SHA256: sha('dev') }
+      expect(run(compare(android), files, good).status).toBe(0)
+      for (const name of Object.keys(good)) {
+        for (const value of ['0'.repeat(64), '']) {
+          const refusal = run(compare(android), files, { ...good, [name]: value })
+          expect(refusal.output).toContain('Nothing is published.')
+          expect(refusal.status).toBe(1)
+        }
+      }
     })
   })
 

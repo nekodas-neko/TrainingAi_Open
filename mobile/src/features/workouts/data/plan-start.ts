@@ -10,7 +10,7 @@ import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/appl
 import { plural } from '@trainingai/shared/format/plural';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
 import type { ExercisePreview } from '../catalog';
-import { loadLabel, weightUnitOf } from '../logging/preferences';
+import { loadLabel, loadRangeLabel, weightUnitOf } from '../logging/preferences';
 import { initialWeight, plannedKg, prescribedWeight } from '../logging/targets';
 import { intensityToggleModel } from './intensity-toggle';
 import { formatSessionLength, formatSessionLengthRange } from '@trainingai/shared/format/units';
@@ -159,12 +159,7 @@ function scheme(exercise: ExercisePreview, unit: 'kg' | 'lb') {
   if (!loads.length) {
     return base;
   }
-  // "80–85 kg": one unit at the end of a range.
-  const low = Math.min(...loads);
-  const high = Math.max(...loads);
-  return low === high
-    ? `${base} @ ${loadLabel(low, unit)}`
-    : `${base} @ ${loadLabel(low, unit).replace(/ (kg|lb)$/, '')}–${loadLabel(high, unit)}`;
+  return `${base} @ ${loadRangeLabel(loads, unit)}`;
 }
 
 function change(

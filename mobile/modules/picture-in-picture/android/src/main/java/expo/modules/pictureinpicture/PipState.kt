@@ -360,7 +360,7 @@ object PipPresenter {
         else -> "Next ${setOf(status.setsDone + 1, status.sets)}"
       },
       countsFrom = at, targetSec = null,
-      clockLabel = if (left != null) "paused for · ${formatTime(left)} of rest left" else "paused for",
+      clockLabel = if (left != null) "paused for\n${formatTime(left)} of rest left" else "paused for",
       bar = null, loadLabel = if (inSet) "this set" else "next set", current = status.setsDone,
     )
     val next = status.nextUp

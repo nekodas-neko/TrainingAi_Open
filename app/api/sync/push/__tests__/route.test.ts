@@ -22,6 +22,8 @@ vi.mock('@/lib/data/postgres/user-write-barrier', () => ({
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u1', timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/data', () => ({ getRepository: async () => ({ pushMutations }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
+// #3925: the Body Battery settle runs behind this route on the real repository; its own tests cover it.
+vi.mock('@/lib/health/body-battery-settle', () => ({ settleBodyBatteryDaysSoon: () => undefined }))
 vi.mock('@/lib/observability', () => ({ reportServerError }))
 
 import { NextRequest } from 'next/server'

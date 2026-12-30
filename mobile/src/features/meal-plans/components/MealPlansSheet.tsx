@@ -12,6 +12,8 @@ import { withoutStatedEnergy } from '@trainingai/shared/nutrition/food-source';
 import { planMealTotals } from '@trainingai/shared/nutrition/food-source';
 import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit';
 import { heldIngredientsSchema, withWeight } from '../../nutrition/data/estimated-ingredient';
+import { INGREDIENT_GRAMS } from '../../nutrition/data/ingredient-grams';
+import { useAmountBlocked } from '../../../shared/amount-blocked';
 import { IngredientName } from '../../nutrition/components/IngredientName';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
@@ -21,7 +23,7 @@ import {
   Badge,
   Card,
   ConfirmationCard,
-  Disclosure,
+  AmountDisclosure,
   ListRow,
   MultiChoice,
   DecimalStepper,
@@ -138,6 +140,9 @@ export function MealPlansSheet({
     meal: MealPlan['variants'][number]['meals'][number];
   } | null>(null);
   const [instruction, setInstruction] = useState('');
+  // #5343. A grams box holds text that cannot be saved: the draft plan's, and the edited meal's.
+  const [draftBlocked, onDraftAmountProblem] = useAmountBlocked();
+  const [mealBlocked, onMealAmountProblem] = useAmountBlocked();
   const draftKey = 'meal-plan-setup:' + (initialPlan?.id ?? 'new');
   // Read after the sheet opens, the person's restrictions are part of what the form starts from.
   const restrictions = dietary.data
@@ -439,7 +444,7 @@ export function MealPlansSheet({
                 busy={busy}
                 disabled={
                   !form.ready ||
-                  (f.step === 6 && !f.restrictionsLoaded) ||
+                  (f.step === 6 && (!f.restrictionsLoaded || draftBlocked)) ||
                   (f.step >= 4 && pins.length > Math.max(0, Number(f.mealCount) - 1))
                 }
                 onPress={() => {
@@ -655,8 +660,16 @@ export function MealPlansSheet({
                       value: v.dayType,
                       label: v.dayType + ' day',
                     }))}
-                    onChange={setDraftDay}
+                    // #5343. The other day's boxes replace these, so a refused amount is corrected first.
+                    onChange={(day) => {
+                      if (!draftBlocked) setDraftDay(day);
+                    }}
                   />
+                )}
+                {f.draft.variants.length > 1 && draftBlocked && (
+                  <AppText variant="caption" tone="muted">
+                    Correct the amount below to see the other day.
+                  </AppText>
                 )}
                 {f.draft.variants
                   .filter(
@@ -666,7 +679,14 @@ export function MealPlansSheet({
                         f.draft!.variants[0]),
                   )
                   .map((v) => (
-                    <Disclosure key={v.dayType} title={v.dayType + ' days'} defaultOpen>
+                    <AmountDisclosure
+                      key={v.dayType}
+                      title={v.dayType + ' days'}
+                      defaultOpen
+                      onProblem={onDraftAmountProblem}
+                    >
+                      {(reportDay) => (
+                        <>
                       <MacroLine
                         value={{
                           calories: v.targetCalories,
@@ -710,15 +730,18 @@ export function MealPlansSheet({
                               estimated={i.estimated}
                             />
                           ))}
-                          <Disclosure title="Edit ingredients">
-                            {m.ingredients.map((ing, index) => (
+                          <AmountDisclosure title="Edit ingredients" onProblem={reportDay}>
+                            {(report) =>
+                              m.ingredients.map((ing, index) => (
                               <DecimalStepper
                                 key={index}
                                 label={ing.name + ' (g)'}
                                 value={ing.weightG}
-                                min={0.1}
-                                max={5000}
+                                min={INGREDIENT_GRAMS.min}
+                                max={INGREDIENT_GRAMS.max}
                                 step={5}
+                                limits={INGREDIENT_GRAMS}
+                                onProblem={report}
                                 onValue={(weight) => {
                                   if (weight == null) return;
                                   const draft = {
@@ -743,8 +766,9 @@ export function MealPlansSheet({
                                   set({ draft });
                                 }}
                               />
-                            ))}
-                          </Disclosure>
+                            ))
+                            }
+                          </AmountDisclosure>
                           <SwitchRow
                             label="Save to My foods when confirmed"
                             value={f.savePositions.includes(m.position)}
@@ -786,7 +810,9 @@ export function MealPlansSheet({
                           </Stack>
                         </Card>
                       ))}
-                    </Disclosure>
+                        </>
+                      )}
+                    </AmountDisclosure>
                   ))}
                 <AppButton
                   title="Generate again"
@@ -1140,9 +1166,11 @@ export function MealPlansSheet({
                 <DecimalStepper
                   label={ing.name + ' (g)'}
                   value={ing.weightG}
-                  min={0.1}
-                  max={5000}
+                  min={INGREDIENT_GRAMS.min}
+                  max={INGREDIENT_GRAMS.max}
                   step={5}
+                  limits={INGREDIENT_GRAMS}
+                  onProblem={onMealAmountProblem}
                   onValue={(weight) =>
                     weight != null &&
                     setEdit({
@@ -1161,6 +1189,7 @@ export function MealPlansSheet({
             <AppButton
               title="Save changes"
               busy={busy}
+              disabled={mealBlocked}
               onPress={() =>
                 void action(async () => {
                   await n.store?.sync();

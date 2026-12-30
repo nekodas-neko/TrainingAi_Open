@@ -37,6 +37,14 @@ export const dom = await loadDom([
   },
   { from: src('components/FoodLoggerFields.tsx'), to: stubs, specifiers: ['../../../shared/ui'] },
   { from: src('components/QuantityStepper.tsx'), to: stubs, specifiers: ['../../../shared/ui/NumericStepper'] },
+  { from: here('../../src/shared/ui/DecimalStepper.tsx'), to: stubs, specifiers: ['./NumericStepper'] },
+  { from: here('../../src/shared/ui/AmountDisclosure.tsx'), to: stubs, specifiers: [] },
+  {
+    from: here('../../src/shared/ui/Disclosure.tsx'),
+    to: here('./disclosure-leaf-5343.ts'),
+    specifiers: ['./useReducedMotion', './layoutMotion', './Stack', 'react-native', './Pressable',
+      './DisclosureIcon', './ExpanderRow', './AppText', './IconButton', '../theme/ThemeProvider', './pressFeedback'],
+  },
 ]);
 const { FoodLogger } = await import(logger);
 export const { TYPED_COMMIT_MS } = await import(src('components/FoodLoggerFields.tsx'));

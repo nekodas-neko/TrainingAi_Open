@@ -11,6 +11,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards';
 import { withUserWriteBarrier, CUT_OFF } from '@/lib/data/postgres/user-write-barrier';
 import { SUPERSEDED_WARNING, UNSTAMPED_WARNING } from '@trainingai/shared/sync/edited-at';
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service';
+import { settleBodyBatteryDaysSoon } from '@/lib/health/body-battery-settle'
 import { logError } from '@/lib/observability/log-error'
 import { ACTIVITY_DELETED_WARNING, SLEEP_NIGHT_REMOVED_WARNING, FOOD_LOG_DELETED_WARNING, LOST_READ_TEXT, SAVED_MEAL_DELETED_WARNING, STORED_WITHOUT_READ_WARNING, SUPPLEMENT_DELETED_WARNING } from '@trainingai/shared/errors';
 import { reportWithheldOnce, reportStoredWithoutReadOnce } from '@/lib/health/withheld-write-report';
@@ -186,6 +187,8 @@ async function handlePost(req: NextRequest) {
     // #3779: an activity, a step count or a rest day the device just pushed may finish a walking-plan
     // day. Fire-and-forget and throttled; a user without a walking plan costs one plan read.
     if (valid.length > 0) settleWalkingPlanSoon(repo, userId, session.user?.timezone);
+    // #3925: a workout pushed, edited or deleted makes its finished day's Body Battery due again.
+    if (valid.length > 0) settleBodyBatteryDaysSoon(repo, userId);
 
     // Rejections first: they are the ones a reader is looking for when a mutation vanished.
     return NextResponse.json(

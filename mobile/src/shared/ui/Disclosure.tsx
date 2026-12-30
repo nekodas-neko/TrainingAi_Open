@@ -22,6 +22,7 @@ export function Disclosure({
   subtitle,
   trailing,
   accessibilityLabel = title,
+  keepOpen = false,
 }: PropsWithChildren<{
   title: string;
   defaultOpen?: boolean;
@@ -32,6 +33,8 @@ export function Disclosure({
   subtitle?: string;
   trailing?: ReactNode;
   accessibilityLabel?: string;
+  /** Holds an open row open: it holds something that closing would throw away. */
+  keepOpen?: boolean;
 }>) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
@@ -40,6 +43,7 @@ export function Disclosure({
     if (reveal) setExpanded(true);
   }, [reveal]);
   function toggle() {
+    if (keepOpen && expanded) return;
     layoutMotion(reduced);
     setExpanded(!expanded);
   }

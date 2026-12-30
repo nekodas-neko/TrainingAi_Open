@@ -129,6 +129,9 @@ export async function reconcileOuraUser(
       // records a level. Its own 401 or 403 is a per-type refusal and never stops the pass.
       from, to, dryRun: false, heartRate: true, ringBattery: !isRingBatteryBackedOff(userId, now.getTime()), tz, tombstoneAbsent: true, stampData: false,
     })
+    // #3925: the daily backstop for a day the app is never opened on.
+    const { settleBodyBatteryDaysSoon } = await import('@/lib/health/body-battery-settle')
+    settleBodyBatteryDaysSoon(deps.repo, userId)
     const outcome = outcomeOf(result)
     if (result.ok) reportReconcileGaps(userId, from, to, result.report)
     if (outcome !== 'ok') {

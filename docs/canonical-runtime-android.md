@@ -81,8 +81,9 @@ past that.
   SHA-256 in `EXPECTED_CERT_SHA256` (android.yml), the installed app's; a mismatch, including an
   unset signing secret, fails the job and publishes nothing.
 - **The build never has the key** (#5139). The `android` job builds; on published runs the `sign`
-  job, a fresh runner that checks out and installs nothing, re-signs those exact files with
-  `apksigner` and checks the certificate; `publish` then uploads them.
+  job, a fresh runner that checks out and installs nothing, checks each file's package and version
+  code, re-signs those exact files with `apksigner` and checks the certificate; `publish` compares
+  their SHA-256 and then uploads them.
 
 > ### ⛔ Before telling anyone to uninstall the app, read this
 >

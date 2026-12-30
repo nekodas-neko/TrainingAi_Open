@@ -232,8 +232,10 @@ notes give the commit and build date.
   signed with the real app's certificate, or by anything but Preview's own
   (`PREVIEW_CERT_SHA256` in the workflow).
 - **Three jobs**, so the build never shares a machine with the key (#5139). `build` installs and
-  builds with no secret. `sign`, on a fresh runner with nothing checked out or installed, signs that
-  exact file (SHA-256 checked) and checks it. `publish` is the only job with a write token. If
+  builds with no secret. `sign`, on a fresh runner with nothing checked out or installed, reads that
+  exact file's package and version code (SHA-256 checked; the code must be within a day ahead and 90
+  days behind the job's clock), signs it and checks it. `publish` is the only job with a write token,
+  and compares the signed APK's SHA-256 before touching the release. If
   `sign` can't tell whether the locked key exists, or can't download or open it, it stops and never
   makes another. Re-running a failed `sign` alone works for one day, while the build's APK is kept.
 - Pull requests build it with a throwaway key and publish nothing.
@@ -275,7 +277,8 @@ TrainingAi Preview: `expo prebuild`, Gradle `assembleRelease`, then `apksigner`.
 - **`build`** installs, prebuilds, compiles and checks the merged manifest. It has no secret. It
   keeps the APK, carrying only the template's debug signature, as
   `trainingai-apk-not-release-signed` for 1 day, with its SHA-256.
-- **`sign`**, on a fresh runner, checks that SHA-256 and signs with the **stable key the installed
+- **`sign`**, on a fresh runner, checks that SHA-256, reads the package and version code from the
+  APK (the code must be the one typed at dispatch and at most 3,999,999), and signs with the **stable key the installed
   app uses**: the `ANDROID_DEBUG_KEYSTORE_B64` repository secret (the legacy name for that key).
   Only the signing step can see it, and nothing is checked out or installed before or during it.
   The key is written to a private folder and removed when the step ends, also on failure. The
@@ -298,7 +301,8 @@ TrainingAi Preview: `expo prebuild`, Gradle `assembleRelease`, then `apksigner`.
     declare more, and the job's output lists all of it.
   The check is `mobile/scripts/verify-release-apk.mjs`. It comes from `main` while the APK may be
   an older tag, so an exclusion added to `private-backups.cjs` since that tag fails the run.
-- **Publishes nothing by default.** The build and sign jobs are read-only, and only `sign` keeps
+- **Publishes nothing by default** (when it does publish, the `publish` job first compares the
+  signed APK's SHA-256 from `sign`). The build and sign jobs are read-only, and only `sign` keeps
   the APK as a 14-day workflow artifact. Re-running a failed `sign` alone works for one day, while
   the build's APK is still there; after that, re-run all jobs. It never touches `apk-latest` (which
   `lib/github-release.ts` offers to the installed Capacitor app as an update). Publishing is the

@@ -191,7 +191,7 @@ class PipCardTest {
     assertEquals(PipPresenter.PAUSED_COLOR, c.color)
     assertEquals("Next 2 of 2", c.setLine)
     assertEquals(t0, c.countsFrom)
-    assertEquals("paused for · 0:48 of rest left", c.clockLabel)
+    assertEquals("paused for\n0:48 of rest left", c.clockLabel)
     assertNull(c.bar)
     assertEquals("next set", c.loadLabel)
     assertEquals("paused for", card("paused", paused.copy(restEndsAt = null), t0).clockLabel)
