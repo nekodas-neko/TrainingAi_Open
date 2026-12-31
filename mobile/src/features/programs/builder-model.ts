@@ -40,6 +40,30 @@ export const GenerateProgramResponseSchema = z.object({
     .optional()
     .transform((notes) => (notes ?? []).filter((n): n is string => typeof n === 'string')),
 });
+/** The muscles the Muscle focus step offers. */
+export const BUILDER_MUSCLES = [
+  'Chest',
+  'Lats',
+  'Upper Back',
+  'Lower Back',
+  'Traps',
+  'Shoulders',
+  'Biceps',
+  'Triceps',
+  'Forearms',
+  'Quads',
+  'Hamstrings',
+  'Glutes',
+  'Calves',
+  'Core',
+];
+export function allMusclesChosen(chosen: readonly string[]): boolean {
+  return BUILDER_MUSCLES.every((muscle) => chosen.includes(muscle));
+}
+/** Select all, or clear them once every one is chosen. */
+export function toggleAllMuscles(chosen: readonly string[]): string[] {
+  return allMusclesChosen(chosen) ? [] : [...BUILDER_MUSCLES];
+}
 export function builderSteps(mode: BuilderInputs['progressionMode']) {
   return mode === 'ai'
     ? [1, 2, 3, 4, 5, 6, 7]

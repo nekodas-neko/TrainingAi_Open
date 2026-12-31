@@ -32,14 +32,17 @@ import { useWorkoutDraft } from '../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { ProgramDraftSchema, programPayload } from './editor-model';
 import {
+  BUILDER_MUSCLES,
   BuilderInputSchema,
   GenerateProgramResponseSchema,
+  allMusclesChosen,
   builderSteps,
   generatedDraft,
   estimateRequestBody,
   reviewedProgram,
   sortedWeekDays,
   startingOneRmExercises,
+  toggleAllMuscles,
 } from './builder-model';
 import { ProgramSessionList } from './ProgramSessionList';
 
@@ -56,22 +59,6 @@ const schema = z.object({
   startingOneRms: z.record(z.string(), z.string()).default({}),
 });
 const equipment = ['dumbbell', 'barbell', 'cable', 'kettlebell', 'full_gym'];
-const muscles = [
-  'Chest',
-  'Lats',
-  'Upper Back',
-  'Lower Back',
-  'Traps',
-  'Shoulders',
-  'Biceps',
-  'Triceps',
-  'Forearms',
-  'Quads',
-  'Hamstrings',
-  'Glutes',
-  'Calves',
-  'Core',
-];
 const titles = [
   'Program name',
   'Equipment',
@@ -399,15 +386,22 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
         </>
       )}
       {value.step === 5 && (
-        <Stack direction="row" wrap>
-          {muscles.map((value) => (
-            <AppButton
-              key={value}
-              title={value}
-              variant={inputs.musclesToFocus.includes(value) ? 'primary' : 'surface'}
-              onPress={() => input({ musclesToFocus: toggle(inputs.musclesToFocus, value) })}
-            />
-          ))}
+        <Stack>
+          <AppButton
+            title={allMusclesChosen(inputs.musclesToFocus) ? 'Clear all' : 'Select all'}
+            variant="ghost"
+            onPress={() => input({ musclesToFocus: toggleAllMuscles(inputs.musclesToFocus) })}
+          />
+          <Stack direction="row" wrap>
+            {BUILDER_MUSCLES.map((value) => (
+              <AppButton
+                key={value}
+                title={value}
+                variant={inputs.musclesToFocus.includes(value) ? 'primary' : 'surface'}
+                onPress={() => input({ musclesToFocus: toggle(inputs.musclesToFocus, value) })}
+              />
+            ))}
+          </Stack>
         </Stack>
       )}
       {value.step === 6 && (
