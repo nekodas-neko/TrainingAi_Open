@@ -5,7 +5,7 @@
  * so the route makes no model call at all. The `ai` module is mocked and the AI instrument throws:
  * a case that reached either would fail rather than quietly spend a request on the owner's key.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { calculateBaseline } from '@trainingai/shared/nutrition/goal-recommendation'
 import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { RECOMMENDATION_WINDOW_DAYS } from '@trainingai/shared/nutrition/goal-recommendation-text'
@@ -84,6 +84,10 @@ const freshUser = (over: { timezone?: string } = {}) => {
   sessionUser = { id: `u-${++seq}`, timezone: 'Australia/Brisbane', ...over }
   getUserById.mockResolvedValue(user({ id: sessionUser.id, timezone: sessionUser.timezone }))
 }
+
+// The fixture's age comes from a date of birth, so the clock is pinned: 30 until 1 Jan 2027.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-11T02:00:00Z') }) })
+afterAll(() => { vi.useRealTimers() })
 
 beforeEach(() => {
   for (const m of [getUserById, listBodyMetrics, listActivityLogs, getUserGoals, getNutritionTargets, getActiveProgram,
