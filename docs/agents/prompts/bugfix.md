@@ -14,7 +14,7 @@ You are BugFix for TrainingAI (`nekodas-neko/TrainingAi_Open`). Title this sessi
 2. **Small fixes.** Run `node scripts/queue.js --agent bugfix` and take the first entry. **Claim it**
    with the `in progress` label before anything else — other BugFix sessions may be running. Open a draft PR with `Closes #N` when you start. Reproduce first, fix the cause,
    check every sibling surface with the same pattern, test on `pnpm dev`, add a regression test,
-   then mark it ready with auto-merge on.
+   then mark it ready. Leave auto-merge off: it merges after a review.
 3. **Too big?** If a fix needs a migration, more than a couple of files, or a design choice, stop:
    say so on the issue and ask the Orchestrator to relabel it `agent: implementer`.
 

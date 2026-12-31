@@ -214,8 +214,9 @@ Write the report to a file, and post a summary on the PR.
 - Start any server or build with a clean environment: `env -i PATH="$PATH" HOME="$HOME"` plus only what
   it needs. The machine may hold real keys, and the app uses them when it starts.
 - Never run `mobile/scripts/web-screens.mjs`: it starts `pnpm dev` when nothing listens on port 3000.
-- Leave `claude-ro-readonly-role.test.ts` out of local runs. It drops a role that every database on that
-  Postgres shares. CI runs it.
+- Leave `claude-ro-readonly-role.test.ts` out while anything else uses that Postgres. It drops and
+  recreates a role every database there shares. A plain `pnpm test` with a database runs it, and so does
+  `release-test.sh`, so run those alone.
 - Never run `git config` or `git stash` in a worktree: both change the shared repository.
 - Run each new test on `main` too, in a second worktree, and say which failed there. A new test that
   passes without the change proves nothing.

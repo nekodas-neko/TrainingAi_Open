@@ -6,13 +6,13 @@
 set -euo pipefail
 R=repos/nekodas-neko/TrainingAi_Open
 PR=${1:?usage: premerge.sh <pr>}
-WORDS='\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+'
+WORDS='\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+(([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#|https://github\.com/[^[:space:]]+/(issues|pull)/)[0-9]+'
 {
   gh api "$R/pulls/$PR" --jq '.title, (.body // "")'
   gh api "$R/pulls/$PR/commits?per_page=100" --jq '.[].commit.message'
 } | { grep -oiE "$WORDS" || true; } | sort | uniq -c
 gh api "$R/pulls/$PR" --jq '[.head.sha, .mergeable_state, .mergeable] | @tsv'
-bad=$(gh api "$R/pulls/$PR" --jq '.body // ""' | tr -d '\r' | { grep -oiE "$WORDS" || true; } | { grep -vE '^Closes #[0-9]+$' || true; })
+bad=$(gh api "$R/pulls/$PR" --jq '.body // ""' | tr -d '\r' | { grep -iE "$WORDS" || true; } | { grep -vE '^Closes #[0-9]+$' || true; })
 if [ -n "$bad" ]; then
   echo "STOP: reword the PR body first -> $bad"
   exit 1

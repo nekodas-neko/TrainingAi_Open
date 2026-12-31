@@ -198,7 +198,7 @@ arrives labelled `needs: owner-review`; an agent removes that label only after t
 4. The **Implementer** takes the oldest open batch (`node scripts/queue.js --next-batch`) and builds
    it as one PR; **BugFix** takes single small fixes labelled `agent: bugfix`. Either opens a draft PR with `Closes #N` when they start (that is the claim), and marks
    it ready for review when it is done. Auto-merge stays off.
-5. The **Orchestrator** merges agent PRs on green CI. **Every Tuesday** (on demand while the native app lands, with the owner's yes) it prepares the release —
+5. The **Orchestrator** merges agent PRs on green CI and an independent review. **Every Tuesday** (on demand while the native app lands, with the owner's yes) it prepares the release —
    everything merged since the last one — gives the owner the summary, and runs it on "approve". The
    GitHub Release it creates lists every PR it carried; that is the record of what shipped. The Implementer's
    **release-test mode** tests the candidate first. Between cutting a candidate and releasing it,

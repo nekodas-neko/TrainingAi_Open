@@ -21,7 +21,7 @@ by itself, and where each job is described. It does not repeat the other documen
 | **Live server** | 1.561.0, released 30 December 2026. It works with nobody touching it. |
 | **The app** | TrainingAi Preview (`mobile/`). This is the product. The newest build is always at [native-preview-latest](https://github.com/nekodas-neko/TrainingAi_Open/releases/tag/native-preview-latest). |
 | **The old app** | Frozen. No new work. It is removed once the owner picks a month and the phone checks are done. |
-| **`main`** | Nothing for the server is waiting to be released. The two changes merged after 1.561.0 are in the phone app and the build checks (#5349, #5357), and the Preview build already has them. |
+| **`main`** | Nothing for the server is waiting to be released. What merged after 1.561.0 is in the phone app, the build checks, tests and documents (#5349, #5357, #5359), and the Preview build already has it. |
 | **Open work** | Issue [#5360](https://github.com/nekodas-neko/TrainingAi_Open/issues/5360): every open issue, in order, on one page. |
 | **Phone checks** | [#5326](https://github.com/nekodas-neko/TrainingAi_Open/issues/5326) is the short list the switch from the old app waits for. [#5361](https://github.com/nekodas-neko/TrainingAi_Open/issues/5361) has every phone check still open, in one order. |
 | **Backups** | Weekly, and before every release. Checked on 1 January: the newest one opened and restored in full (133 tables). |
@@ -56,9 +56,13 @@ by itself, and where each job is described. It does not repeat the other documen
 The app keeps working. These need you, in this order:
 
 1. **Delete `AGENT_ACTIONS_SECRET` in Railway, and replace `CLAUDE_DB_QUERY_SECRET`.** The first one's jobs
-   are finished, and a copy of the second was in the agents' environment. Changing a variable makes
-   Railway start a build of unreleased code: open **Deployments**, find the one that says Building,
-   **⋯ → Cancel**. [Why](owner-manual.md#changing-a-railway-variable-cancel-the-build-it-starts).
+   are finished, and a copy of the second was in the agents' environment. Do both, then these two
+   steps, once:
+   - Railway may start a build of unreleased code. Open **Deployments**, find the one that says
+     Building, **⋯ → Cancel**.
+   - Make the change live: **Actions** → **Release** → **Run workflow**, `rollback_to` = `v1.561.0`
+     (the version that is live), everything else blank. **Until that run is green, the old values
+     still work.** [Why](owner-manual.md#changing-a-railway-variable-cancel-the-build-it-starts).
 2. **Keep Railway and the Gemini balance paid.** Without Railway nothing syncs. Without Gemini the
    AI parts stop: food scans, Coach, plans and written insights. The file storage matters just as much:
    the server will not start without it. [Every account, and what breaks without it](owner-manual.md#part-8--accounts-costs-and-secrets).
@@ -73,11 +77,11 @@ Each of these is **Actions** → the name on the left → **Run workflow**.
 
 | To | Run | Fill in |
 |---|---|---|
-| Put the last version back when something broke | **Release** | `rollback_to` = the version before, such as `v1.560.0`. Leave the rest blank. Read [the limits](#before-you-roll-back) first. |
+| Put the last version back when something broke | **Release** | `rollback_to` = the version before, such as `v1.560.0`. Leave the rest blank. **Read [the limits](#before-you-roll-back) first: today there is one step before it.** |
 | Release what is on `main` | **Release** | `version` = the number in `package.json`, without a `v`. `sha` = the commit that passed the release test. The steps before it are in [the owner's manual](owner-manual.md#cutting-a-release-without-the-orchestrator). |
 | Take a backup now | **Database backup** | nothing |
 | Prove a backup works, changing nothing | **Database restore** | leave `target` on `check` |
-| Put the database back to a backup | **Database restore** | `target` = `production` and `confirm` = `restore production`. You lose everything saved since that backup. Read [the runbook](runbooks/db-backup-restore.md) first. |
+| Put the database back to a backup | **Database restore** | `target` = `production`, `confirm` = `restore production`, and `backup` = the name of one taken **before** the damage. Blank takes the newest, which may already hold it. You lose everything saved since that backup. Read [the runbook](runbooks/db-backup-restore.md) first. |
 
 To install a new Preview build, open the link in the table above on the phone, download the APK and
 install it **over** the app that is there. If Android refuses because of a different signature, stop.
@@ -85,8 +89,10 @@ Do not uninstall to get past it.
 
 ### Before you roll back
 
-- **Below 1.561.0:** end the programs-only friend links first. The statement is in
-  [the owner's manual, Part 5](owner-manual.md#part-5--when-something-goes-wrong).
+- **Below 1.561.0, which is any rollback today:** first end the programs-only friend links, or the older
+  version treats a friend who accepted only your programs as someone you train. It is one statement, in
+  [the owner's manual, Part 5](owner-manual.md#production-is-broken-right-now). Railway → `prod_DB` → **Data**
+  has a place to run it, and it works while the app is down. Run it once more after the rollback.
 - **Below 1.556.0:** not while a phone holds an empty workout that has not uploaded.
 - A rollback puts the code back, not the database.
 
@@ -159,7 +165,7 @@ Leave `GOOGLE_GENERATIVE_AI_API_KEY` unset: it spends the owner's balance. Run `
 - **`fixes #N`, `closes #N` or `resolves #N` anywhere in a PR body closes that issue on merge**, even
   inside a sentence. It has closed the wrong issue twice.
   `scripts/orchestrator/premerge.sh <pr>` lists what a PR would close.
-- **A test that depends on today's date passes until the calendar moves.** Seven tests assumed 2026 and
+- **A test that depends on today's date passes until the calendar moves.** Seven tests, in three files, assumed 2026 and
   turned `main` red on 1 January. If `main` goes red with no code change, look for a date first.
 - **A test shift in the clock finds these early:** see
   [Finding tests that will break later](#finding-tests-that-will-break-later).
@@ -177,10 +183,11 @@ Leave `GOOGLE_GENERATIVE_AI_API_KEY` unset: it spends the owner's balance. Run `
 `scripts/orchestrator/shift-clock.mjs` moves every date read forward while the tests run:
 
 ```bash
-SHIFT_DAYS=60 NODE_OPTIONS="--import $PWD/scripts/orchestrator/shift-clock.mjs" npx vitest run
+env -u DATABASE_URL SHIFT_DAYS=60 NODE_OPTIONS="--import $PWD/scripts/orchestrator/shift-clock.mjs" npx vitest run
 ```
 
-Leave `DATABASE_URL` unset for this, because Postgres keeps the real date. The results of the
+It runs without a database, because Postgres keeps the real date. Use bash, in a folder with no space in
+its path. The results of the
 first runs, 60 to 370 days ahead, are in the comments on #5360.
 
 ---

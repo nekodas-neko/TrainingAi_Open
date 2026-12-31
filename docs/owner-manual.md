@@ -15,8 +15,10 @@ This file is only the steps.
   [the hand-over page](HANDOVER.md#handing-the-work-to-another-ai).
 - **"In chat"** now means a comment from you on the issue.
 - **You should see** says what success looks like. If you see something else, stop. The steps are
-  ordered so that stopping is always safe. Open an issue with the label `hotfix`, say what you saw
-  (never a secret), and get help there.
+  ordered so that stopping is always safe. If production is broken, go to
+  [Part 5](#production-is-broken-right-now). Otherwise write what you saw (never a secret) in an issue
+  labelled `hotfix`, and tell whoever runs the work now: nobody reads issues unless you have named
+  someone.
 
 ---
 
@@ -392,8 +394,11 @@ Steps 1 and 2 need someone who can edit code and run tests: a developer or an AI
 
 1. **One small pull request:** the new `version` in `package.json` and a plain-words entry at the top of
    `packages/shared/src/changelog.ts`. Merge it on green.
-2. **The release test on that exact commit:** `scripts/orchestrator/release-test.sh <sha>` must end with
-   RELEASE TEST PASSED. From here until the deploy is done, merge nothing.
+2. **The release test on that exact commit.** In Git Bash, WSL or Linux, with the Postgres client tools
+   (`createdb`, `dropdb`) installed and the database from
+   [`local-dev-database.md`](local-dev-database.md) running:
+   `PGPORT=5434 scripts/orchestrator/release-test.sh <full sha>`. It must end with RELEASE TEST PASSED. From
+   here until the deploy is done, merge nothing.
 3. **You read what ships:** Code → Releases → the newest `v…` → compare with `main`. Look hardest for
    anything that says migration, delete, sign-in or secret.
 4. **Actions → Release → Run workflow:** `version` = that number without a `v`, `sha` = the tested
@@ -425,7 +430,8 @@ a restore from the snapshot, which is confirm-first and the Orchestrator walks y
 
 **⚠ Before rolling back below the release that added programs-only links** (#4877, migration
 `202612290500`): an older app does not know the link's kind, so it would count a friend who only
-accepted programs as your trainee. End those links first. This changes production data, so it needs
+accepted programs as your trainee. End those links first: Railway → `prod_DB` → **Data** can run it, and
+it works while the app is down. This changes production data, so it needs
 the owner's yes. It sets a status and deletes nothing:
 
 ```sql
@@ -501,7 +507,8 @@ migrations with no backup and no approval.
 
 - Cancel that build straight away: **Deployments** → the one that says Building → **⋯** → **Cancel**.
 - Put the new value live yourself: **Actions** → **Release** → **Run workflow** → `rollback_to` = the
-  release that is live now (the newest `v…` under **Code → Releases**), everything else blank. It
+  release that is live now, everything else blank. That is the newest `v…` under **Code → Releases**,
+  unless you rolled back: then it is the one you rolled back to. More, in the app, shows the live number. It
   redeploys the running release's own commit with the new value. The next release does the same.
 
 Found on 17 Oct 2026: adding `OURA_TOKEN_KEY` started a build of `main`, which the owner cancelled.
@@ -523,7 +530,7 @@ it at once.
 |---|---|---|---|
 | **🪐 Orchestrator** | Cloud | Triages every new issue and assigns it to BugFix or the Implementer · writes your questions as issues · prepares each release and gives you the summary · runs the release on your "approve" · production reads · merges agent PRs · on request, a **review sweep** ("look over nutrition") or a **tuning proposal** | Orchestrator, Review, Tuning |
 | **🪲 BugFix** | Cloud | Your reports and the in-app *Report an Issue* inbox → well-traced issues · fixes small, local bugs itself (`agent: bugfix`) | BugFix |
-| **🚧 Implementer** | **Your machine** (Docker, phone on USB) | Works the queue (`hotfix` → `next` → bugs → oldest), batched by area · tests locally · opens PRs with auto-merge on | Lane A, Lane B |
+| **🚧 Implementer** | **Your machine** (Docker, phone on USB) | Works the queue (`hotfix` → `next` → bugs → oldest), batched by area · tests locally · opens PRs, auto-merge off | Lane A, Lane B |
 | ↳ **release-test mode** | Your machine | Runs the release test on the candidate, including the device pass, and writes VERIFIED / FAILED / COULD NOT CHECK on the release issue | Device Verification |
 
 **Why local vs cloud:** an agent runs on your machine only when its work needs something physically
@@ -554,7 +561,7 @@ Independent of the switch-over; none blocks it.
 | **Fresh S3 keys** | Secrets are yours. Tested across three regions and three endpoints: the stored secret doesn't match its key id | Mint a new key pair in AWS/your storage provider → in Railway replace **`AWS_ACCESS_KEY_ID`** and **`AWS_SECRET_ACCESS_KEY`** (these win over `STORAGE_*`, so adding a second correct pair changes nothing) → same in your local `.env.local` → tell the Orchestrator so it can verify |
 | **One week wearing the chest strap (PS-44)** | Needs you to wear it | Wear it daily for a week; nothing to report until it's done |
 | **Sleep ratings (TN-33)** | Your own judgement of how nights felt | Rate the nights it asks about, in the app |
-| ~~**`AGENT_ACTIONS_SECRET` (issue 2381)**~~ Done: its jobs ran on 29 Dec. Delete it (#5112) | Secrets are yours | After the release that carries the agent key: set it on Railway as in [Part 5](#the-agent-key-turning-it-on-rotating-it-turning-it-off-issue-2381), then tell the Orchestrator so the queued production fixes it covers (#2409, #2460, the stress-bucket backfill) can run |
+| ~~**`AGENT_ACTIONS_SECRET` (issue 2381)**~~ Done: its jobs ran on 29 Dec. Delete it (#5112) | Secrets are yours | Delete it in Railway, cancel the build that starts, then put the change live ([Part 5](#changing-a-railway-variable-cancel-the-build-it-starts)) |
 | **PR #1499** (auth, read-only pivot) | Auth is yours, and it is held for the first release | Decide at release 1; its build is currently red at the type-check step, which the Implementer fixes once it's in a milestone |
 
 ---
@@ -592,7 +599,7 @@ There is no domain to renew: the address is Railway's own.
 ### Replacing one
 
 Every Railway change needs [the two steps above](#changing-a-railway-variable-cancel-the-build-it-starts):
-cancel the build, then put the value live.
+cancel the build, then put the value live. Until then the old value still works.
 
 | Secret | How, and what it does |
 |---|---|
