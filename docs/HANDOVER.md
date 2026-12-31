@@ -55,10 +55,10 @@ by itself, and where each job is described. It does not repeat the other documen
 
 The app keeps working. These need you, in this order:
 
-1. **Delete `AGENT_ACTIONS_SECRET` in Railway, and replace `CLAUDE_DB_QUERY_SECRET`.** The jobs of the first are
-   finished, and a copy of the second was in the agents' environment. Changing a variable makes Railway start a build of unreleased code: open **Deployments**, find the one that says
-   Building, **⋯ → Cancel**.
-   [Why](owner-manual.md#changing-a-railway-variable-cancel-the-build-it-starts).
+1. **Delete `AGENT_ACTIONS_SECRET` in Railway, and replace `CLAUDE_DB_QUERY_SECRET`.** The first one's jobs
+   are finished, and a copy of the second was in the agents' environment. Changing a variable makes
+   Railway start a build of unreleased code: open **Deployments**, find the one that says Building,
+   **⋯ → Cancel**. [Why](owner-manual.md#changing-a-railway-variable-cancel-the-build-it-starts).
 2. **Keep Railway and the Gemini balance paid.** Without Railway nothing syncs. Without Gemini the
    AI parts stop: food scans, Coach, plans and written insights. The file storage matters just as much:
    the server will not start without it. [Every account, and what breaks without it](owner-manual.md#part-8--accounts-costs-and-secrets).
@@ -146,8 +146,8 @@ pnpm test && (cd mobile && pnpm test)
 pnpm check:rules && pnpm typecheck && pnpm typecheck:tests && pnpm lint
 ```
 
-Leave `GOOGLE_GENERATIVE_AI_API_KEY` unset: it spends the owner's balance. Run `pnpm install` inside `mobile/` again after merging
-`main`, because it holds a copy of the shared package. Windows notes:
+Leave `GOOGLE_GENERATIVE_AI_API_KEY` unset: it spends the owner's balance. Run `pnpm install` inside
+`mobile/` again after merging `main`, because it holds a copy of the shared package. Windows notes:
 [`local-agent-environment.md`](local-agent-environment.md).
 
 ### Traps that cost time
