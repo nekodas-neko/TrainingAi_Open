@@ -1,5 +1,9 @@
 # TrainingAI — how to work here
 
+**From 1 January 2027 the Claude agents have stopped. Start with [`docs/HANDOVER.md`](docs/HANDOVER.md).**
+This file binds whoever or whatever works here next. Where it says "the Orchestrator", read "whoever
+coordinates the work now": the owner, or a person or tool the owner has named.
+
 Personal training and health app. **The only supported runtime is the APK on the owner's Samsung
 Galaxy S25 Ultra**, a WebView loading the app from Railway. Next.js 15 · React 19 · TypeScript ·
 Tailwind v4 · Drizzle on Postgres (Railway) · on-device SQLite as the source of truth · Gemini via
@@ -38,14 +42,15 @@ version is kept verbatim at [`docs/archive/CLAUDE-2026-10-05.md`](docs/archive/C
   at, the reversal cost, plain English, under a minute to read. **Anything about how a screen looks
   or reads comes with a mockup of every option** (owner, 19 Oct).
 - **Every change reaches `main` through a PR** with `Closes #N`. Five checks are required — Lint,
-  Tests, Build, Migration Check, Custom Rules — and squash is the only merge method. Turn on
-  auto-merge when you open the PR. Locally, `pnpm check:rules` runs the Custom Rules job (quote its
+  Tests, Build, Migration Check, Custom Rules — and squash is the only merge method. Leave
+  auto-merge off: a PR is merged after a review by someone who did not write it. Locally, `pnpm check:rules` runs the Custom Rules job (quote its
   `Ran N of N`), `pnpm test` the suite, and `pnpm typecheck:tests` the Build job's test-file type
   check, which `pnpm typecheck` skips; none alone is the gate.
 - **A merge deploys nothing.** Production changes only through a release: a `v*` tag, deployed by
   `.github/workflows/release.yml` after the owner says "approve". Process and recovery:
   [`docs/owner-manual.md`](docs/owner-manual.md).
-- **Who merges:** the Orchestrator merges agent PRs on green CI. **Never merge a PR we did not
+- **Who merges:** the Orchestrator merges agent PRs on green CI and an independent review;
+  the branch rules ask for no approval, so nothing else stops an unreviewed merge. **Never merge a PR we did not
   author** — review, comment, approve; the merge is the author's or the owner's.
 - **Branches:** `fix/`, `feat/`, `chore/`, `docs/`, `security/` + a kebab-case description. **The
   word `claude` never appears in a branch name.** Start from a freshly fetched `main`.
@@ -172,5 +177,5 @@ counts every account's faults and is read beside `error_events`. `error_events` 
 
 ## Environment
 
-Variables: [`docs/environment-variables.md`](docs/environment-variables.md). In a cloud session the
-GitHub API is reached through the MCP tools or `gh api`, never `curl` with `$GITHUB_TOKEN`.
+Variables: [`docs/environment-variables.md`](docs/environment-variables.md). Reach the
+GitHub API with `gh api`, never `curl` with a token.

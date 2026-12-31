@@ -6,7 +6,7 @@ everyday feature work. Moved out of `CLAUDE.md` on 2026-09-02 to keep that file 
 every session needs; nothing here changed in the move.
 
 
-**Changing a Railway variable:** the banner's **Deploy** button rebuilds the latest `main`, not the running release. Cancel that build straight away and tell the Orchestrator, who applies the value with **Release** `rollback_to` = the current tag ([owner manual](owner-manual.md#changing-a-railway-variable-cancel-the-build-it-starts); found 17 Oct 2026 adding `OURA_TOKEN_KEY`).
+**Changing a Railway variable:** the banner's **Deploy** button rebuilds the latest `main`, not the running release. Cancel that build straight away, then put the value live with **Release** `rollback_to` = the current tag ([owner manual](owner-manual.md#changing-a-railway-variable-cancel-the-build-it-starts); found 17 Oct 2026 adding `OURA_TOKEN_KEY`).
 
 Required in Railway:
 - `DATABASE_URL` — PostgreSQL connection string

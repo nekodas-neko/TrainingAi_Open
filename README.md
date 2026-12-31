@@ -10,12 +10,15 @@ and analysis via Gemini.
 > rather than serving a degraded result quietly. See [`NOTICE`](./NOTICE) for what that means, and
 > `lib/oura-models/constants/README.md` for the mechanics.
 
-Runs as an offline-first PWA (with a Capacitor Android shell) on a Samsung Galaxy S25 Ultra.
-Deployed on Railway, auto-deploys from `main`.
+Runs on a Samsung Galaxy S25 Ultra as an Android app. The server is on Railway. **A merge to `main`
+deploys nothing**: production changes only when the Release workflow is run by hand
+([`docs/owner-manual.md`](docs/owner-manual.md)).
 
-> **New to the codebase?** Read [`CLAUDE.md`](CLAUDE.md) — it is the authoritative, up-to-date
-> description of the stack, data model, key files, conventions, and the Oura integration. Then
-> [`projectOverview.md`](projectOverview.md) for current status and what's left to do.
+> **New here? Start with [`docs/HANDOVER.md`](docs/HANDOVER.md).** It says what state things are in and
+> where each job is described. [`CLAUDE.md`](CLAUDE.md) holds the rules, and they bind any contributor
+> or tool despite the name. [`CONTRIBUTING.md`](CONTRIBUTING.md) gets you set up. Open work is in
+> GitHub Issues, in order on
+> [#5360](https://github.com/nekodas-neko/TrainingAi_Open/issues/5360).
 
 ---
 
@@ -31,7 +34,7 @@ Deployed on Railway, auto-deploys from `main`.
 | Auth | Google OAuth2 + credentials — session stored in a JWT cookie |
 | Biometrics | Oura Ring v2 Cloud API (readiness, sleep, HRV, SpO₂, activity) |
 | Native shell | Capacitor (Android) |
-| Hosting | Railway — auto-deploys from `main` |
+| Hosting | Railway. Deployed only by the Release workflow (`.github/workflows/release.yml`), never by a merge |
 | PWA | Service worker + Next.js manifest/icons |
 
 ---
@@ -72,7 +75,7 @@ source feeds the app is in [`docs/data-source-connector-guide.md`](docs/data-sou
 
 ## Environment Variables
 
-Required in Railway (see `CLAUDE.md` § Environment Variables for the authoritative list):
+Required in Railway (the full list is [`docs/environment-variables.md`](docs/environment-variables.md)):
 
 ```env
 DATABASE_URL=                   # PostgreSQL connection string
@@ -104,8 +107,9 @@ Open [http://localhost:3000](http://localhost:3000).
 
 **Local database (Claude Code on the web):** sessions can't reach the production Railway Postgres,
 so `pnpm db:local` provisions a local Postgres 16 instance (port 5433) with all migrations applied
-and seed data. It runs automatically at session start; re-running is idempotent. Full details in
-`CLAUDE.md` § Local Development Database.
+and seed data. It runs automatically at session start; re-running is idempotent. On your own
+machine, use the Docker steps at the top of
+[`docs/local-dev-database.md`](docs/local-dev-database.md).
 
 **The credentials you will find in this repo are fixtures, not leaks.** The seeded local user
 (`test@local.dev` / `testpass123`, in `scripts/local-db/seed.sql` and `e2e/fixtures.ts`) exists only
@@ -119,9 +123,10 @@ commented as such at its definition. No value in this repository grants access t
 
 | Doc | Purpose |
 |-----|---------|
-| [`CLAUDE.md`](CLAUDE.md) | Authoritative architecture, data model, key files, conventions, Oura integration |
-| [`projectOverview.md`](projectOverview.md) | Lean index — current status, Known Issues & Risks, What's Left To Do |
-| [`docs/implementation-backlog.md`](docs/archive/implementation-backlog-2026-10-05.md) | Priority-ordered queue of ready-to-build work |
+| [`docs/HANDOVER.md`](docs/HANDOVER.md) | Where things stand, and how to carry on |
+| [`CLAUDE.md`](CLAUDE.md) | The rules for working here, one line each |
+| [`docs/module-map.md`](docs/module-map.md) | Where things live in the code |
+| [`docs/owner-manual.md`](docs/owner-manual.md) | Releasing, rolling back, secrets, costs |
 | [`docs/archive/planned_upgrades.md`](docs/archive/planned_upgrades.md) | Archived uplift ideas/findings (no longer maintained) |
 | [`docs/overview/`](docs/overview/) | Session journal (completed work, batched) + shipped-uplift archive |
 | [`docs/oura-ring-data-reference.md`](docs/oura-ring-data-reference.md) | Oura v2 field reference |

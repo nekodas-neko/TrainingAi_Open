@@ -1,0 +1,335 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Coaching Screens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Geist:wght@400;500;600;700&display=swap">
+<style>
+/* Page chrome follows the viewer's theme. Phone frames are always Preview's dark green theme. */
+:root {
+  --bg: #f3f6f3; --fg: #14211a; --muted: #56675d; --rule: #d5ded8; --pick: #087a35;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
+  --font-app: Geist, "Segoe UI", system-ui, sans-serif;
+  --app-bg: #050c06; --app-card: #09160c; --app-line: #17301d; --app-fg: #eef5ef; --app-mut: #8fa596;
+  --app-brand: #00c84e; --app-brand-soft: #082d15; --app-brand-edge: #065423; --app-ink: #04200d;
+  --app-amber: #f0b429; --app-red: #ff6b6b; --app-sleep: #a79bff; --app-track: #12241a; --app-chip: #0f2415;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #0a110c; --fg: #e4ece6; --muted: #93a59a; --rule: #22302a; --pick: #2fd872; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #0a110c; --fg: #e4ece6; --muted: #93a59a; --rule: #22302a; --pick: #2fd872; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 56px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 40px; }
+header.page { display: grid; gap: 12px; max-width: 72ch; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(28px, 4.2vw, 40px); line-height: 1.1; }
+h2 { font-size: clamp(22px, 3vw, 28px); line-height: 1.2; }
+p { margin: 0; }
+.lede { color: var(--muted); }
+.eyebrow { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.rec { border-left: 3px solid var(--pick); padding: 4px 0 4px 14px; display: grid; gap: 8px; max-width: 72ch; }
+section.q { display: grid; gap: 20px; border-top: 1px solid var(--rule); padding-top: 28px; }
+.q-head { display: grid; gap: 8px; max-width: 72ch; }
+.opts { display: flex; flex-wrap: wrap; gap: 32px 28px; align-items: flex-start; }
+.opt { display: grid; gap: 12px; min-width: 0; width: min(384px, 100%); }
+.note { font-size: 14px; color: var(--muted); }
+.note b { color: var(--fg); }
+ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
+table.dec { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.dec th, table.dec td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
+table.dec th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.scroll { overflow-x: auto; }
+footer.page { border-top: 1px solid var(--rule); padding-top: 20px; color: var(--muted); font-size: 14px; max-width: 72ch; display: grid; gap: 6px; }
+
+/* The phone, 384 px wide, dark. 1 CSS px = 1 dp. */
+.phone { width: 100%; max-width: 384px; border-radius: 28px; overflow: hidden; background: var(--app-bg); border: 1px solid var(--rule);
+  font-family: var(--font-app); color: var(--app-fg); line-height: 1.35; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--app-line); }
+.bar .back { width: 32px; height: 40px; display: grid; place-items: center; color: var(--app-mut); font-size: 22px; }
+.bar .ttl { font-size: 20px; font-weight: 700; }
+.bar .sub { font-size: 12px; color: var(--app-mut); }
+.bar .act { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--app-brand); }
+.body { padding: 14px 16px 18px; display: grid; gap: 12px; }
+.card { background: var(--app-card); border: 1px solid var(--app-line); border-radius: 16px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+.card.tone { border-color: var(--app-brand-edge); background: var(--app-brand-soft); }
+.eb { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--app-mut); }
+.row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.row.sb { justify-content: space-between; }
+.av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; flex: none; color: var(--app-ink); }
+.nm { font-size: 15px; font-weight: 600; }
+.mut { font-size: 12px; color: var(--app-mut); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 3px 8px; background: var(--app-chip); color: var(--app-mut); white-space: nowrap; }
+.chip.ok { color: var(--app-brand); background: rgba(0,200,78,.12); }
+.chip.warn { color: var(--app-amber); background: rgba(240,180,41,.14); }
+.chip.bad { color: var(--app-red); background: rgba(255,107,107,.13); }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: var(--app-track); border-radius: 12px; padding: 8px 10px; display: grid; gap: 2px; min-width: 0; }
+.stat .v { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat .l { font-size: 10px; color: var(--app-mut); text-transform: uppercase; letter-spacing: .06em; }
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--app-track); border-radius: 12px; padding: 3px; }
+.seg span { text-align: center; font-size: 13px; font-weight: 600; padding: 7px 0; border-radius: 9px; color: var(--app-mut); }
+.seg span.on { background: var(--app-card); color: var(--app-fg); box-shadow: inset 0 0 0 1px var(--app-line); }
+.btn { display: grid; place-items: center; height: 44px; border-radius: 12px; font-weight: 600; font-size: 14px; background: var(--app-brand); color: var(--app-ink); }
+.btn.ghost { background: transparent; color: var(--app-fg); box-shadow: inset 0 0 0 1px var(--app-line); }
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 7px 0; border-top: 1px solid var(--app-line); font-variant-numeric: tabular-nums; }
+.li:first-of-type { border-top: 0; }
+.li .r { color: var(--app-mut); white-space: nowrap; }
+.dots { display: flex; gap: 6px; }
+.dots i { flex: 1; height: 28px; border-radius: 8px; background: var(--app-track); display: grid; place-items: end center; font-style: normal; font-size: 10px; color: var(--app-mut); padding-bottom: 3px; }
+.dots i.d { background: rgba(0,200,78,.35); color: var(--app-fg); }
+.dots i.m { background: rgba(240,180,41,.3); color: var(--app-fg); }
+.spark { width: 100%; height: auto; display: block; }
+.spark .ln { fill: none; stroke: var(--app-brand); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.spark .ln2 { fill: none; stroke: var(--app-sleep); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.spark .g { stroke: var(--app-line); stroke-width: 1; }
+.spark text { fill: var(--app-mut); font-size: 9px; font-family: var(--font-app); }
+.check { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font-size: 13px; align-items: start; }
+.check b { color: var(--app-brand); font-weight: 700; }
+.input { height: 44px; border-radius: 12px; background: var(--app-track); display: flex; align-items: center; padding: 0 12px; font-size: 15px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+</style>
+
+<div class="wrap">
+  <header class="page">
+    <p class="eyebrow">TrainingAi Preview · trainer system · #2300 · 21 Nov</p>
+    <h1>Coaching: the people you train, on one screen</h1>
+    <p class="lede">What it would look like to connect with someone, see their day, their week and their progress, and send them a workout or meal plan. Every name and number here is made up. Real size: 384 px wide, dark.</p>
+    <div class="rec">
+      <p><b>Recommendation: build it in four steps, one release each.</b> Connecting and sending a workout program come first, because the server side for them is already written. Then the overview, then meal plans.</p>
+      <p class="note">Five decisions are at the bottom of this page. Each has a recommendation. To answer, reply "yes to all" or give the numbers you'd change.</p>
+    </div>
+  </header>
+
+  <section class="q">
+    <div class="q-head">
+      <h2>1. Connecting: they ask, you accept</h2>
+      <p class="note">The person you'll train enters your trainer code in their app and sees exactly what you'll be able to see before they send the request. You accept from Coaching. Either of you can end it at any time, and they keep everything you sent them.</p>
+    </div>
+    <div class="opts">
+      <div class="opt">
+        <div class="phone">
+          <div class="bar"><span class="back">‹</span><div><div class="ttl">Find a trainer</div><div class="sub">Their phone</div></div></div>
+          <div class="body">
+            <div class="card">
+              <p class="eb">Your trainer's code</p>
+              <div class="input">K7Q-4MX</div>
+              <div class="row"><span class="av" style="background:#7dd3a0">D</span><div><div class="nm">Dee</div><div class="mut">Found by code</div></div></div>
+            </div>
+            <div class="card">
+              <p class="eb">Dee will be able to see</p>
+              <div class="check"><b>✓</b><span>Your workouts: what you did, sets, reps and loads</span></div>
+              <div class="check"><b>✓</b><span>Your food log and how it compares with your targets</span></div>
+              <div class="check"><b>✓</b><span>Your weigh-ins and body measurements</span></div>
+              <div class="check"><b>✓</b><span>Each day's readiness, sleep and steps (the scores, not the raw heart data)</span></div>
+              <p class="mut">Not shared: your notes, mood check-ins and journal. You can end this any time from Settings.</p>
+            </div>
+            <div class="card">
+              <p class="eb">Dee will be able to send you</p>
+              <div class="check"><b>✓</b><span>Workout programs and meal plans. They arrive switched off, so nothing changes until you start them.</span></div>
+            </div>
+            <span class="btn">Send request</span>
+          </div>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="phone">
+          <div class="bar"><span class="back">‹</span><div><div class="ttl">Coaching</div><div class="sub">Your phone</div></div><span class="act">Your code</span></div>
+          <div class="body">
+            <div class="card tone">
+              <p class="eb" style="color:var(--app-brand)">New request</p>
+              <div class="row"><span class="av" style="background:#f5c26b">J</span><div><div class="nm">Jo wants you as their trainer</div><div class="mut">Sent 10 min ago · sharing workouts, food, body, daily scores</div></div></div>
+              <div class="btns"><span class="btn">Accept</span><span class="btn ghost">Decline</span></div>
+            </div>
+            <p class="note" style="color:var(--app-mut);font-size:12px">Your code (K7Q-4MX) is under "Your code" above. You can also send a request to a friend from here; they accept the same way.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="q">
+    <div class="q-head">
+      <h2>2. The overview: everyone you train</h2>
+      <p class="note">One card per person, ordered by who needs a look first. Each card shows today and the week so far. Anything off plan is flagged in amber or red.</p>
+    </div>
+    <div class="opts">
+      <div class="opt">
+        <div class="phone">
+          <div class="bar"><span class="back">‹</span><div><div class="ttl">Coaching</div><div class="sub">3 people · Sat 21 Nov</div></div><span class="act">Your code</span></div>
+          <div class="body">
+            <div class="card">
+              <div class="row sb"><div class="row"><span class="av" style="background:#f5c26b">J</span><div><div class="nm">Jo</div><div class="mut">Hypertrophy block · week 3 of 6</div></div></div><span class="chip bad">Missed 2</span></div>
+              <div class="chips"><span class="chip">Today: Pull B planned</span><span class="chip warn">Food 1,240 / 2,100</span><span class="chip">No weigh-in</span></div>
+              <div class="dots"><i class="d">M</i><i class="m">T</i><i class="m">W</i><i class="d">T</i><i>F</i><i>S</i><i>S</i></div>
+              <p class="mut">Week: 2 of 4 sessions · protein short 3 of 5 days · weight −0.4 kg</p>
+            </div>
+            <div class="card">
+              <div class="row sb"><div class="row"><span class="av" style="background:#9fb7ff">A</span><div><div class="nm">Alex</div><div class="mut">Strength · week 5 of 8</div></div></div><span class="chip warn">Low readiness</span></div>
+              <div class="chips"><span class="chip ok">Today: Squat day done</span><span class="chip ok">Food on target</span><span class="chip">78.2 kg</span></div>
+              <div class="dots"><i class="d">M</i><i class="d">T</i><i>W</i><i class="d">T</i><i class="d">F</i><i class="d">S</i><i>S</i></div>
+              <p class="mut">Week: 5 of 5 sessions · readiness 48 today · squat est. 1RM +2.5 kg</p>
+            </div>
+            <div class="card">
+              <div class="row sb"><div class="row"><span class="av" style="background:#c9a7ff">S</span><div><div class="nm">Sam</div><div class="mut">No program yet</div></div></div><span class="chip ok">On track</span></div>
+              <div class="chips"><span class="chip">Rest day</span><span class="chip ok">Food on target</span><span class="chip">64.0 kg</span></div>
+              <p class="mut">Connected 2 days ago · send a first program</p>
+            </div>
+          </div>
+        </div>
+        <p class="note"><b>Where it lives:</b> a Coaching entry on the Program screen, as you picked on 19 Nov. It only shows once you have someone to train.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="q">
+    <div class="q-head">
+      <h2>3. One person: today, the week, progress, plans</h2>
+      <p class="note">Tap a card to open the person. Four tabs, each built from the same numbers their own app shows them, so the two of you never see different figures.</p>
+    </div>
+    <div class="opts">
+      <div class="opt">
+        <div class="phone">
+          <div class="bar"><span class="back">‹</span><div><div class="ttl">Jo</div><div class="sub">Hypertrophy block · week 3 of 6</div></div></div>
+          <div class="body">
+            <div class="seg"><span class="on">Today</span><span>Week</span><span>Progress</span><span>Plans</span></div>
+            <div class="grid3">
+              <div class="stat"><span class="v">71</span><span class="l">Readiness</span></div>
+              <div class="stat"><span class="v">6h 40</span><span class="l">Sleep</span></div>
+              <div class="stat"><span class="v">4,120</span><span class="l">Steps</span></div>
+            </div>
+            <div class="card">
+              <div class="row sb"><p class="eb">Workout</p><span class="chip">Planned</span></div>
+              <div class="nm">Pull B · 6 exercises · ~55 min</div>
+              <p class="mut">Last time (Tue): 2 sets short on rows, rated "harder than expected"</p>
+            </div>
+            <div class="card">
+              <div class="row sb"><p class="eb">Food</p><span class="chip warn">59% of target</span></div>
+              <div class="li"><span>Calories</span><span class="r">1,240 / 2,100</span></div>
+              <div class="li"><span>Protein</span><span class="r">62 / 140 g</span></div>
+              <div class="li"><span>Meals logged</span><span class="r">2</span></div>
+            </div>
+            <div class="card">
+              <div class="row sb"><p class="eb">Body</p><span class="chip">No weigh-in today</span></div>
+              <p class="mut">Last: 63.6 kg on Thu</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="phone">
+          <div class="bar"><span class="back">‹</span><div><div class="ttl">Jo</div><div class="sub">Hypertrophy block · week 3 of 6</div></div></div>
+          <div class="body">
+            <div class="seg"><span>Today</span><span class="on">Week</span><span>Progress</span><span>Plans</span></div>
+            <div class="card">
+              <div class="row sb"><p class="eb">Sessions</p><span class="chip bad">2 of 4</span></div>
+              <div class="dots"><i class="d">M</i><i class="m">T</i><i class="m">W</i><i class="d">T</i><i>F</i><i>S</i><i>S</i></div>
+              <div class="li"><span>Mon · Push A</span><span class="r">done · 52 min</span></div>
+              <div class="li"><span>Tue · Pull A</span><span class="r">missed</span></div>
+              <div class="li"><span>Wed · Legs A</span><span class="r">missed</span></div>
+              <div class="li"><span>Thu · Push B</span><span class="r">done · 61 min</span></div>
+            </div>
+            <div class="card">
+              <div class="row sb"><p class="eb">Food, daily average</p><span class="chip warn">Protein short</span></div>
+              <div class="li"><span>Calories</span><span class="r">1,860 / 2,100</span></div>
+              <div class="li"><span>Protein</span><span class="r">104 / 140 g</span></div>
+              <div class="li"><span>Days logged</span><span class="r">5 of 5</span></div>
+            </div>
+            <div class="card">
+              <div class="row sb"><p class="eb">Body</p><span class="chip">−0.4 kg</span></div>
+              <div class="li"><span>Weigh-ins</span><span class="r">3 · avg 63.7 kg</span></div>
+              <div class="li"><span>Readiness, average</span><span class="r">66</span></div>
+              <div class="li"><span>Sleep, average</span><span class="r">7h 05</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="phone">
+          <div class="bar"><span class="back">‹</span><div><div class="ttl">Jo</div><div class="sub">Hypertrophy block · week 3 of 6</div></div></div>
+          <div class="body">
+            <div class="seg"><span>Today</span><span>Week</span><span class="on">Progress</span><span>Plans</span></div>
+            <div class="card">
+              <div class="row sb"><p class="eb">Main lifts · estimated 1RM</p><span class="mut">12 weeks</span></div>
+              <svg class="spark" viewBox="0 0 320 90" role="img" aria-label="Two made-up rising lines for two lifts over twelve weeks">
+                <line class="g" x1="0" y1="80" x2="320" y2="80"/>
+                <polyline class="ln" points="0,62 30,60 60,58 90,55 120,56 150,50 180,47 210,45 240,40 270,38 300,34 320,32"/>
+                <polyline class="ln2" points="0,40 30,40 60,38 90,37 120,35 150,35 180,33 210,30 240,30 270,28 300,26 320,25"/>
+              </svg>
+              <div class="li"><span><span style="color:var(--app-brand)">●</span> Squat</span><span class="r">70 → 82.5 kg</span></div>
+              <div class="li"><span><span style="color:var(--app-sleep)">●</span> Romanian deadlift</span><span class="r">80 → 92.5 kg</span></div>
+            </div>
+            <div class="card">
+              <div class="row sb"><p class="eb">Bodyweight · 7-day average</p><span class="mut">12 weeks</span></div>
+              <svg class="spark" viewBox="0 0 320 60" role="img" aria-label="A made-up gently falling bodyweight line">
+                <line class="g" x1="0" y1="54" x2="320" y2="54"/>
+                <polyline class="ln" points="0,14 40,16 80,18 120,22 160,24 200,27 240,30 280,32 320,35"/>
+              </svg>
+              <div class="li"><span>Weight</span><span class="r">65.4 → 63.7 kg</span></div>
+              <div class="li"><span>Waist</span><span class="r">74 → 71 cm</span></div>
+              <div class="li"><span>Body fat (scale)</span><span class="r">27 → 25 %</span></div>
+            </div>
+            <div class="card">
+              <p class="eb">The block</p>
+              <p class="mut">Accumulation, week 3 of a 4-week phase. On the plan's timeline (the progress screen you picked on 20 Nov, shown here read-only).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="phone">
+          <div class="bar"><span class="back">‹</span><div><div class="ttl">Jo</div><div class="sub">Hypertrophy block · week 3 of 6</div></div></div>
+          <div class="body">
+            <div class="seg"><span>Today</span><span>Week</span><span>Progress</span><span class="on">Plans</span></div>
+            <div class="card">
+              <div class="row sb"><p class="eb">Workout program</p><span class="chip ok">Running</span></div>
+              <div class="nm">Hypertrophy block</div>
+              <p class="mut">Sent by you on 2 Nov · AI progression on</p>
+              <div class="btns"><span class="btn ghost">View</span><span class="btn ghost">Send a new one</span></div>
+            </div>
+            <div class="card">
+              <div class="row sb"><p class="eb">Meal plan</p><span class="chip warn">Waiting for Jo</span></div>
+              <div class="nm">Lean bulk, 2,100 kcal</div>
+              <p class="mut">Sent by you yesterday · arrives switched off until Jo starts it</p>
+            </div>
+            <div class="card">
+              <p class="eb">Targets</p>
+              <div class="li"><span>Calories</span><span class="r">2,100</span></div>
+              <div class="li"><span>Protein</span><span class="r">140 g</span></div>
+              <p class="mut">Set by Jo. You can suggest a change; Jo accepts it.</p>
+            </div>
+            <span class="btn">Build a program for Jo</span>
+            <span class="btn ghost">Build a meal plan for Jo</span>
+          </div>
+        </div>
+        <p class="note"><b>Building:</b> the same program builder and meal plan builder you use for yourself, pointed at Jo. What you build is copied into Jo's account, so it keeps working if you stop training them.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="q">
+    <div class="q-head">
+      <h2>The five decisions</h2>
+      <p class="note">Reply "yes to all", or the numbers you'd change.</p>
+    </div>
+    <div class="scroll">
+      <table class="dec">
+        <thead><tr><th>#</th><th>Decision</th><th>Recommendation</th><th>The alternative, and what it's better at</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>Who sends the request</td><td><b>Either side.</b> They enter your code, or you send one to a friend; the other accepts. The person being trained always sees what's shared before it starts.</td><td>Only they can ask: one less screen, and consent is always theirs to start. Only you can ask (as the server code does today): fastest for you, but they never see the list before accepting.</td></tr>
+          <tr><td>2</td><td>What you can see</td><td><b>One fixed list, shown before they agree:</b> workouts, food against targets, weigh-ins and body measurements, and each day's readiness, sleep and steps as scores. Never their notes, mood or journal.</td><td>A switch per category for them to choose: more control for them, more screens and a "why can't I see this?" for you. Or everything, raw heart data included: simplest, but more than a trainer needs.</td></tr>
+          <tr><td>3</td><td>Meal plans</td><td><b>In scope now</b>, sent the same way as programs: copied into their account and switched off until they start it. Targets stay theirs; you can suggest a change.</td><td>Keep meal plans for later, as decided on 23 Aug: ships the overview sooner.</td></tr>
+          <tr><td>4</td><td>The order</td><td><b>Four releases:</b> 1 connect and send a program (server code exists); 2 the overview's Today and Week; 3 Progress; 4 meal plans.</td><td>One big release: you see it all at once, but it waits weeks and is harder to check.</td></tr>
+          <tr><td>5</td><td>The two server changes from October (#3399, #3409)</td><td><b>I take them over:</b> bring them up to date, change who can send the request (decision 1), have them independently reviewed, and merge them. They touch sign-in permissions, so they need your yes.</td><td>Leave them for you to merge yourself.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="page">
+    <p>Already decided on 19 Nov, unchanged: a program arrives switched off; you choose AI progression when you build it; they get one "Your trainer sent you a program" item on Home.</p>
+    <p>What you see is what their phone has synced to the server, so a workout logged offline shows once their phone is back online.</p>
+  </footer>
+</div>
+
+</body></html>

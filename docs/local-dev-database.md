@@ -1,4 +1,41 @@
-# Local Development Database (Claude Code on the web)
+# Local Development Database
+
+## On your own machine (Windows, macOS, Linux)
+
+`pnpm db:local` works only inside the cloud container it was written for: it needs root and a Debian
+Postgres. Everywhere else:
+
+1. Install Node 22.12 or newer, pnpm (`corepack enable`), Git, the GitHub CLI and Docker Desktop.
+2. Clone the repository, then `pnpm install --frozen-lockfile`.
+3. Start a database. Port 5434 is only an example:
+   ```
+   docker run -d --name trainingai-dev-postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=trainingai_dev -p 127.0.0.1:5434:5432 postgres:16
+   ```
+4. Build it from the migrations and add made-up data. **This drops the database it is pointed at**; it
+   refuses any address that is not on this machine.
+   - bash: `LOCAL_DATABASE_URL=postgresql://postgres:postgres@localhost:5434/trainingai_dev pnpm db:rebuild`
+   - PowerShell: `$env:LOCAL_DATABASE_URL="postgresql://postgres:postgres@localhost:5434/trainingai_dev"; pnpm db:rebuild`
+5. Create `.env.local` in the repository root. Never put a production value in it:
+   ```
+   DATABASE_URL=postgresql://postgres:postgres@localhost:5434/trainingai_dev
+   DATABASE_SSL=false
+   AUTH_SECRET=any-long-random-string-for-this-machine-only
+   AI_DEV_DAILY_CALL_LIMIT=0
+   ```
+   If the file already exists, look before you change it: on the owner's PC it can hold real addresses.
+6. `pnpm dev`, open http://localhost:3000 and sign in as `test@local.dev`; the password is in
+   `scripts/local-db/seed.sql`.
+7. **Tests do not read `.env.local`.** Set `DATABASE_URL` and `DATABASE_SSL=false` in the shell before
+   `pnpm test`. Without them the database tests are skipped.
+
+`pnpm build` needs Git Bash or WSL on Windows. The native app installs on its own:
+`cd mobile && pnpm install --frozen-lockfile`. More in
+[`local-agent-environment.md`](local-agent-environment.md).
+
+Step 4 was run on an empty Postgres on 1 January 2027 and built every migration in seconds. Steps 3
+and 5 to 7 are put together from the scripts and CI, not from a clean Windows machine.
+
+## In a Claude cloud session
 
 Moved out of `CLAUDE.md` on 2026-09-02 to keep that file to what every session needs —
 this is consulted when the local dev DB misbehaves, not on every session start. Nothing

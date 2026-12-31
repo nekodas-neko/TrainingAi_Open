@@ -1,0 +1,217 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Weekly Check-in</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Geist:wght@400;500;600;700&display=swap">
+<style>
+/* Page chrome follows the viewer's theme. Phone frames are always Preview's dark green theme. */
+:root {
+  --bg: #f3f6f3; --fg: #14211a; --muted: #56675d; --rule: #d5ded8; --pick: #087a35;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
+  --font-app: Geist, "Segoe UI", system-ui, sans-serif;
+  --app-bg: #050c06; --app-card: #09160c; --app-line: #17301d; --app-fg: #eef5ef; --app-mut: #8fa596;
+  --app-brand: #00c84e; --app-brand-soft: #082d15; --app-brand-edge: #065423; --app-ink: #04200d;
+  --app-amber: #f0b429; --app-red: #ff6b6b; --app-sleep: #a79bff; --app-track: #12241a; --app-chip: #0f2415;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #0a110c; --fg: #e4ece6; --muted: #93a59a; --rule: #22302a; --pick: #2fd872; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #0a110c; --fg: #e4ece6; --muted: #93a59a; --rule: #22302a; --pick: #2fd872; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 56px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 40px; }
+header.page { display: grid; gap: 12px; max-width: 72ch; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(28px, 4.2vw, 40px); line-height: 1.1; }
+h2 { font-size: clamp(22px, 3vw, 28px); line-height: 1.2; }
+p { margin: 0; }
+.lede { color: var(--muted); }
+.eyebrow { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.rec { border-left: 3px solid var(--pick); padding: 4px 0 4px 14px; display: grid; gap: 8px; max-width: 72ch; }
+section.q { display: grid; gap: 20px; border-top: 1px solid var(--rule); padding-top: 28px; }
+.q-head { display: grid; gap: 8px; max-width: 72ch; }
+.opts { display: flex; flex-wrap: wrap; gap: 32px 28px; align-items: flex-start; }
+.opt { display: grid; gap: 12px; min-width: 0; width: min(384px, 100%); }
+.note { font-size: 14px; color: var(--muted); }
+.note b { color: var(--fg); }
+ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
+table.dec { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.dec th, table.dec td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
+table.dec th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.scroll { overflow-x: auto; }
+footer.page { border-top: 1px solid var(--rule); padding-top: 20px; color: var(--muted); font-size: 14px; max-width: 72ch; display: grid; gap: 6px; }
+
+/* The phone, 384 px wide, dark. 1 CSS px = 1 dp. */
+.phone { width: 100%; max-width: 384px; border-radius: 28px; overflow: hidden; background: var(--app-bg); border: 1px solid var(--rule);
+  font-family: var(--font-app); color: var(--app-fg); line-height: 1.35; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--app-line); }
+.bar .back { width: 32px; height: 40px; display: grid; place-items: center; color: var(--app-mut); font-size: 22px; }
+.bar .ttl { font-size: 20px; font-weight: 700; }
+.bar .sub { font-size: 12px; color: var(--app-mut); }
+.bar .act { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--app-brand); }
+.body { padding: 14px 16px 18px; display: grid; gap: 12px; }
+.card { background: var(--app-card); border: 1px solid var(--app-line); border-radius: 16px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+.card.tone { border-color: var(--app-brand-edge); background: var(--app-brand-soft); }
+.eb { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--app-mut); }
+.row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.row.sb { justify-content: space-between; }
+.av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; flex: none; color: var(--app-ink); }
+.nm { font-size: 15px; font-weight: 600; }
+.mut { font-size: 12px; color: var(--app-mut); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 3px 8px; background: var(--app-chip); color: var(--app-mut); white-space: nowrap; }
+.chip.ok { color: var(--app-brand); background: rgba(0,200,78,.12); }
+.chip.warn { color: var(--app-amber); background: rgba(240,180,41,.14); }
+.chip.bad { color: var(--app-red); background: rgba(255,107,107,.13); }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: var(--app-track); border-radius: 12px; padding: 8px 10px; display: grid; gap: 2px; min-width: 0; }
+.stat .v { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat .l { font-size: 10px; color: var(--app-mut); text-transform: uppercase; letter-spacing: .06em; }
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--app-track); border-radius: 12px; padding: 3px; }
+.seg span { text-align: center; font-size: 13px; font-weight: 600; padding: 7px 0; border-radius: 9px; color: var(--app-mut); }
+.seg span.on { background: var(--app-card); color: var(--app-fg); box-shadow: inset 0 0 0 1px var(--app-line); }
+.btn { display: grid; place-items: center; height: 44px; border-radius: 12px; font-weight: 600; font-size: 14px; background: var(--app-brand); color: var(--app-ink); }
+.btn.ghost { background: transparent; color: var(--app-fg); box-shadow: inset 0 0 0 1px var(--app-line); }
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 7px 0; border-top: 1px solid var(--app-line); font-variant-numeric: tabular-nums; }
+.li:first-of-type { border-top: 0; }
+.li .r { color: var(--app-mut); white-space: nowrap; }
+.dots { display: flex; gap: 6px; }
+.dots i { flex: 1; height: 28px; border-radius: 8px; background: var(--app-track); display: grid; place-items: end center; font-style: normal; font-size: 10px; color: var(--app-mut); padding-bottom: 3px; }
+.dots i.d { background: rgba(0,200,78,.35); color: var(--app-fg); }
+.dots i.m { background: rgba(240,180,41,.3); color: var(--app-fg); }
+.spark { width: 100%; height: auto; display: block; }
+.spark .ln { fill: none; stroke: var(--app-brand); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.spark .ln2 { fill: none; stroke: var(--app-sleep); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.spark .g { stroke: var(--app-line); stroke-width: 1; }
+.spark text { fill: var(--app-mut); font-size: 9px; font-family: var(--font-app); }
+.check { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font-size: 13px; align-items: start; }
+.check b { color: var(--app-brand); font-weight: 700; }
+.input { height: 44px; border-radius: 12px; background: var(--app-track); display: flex; align-items: center; padding: 0 12px; font-size: 15px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+</style>
+
+<style>
+:root { --app-hero-a:#2d2468; --app-hero-b:#171238; --app-hero-c:#0a0820; --app-glass:rgba(255,255,255,.14); --app-star:rgba(255,255,255,.55);
+  --app-green-green:#0a3d1c; --app-fade:rgba(5,12,6,0); --app-sheet-dim:rgba(0,0,0,.6); --app-undo:#0f2415; }
+.tag { display:inline-block; font-family:var(--font-body); font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--bg); background:var(--pick); padding:2px 8px; border-radius:999px; vertical-align:middle; margin-left:6px; }
+.opt h2 { font-size: clamp(18px,2.4vw,22px); }
+.optblock { display:grid; gap:14px; border-top:1px solid var(--rule); padding-top:20px; }
+.optblock > .row-h { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+.cap { font-size:13px; color:var(--muted); max-width:384px; }
+.cap b { color:var(--fg); }
+.ic { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.ib { width:48px; height:48px; display:grid; place-items:center; color:var(--app-mut); flex:none; }
+.crop { overflow:hidden; position:relative; }
+.crop::after { content:""; position:absolute; left:0; right:0; bottom:0; height:28px; background:linear-gradient(to bottom, var(--app-fade), var(--app-bg)); pointer-events:none; }
+.hint { font-size:12px; color:var(--app-mut); }
+.rows { display:grid; }
+.rw { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 0; border-top:1px solid var(--app-line); font-size:14px; }
+.rw:first-child { border-top:0; }
+.rw .r { color:var(--app-mut); font-size:13px; }
+.sw { width:36px; height:20px; border-radius:999px; background:var(--app-brand); position:relative; flex:none; }
+.sw::after { content:""; position:absolute; top:2px; right:2px; width:16px; height:16px; border-radius:50%; background:var(--app-ink); }
+.sw.off { background:var(--app-track); }
+.sw.off::after { right:auto; left:2px; background:var(--app-mut); }
+.sec { background:var(--app-card); border:1px solid var(--app-line); border-radius:16px; padding:4px 14px; }
+.pbar { display:flex; align-items:center; gap:8px; padding:12px 16px; border-bottom:1px solid var(--app-line); }
+.pbar .ttl { flex:1; min-width:0; font-size:20px; line-height:28px; font-weight:700; }
+.pbar.c { padding:8px 12px; }
+.pbar.c .ttl { font-size:16px; line-height:24px; font-weight:600; }
+.pbar.c.p12 { padding:8px 12px; }
+.pbar.sm .ttl { font-size:17px; }
+.act { width:48px; height:48px; display:grid; place-items:center; color:var(--app-mut); }
+.hero { position:relative; height:260px; overflow:hidden; background:linear-gradient(180deg,var(--app-hero-a),var(--app-hero-b) 60%,var(--app-hero-c)); }
+.hero.short { height:170px; }
+.hero svg.art { position:absolute; inset:0; width:100%; height:100%; }
+.hero .score { position:absolute; left:0; right:0; bottom:28px; text-align:center; }
+.hero.short .score { bottom:16px; }
+.hero .score b { display:block; font-size:44px; line-height:48px; font-weight:700; }
+.hero .score span { font-size:13px; color:var(--app-mut); }
+.hero .chipback { position:absolute; left:12px; top:8px; width:48px; height:48px; border-radius:50%; background:var(--app-glass); display:grid; place-items:center; color:var(--app-fg); }
+.hero.same .chipback { left:16px; top:12px; }
+.hero .lab { position:absolute; top:8px; left:68px; height:48px; display:flex; align-items:center; font-size:14px; }
+.hero.same .lab { left:72px; top:12px; }
+.guide { position:absolute; left:16px; top:12px; width:48px; height:48px; border:1.5px dashed var(--app-amber); border-radius:12px; pointer-events:none; }
+.bkbtn { display:flex; align-items:center; gap:2px; color:var(--app-brand); font-size:14px; font-weight:600; min-height:48px; }
+.scr { padding:16px; display:grid; gap:4px; }
+.big { font-size:20px; line-height:28px; font-weight:700; }
+.nutri { font-size:26px; line-height:26px; font-weight:600; letter-spacing:-.52px; }
+.mt { display:flex; align-items:center; gap:8px; }
+.kc { font-size:30px; font-weight:700; line-height:34px; font-variant-numeric:tabular-nums; }
+.bar2 { height:8px; border-radius:999px; background:var(--app-track); overflow:hidden; }
+.bar2 i { display:block; height:100%; background:var(--app-brand); border-radius:999px; }
+.vs { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.pin { font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--app-mut); display:flex; align-items:center; gap:4px; }
+.side { display:flex; flex-wrap:wrap; gap:28px; align-items:flex-start; }
+.col { display:grid; gap:10px; width:min(384px,100%); min-width:0; }
+.answer { border:1px solid var(--rule); border-radius:14px; padding:14px 16px; max-width:72ch; display:grid; gap:6px; }
+.ver { display:flex; justify-content:space-between; gap:10px; font-size:14px; }
+
+.t3 { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+.t3 span { text-align:center; font-size:13px; font-weight:600; min-height:44px; display:grid; place-items:center; border-radius:12px; background:var(--app-track); color:var(--app-mut); padding:0 4px; }
+.t3 span.on { background:var(--app-brand-soft); color:var(--app-brand); box-shadow:inset 0 0 0 1px var(--app-brand-edge); }
+.t3.t2 { grid-template-columns:repeat(2,1fr); }
+.sheetf { position:relative; background:var(--app-bg); }
+.dimhome { position:absolute; inset:0; padding:16px; display:grid; gap:10px; align-content:start; }
+.dim { position:absolute; inset:0; background:var(--app-sheet-dim); }
+.sheet { position:absolute; left:0; right:0; bottom:0; top:52px; background:var(--app-card); border-radius:22px 22px 0 0; border-top:1px solid var(--app-line); display:flex; flex-direction:column; overflow:hidden; }
+.sheet .hd { display:flex; align-items:center; gap:8px; padding:0 8px 0 16px; }
+.sheet .hd .ttl { flex:1; font-size:16px; line-height:24px; font-weight:600; }
+.sheet .grab { width:48px; height:4px; border-radius:999px; background:var(--app-line); margin:8px auto 4px; }
+.sheet .sc { flex:1; overflow:hidden; padding:4px 16px 0; display:grid; gap:14px; align-content:start; position:relative; }
+.sheet .ft { padding:12px 16px 16px; border-top:1px solid var(--app-line); background:var(--app-card); display:grid; gap:8px; }
+.q3 { display:grid; gap:6px; }
+.q3 .h { font-size:14px; font-weight:600; }
+.line { display:grid; grid-template-columns:18px 1fr; gap:8px; font-size:14px; align-items:start; }
+.line i { width:6px; height:6px; border-radius:50%; background:var(--app-brand); margin-top:8px; }
+.days { display:grid; grid-template-columns:repeat(7,1fr); gap:5px; }
+.days span { text-align:center; font-size:12px; font-weight:600; min-height:40px; display:grid; place-items:center; border-radius:10px; background:var(--app-track); color:var(--app-mut); }
+.days span.on { background:var(--app-brand-soft); color:var(--app-brand); box-shadow:inset 0 0 0 1px var(--app-brand-edge); }
+.sm { font-size:13px; }
+.reason { font-size:12px; line-height:16px; color:var(--app-amber); display:flex; gap:6px; align-items:flex-start; }
+.reason::before { content:""; width:3px; align-self:stretch; border-radius:2px; background:var(--app-amber); flex:none; }
+.ex { background:var(--app-card); border:1px solid var(--app-line); border-radius:16px; padding:12px 14px; display:grid; gap:4px; }
+.ex .n { font-size:15px; font-weight:600; }
+.res { display:grid; gap:0; }
+.res .it { padding:12px 0; border-top:1px solid var(--app-line); display:grid; gap:8px; }
+.res .it:first-child { border-top:0; }
+.res .tp { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.btn.s { height:40px; font-size:13px; }
+.und { display:inline-flex; align-items:center; gap:6px; color:var(--app-brand); font-size:13px; font-weight:600; min-height:40px; padding:0 4px; }
+.donecard { display:flex; gap:12px; align-items:center; }
+.okdot { width:36px; height:36px; border-radius:50%; background:var(--app-brand-soft); color:var(--app-brand); display:grid; place-items:center; box-shadow:inset 0 0 0 1px var(--app-brand-edge); flex:none; }
+.prog { display:flex; gap:4px; }
+.prog i { flex:1; height:4px; border-radius:999px; background:var(--app-track); }
+.prog i.on { background:var(--app-brand); }
+.dec { display:grid; gap:14px; max-width:72ch; }
+.dec .d { border:1px solid var(--rule); border-radius:14px; padding:14px 16px; display:grid; gap:6px; }
+.dec .d h3 { font-size:18px; }
+.dec .d p b { color:var(--fg); }
+
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+<symbol id="i-layout" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+</defs></svg>
+<div class="wrap"><header class="page"><p class="eyebrow">TrainingAi Preview · #3890 · #3889 · 21 Nov</p><h1>Your weekly check-in</h1>
+<p class="lede">Once a week Preview would ask about the lifts themselves and plan next week from your answers. This page shows the Home card, the sheet in two shapes, what you see after saving, and where the reason for a lift's weight shows. Made-up data; real size 384 px, dark.</p>
+<div class="rec"><p><b>Recommendation: 10a A, 10b A, and the recommended answer on 7, 8 and 9.</b> One short sheet, reasons shown where the weight is decided, and nothing risky done without a tap.</p><p class="note">Reply with a list, for example "10a A, 10b A, 7 yes, 8 yes, 9 yes", or say "all recommended". The model writes no decisions here; code works out the changes.</p></div></header><section class="q"><div class="q-head"><p class="eyebrow">Part 1</p><h2>The card on Home</h2><p class="lede">It appears after your last planned session of the week (decision 7). Once you have saved a review it shrinks to a quiet card.</p></div><div class="side"><div class="col"><div class="phone crop" style="height:400px"><div class="body" style="padding-top:12px"><div class="row sb" style="align-items:flex-start"><div style="display:grid;gap:2px;flex:1"><span class="mut">Sunday 22 November</span><div style="font-size:20px;line-height:28px;font-weight:700">Good evening</div></div><span class="act"><svg class="ic"><use href="#i-layout"/></svg></span></div><div class="card tone"><p class="eb" style="color:var(--app-brand)">Weekly check-in</p><div class="nm" style="font-size:16px">Your week in review: 4 of 4 sessions</div><p class="mut">1 minute. Tell us how the lifts felt and plan next week.</p><div class="btns" style="grid-template-columns:1fr auto"><span class="btn">Start review</span><span class="btn ghost" style="padding:0 16px">Later</span></div></div><div class="card"><div class="row sb"><p class="eb">Today's workout</p><span class="chip">Rest day</span></div><div class="nm">Next: Push A, Monday</div></div><div class="card"><div class="row sb"><p class="eb">Sleep</p><span class="chip ok">82</span></div><p class="mut">7h 20 asleep</p></div></div></div><p class="cap"><b>Before.</b> One card, one tap to start, "Later" hides it until tomorrow.</p></div><div class="col"><div class="phone crop" style="height:400px"><div class="body" style="padding-top:12px"><div class="row sb" style="align-items:flex-start"><div style="display:grid;gap:2px;flex:1"><span class="mut">Sunday 22 November</span><div style="font-size:20px;line-height:28px;font-weight:700">Good evening</div></div><span class="act"><svg class="ic"><use href="#i-layout"/></svg></span></div><div class="card"><div class="donecard"><span class="okdot"><svg class="ic"><use href="#i-check"/></svg></span><div style="flex:1"><p class="eb">Weekly check-in</p><div class="nm">Week reviewed</div><p class="mut">2 changes for next week</p></div><span class="mut" style="color:var(--app-brand);font-weight:600">See</span></div></div><div class="card"><div class="row sb"><p class="eb">Today's workout</p><span class="chip">Rest day</span></div><div class="nm">Next: Push A, Monday</div></div><div class="card"><div class="row sb"><p class="eb">Sleep</p><span class="chip ok">82</span></div><p class="mut">7h 20 asleep</p></div></div></div><p class="cap"><b>After.</b> Shows what you changed and opens the result again.</p></div></div></section><section class="q"><div class="q-head"><p class="eyebrow">Decision 10a</p><h2>The shape of the sheet</h2><p class="lede">The same five parts either way: your week in three lines, how each main lift felt, anything that hurt, anything to swap, and next week's days off or shorter sessions. About right is already chosen for every lift.</p></div>
+<div class="optblock"><div class="row-h"><h2>A · One scrolling sheet</h2><span class="tag">Recommended</span></div><div class="side"><div class="col"><div class="phone sheetf" style="height:620px"><div class="dimhome"><div class="card"><p class="eb">Weekly check-in</p></div><div class="card"><p class="eb">Today</p></div></div><div class="dim"></div><div class="sheet"><div class="grab"></div><div class="hd"><div class="ttl">Your week</div><span class="ib"><svg class="ic"><use href="#i-x"/></svg></span></div><div class="sc"><div style="display:grid;gap:14px;margin-top:0px"><div class="card" style="gap:8px"><p class="eb">Your week</p><div class="line"><i></i><span>4 of 4 sessions done.</span></div><div class="line"><i></i><span>Bench press went up 2.5 kg. Row held.</span></div><div class="line"><i></i><span>Squat held at 100 kg: rest was short on 2 sets.</span></div></div><div class="q3"><span class="eb">How did each lift feel?</span></div><div class="q3"><div class="row sb"><span class="h">Bench press</span><span class="mut"></span></div><div class="t3"><span class="">Heavy</span><span class="on">About right</span><span class="">Light</span></div></div><div class="q3"><div class="row sb"><span class="h">Squat</span><span class="mut"></span></div><div class="t3"><span class="">Heavy</span><span class="on">About right</span><span class="">Light</span></div></div><div class="q3"><div class="row sb"><span class="h">Row</span><span class="mut"></span></div><div class="t3"><span class="">Heavy</span><span class="on">About right</span><span class="">Light</span></div></div><div class="q3"><span class="h">Anything that hurt or felt wrong?</span><div class="t3 t2"><span class="on">No</span><span>Yes, pick a lift</span></div></div></div></div><div class="ft"><span class="btn">Save review</span></div></div></div><p class="cap"><b>Top of the sheet.</b></p></div><div class="col"><div class="phone sheetf" style="height:620px"><div class="dimhome"><div class="card"><p class="eb">Weekly check-in</p></div><div class="card"><p class="eb">Today</p></div></div><div class="dim"></div><div class="sheet"><div class="grab"></div><div class="hd"><div class="ttl">Your week</div><span class="ib"><svg class="ic"><use href="#i-x"/></svg></span></div><div class="sc"><div style="display:grid;gap:14px;margin-top:-392px"><div class="card" style="gap:8px"><p class="eb">Your week</p><div class="line"><i></i><span>4 of 4 sessions done.</span></div><div class="line"><i></i><span>Bench press went up 2.5 kg. Row held.</span></div><div class="line"><i></i><span>Squat held at 100 kg: rest was short on 2 sets.</span></div></div><div class="q3"><span class="eb">How did each lift feel?</span></div><div class="q3"><div class="row sb"><span class="h">Bench press</span><span class="mut"></span></div><div class="t3"><span class="">Heavy</span><span class="on">About right</span><span class="">Light</span></div></div><div class="q3"><div class="row sb"><span class="h">Squat</span><span class="mut"></span></div><div class="t3"><span class="">Heavy</span><span class="on">About right</span><span class="">Light</span></div></div><div class="q3"><div class="row sb"><span class="h">Row</span><span class="mut"></span></div><div class="t3"><span class="">Heavy</span><span class="on">About right</span><span class="">Light</span></div></div><div class="q3"><span class="h">Anything that hurt or felt wrong?</span><div class="t3 t2"><span class="on">No</span><span>Yes, pick a lift</span></div></div><div class="q3"><span class="h">Anything to swap?</span><div class="t3 t2"><span class="on">No</span><span>Yes, pick a lift</span></div></div><div class="q3"><span class="h">Next week</span><span class="mut">Days off</span><div class="days"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div><span class="mut" style="margin-top:4px">Session length</span><div class="t3"><span class="on">Usual</span><span>45 min</span><span>30 min</span></div></div></div></div><div class="ft"><span class="btn">Save review</span></div></div></div><p class="cap"><b>Scrolled down.</b> Save stays pinned at the bottom.</p></div></div><p class="note"><b>Better at: faster, and everything is visible at once.</b> If nothing needs changing it is one scroll and one tap.</p></div>
+<div class="optblock"><div class="row-h"><h2>B · One question per step</h2></div><div class="side"><div class="col"><div class="phone sheetf" style="height:430px"><div class="dimhome"><div class="card"><p class="eb">Weekly check-in</p></div><div class="card"><p class="eb">Today</p></div></div><div class="dim"></div><div class="sheet"><div class="grab"></div><div class="hd"><div class="ttl">Your week</div><span class="ib"><svg class="ic"><use href="#i-x"/></svg></span></div><div class="prog" style="padding:0 16px 4px"><i class="on"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></div><div class="sc"><div style="display:grid;gap:14px;margin-top:0px"><span class="mut">Step 1 of 5</span><div class="card" style="gap:8px"><p class="eb">Your week</p><div class="line"><i></i><span>4 of 4 sessions done.</span></div><div class="line"><i></i><span>Bench press went up 2.5 kg. Row held.</span></div><div class="line"><i></i><span>Squat held at 100 kg: rest was short on 2 sets.</span></div></div></div></div><div class="ft"><div class="btns" style="grid-template-columns:1fr"><span class="btn">Next</span></div></div></div></div><p class="cap"><b>Step 1.</b></p></div><div class="col"><div class="phone sheetf" style="height:430px"><div class="dimhome"><div class="card"><p class="eb">Weekly check-in</p></div><div class="card"><p class="eb">Today</p></div></div><div class="dim"></div><div class="sheet"><div class="grab"></div><div class="hd"><div class="ttl">Your week</div><span class="ib"><svg class="ic"><use href="#i-x"/></svg></span></div><div class="prog" style="padding:0 16px 4px"><i class="on"></i><i class="on"></i><i class=""></i><i class=""></i><i class=""></i></div><div class="sc"><div style="display:grid;gap:14px;margin-top:0px"><span class="mut">Step 2 of 5</span><div class="q3"><span class="eb">How did each lift feel?</span></div><div class="q3"><div class="row sb"><span class="h">Bench press</span><span class="mut"></span></div><div class="t3"><span class="">Heavy</span><span class="on">About right</span><span class="">Light</span></div></div><div class="q3"><div class="row sb"><span class="h">Squat</span><span class="mut"></span></div><div class="t3"><span class="">Heavy</span><span class="on">About right</span><span class="">Light</span></div></div><div class="q3"><div class="row sb"><span class="h">Row</span><span class="mut"></span></div><div class="t3"><span class="">Heavy</span><span class="on">About right</span><span class="">Light</span></div></div></div></div><div class="ft"><div class="btns" style="grid-template-columns:1fr 2fr"><span class="btn ghost">Back</span><span class="btn">Next</span></div></div></div></div><p class="cap"><b>Step 2.</b> Steps 3 and 4 are hurt and swap.</p></div><div class="col"><div class="phone sheetf" style="height:430px"><div class="dimhome"><div class="card"><p class="eb">Weekly check-in</p></div><div class="card"><p class="eb">Today</p></div></div><div class="dim"></div><div class="sheet"><div class="grab"></div><div class="hd"><div class="ttl">Your week</div><span class="ib"><svg class="ic"><use href="#i-x"/></svg></span></div><div class="prog" style="padding:0 16px 4px"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></div><div class="sc"><div style="display:grid;gap:14px;margin-top:0px"><span class="mut">Step 5 of 5</span><div class="q3"><span class="h">Next week</span><span class="mut">Days off</span><div class="days"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div><span class="mut" style="margin-top:4px">Session length</span><div class="t3"><span class="on">Usual</span><span>45 min</span><span>30 min</span></div></div></div></div><div class="ft"><div class="btns" style="grid-template-columns:1fr 2fr"><span class="btn ghost">Back</span><span class="btn">Save review</span></div></div></div></div><p class="cap"><b>Last step.</b> Save is here.</p></div></div><p class="note"><b>Better at: calmer, one thing per screen,</b> but at least five taps even when nothing changes.</p></div>
+<p class="note"><b>To answer:</b> "10a A" or "10a B".</p></section><section class="q"><div class="q-head"><p class="eyebrow">Part 3</p><h2>After you save</h2><p class="lede">Each line says what the app did or is offering. Things it does on its own have Undo. Things it only offers need a tap.</p></div><div class="side"><div class="col"><div class="phone crop" style="height:560px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Review saved</div></div><div class="body"><div class="card tone"><p class="eb" style="color:var(--app-brand)">What changes next week</p><div class="res"><div class="it"><div class="tp"><div><div class="nm">Bench press felt light</div><p class="mut">Offered, not changed yet</p></div></div><div class="nm" style="font-size:14px">Step up Bench press?</div><div class="btns"><span class="btn s">Yes</span><span class="btn ghost s">Not now</span></div></div>
+<div class="it"><div class="tp"><div><div class="nm">Squat felt heavy</div><p class="mut">Holding Squat next week</p></div><span class="und"><svg class="ic"><use href="#i-undo"/></svg> Undo</span></div></div>
+<div class="it"><div class="tp"><div><div class="nm">Row felt about right</div><p class="mut">No change</p></div></div></div>
+<div class="it"><div class="tp"><div><div class="nm">Thursday off</div><p class="mut">Applied as you typed it</p></div><span class="und"><svg class="ic"><use href="#i-undo"/></svg> Undo</span></div></div></div></div><span class="btn ghost">Done</span></div></div></div><div class="col"><p class="cap"><b>Light</b> offers a step up and waits for your Yes. <b>Heavy</b> holds the lift on its own, with Undo. Row stays as it was. Days off apply as typed.</p><p class="cap" style="margin-top:10px">Pain and swaps would show the same way, as an offer with one tap, never done for you.</p></div></div></section><section class="q"><div class="q-head"><p class="eyebrow">Decision 10b</p><h2>Where the reason for a lift shows</h2><p class="lede">The plan for the session read gives no separate options. It says the reason, one or two plain sentences written from the numbers, shows in three places, and those three are shown here. The week's three lines in the check-in show the same reasons either way.</p></div>
+<div class="optblock"><div class="row-h"><h2>A · All three places</h2><span class="tag">Recommended</span></div><div class="side"><div class="col"><div class="phone crop" style="height:440px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Push A</div></div><div class="body"><div class="ex"><div class="n">Bench press</div><div class="mut">3 sets · 8 reps</div><div class="mut">Last: 82.5 kg x 8, 8, 8</div><div class="reason">Up 2.5 kg: every rep met with full rest.</div></div><div class="ex"><div class="n">Squat</div><div class="mut">3 sets · 8 reps</div><div class="mut">Last: 100 kg x 8, 8, 6</div><div class="reason">Same weight: rest was short on 2 sets. Rest the full 2½ min.</div></div><div class="ex"><div class="n">Row</div><div class="mut">3 sets · 10 reps</div><div class="mut">Last: 60 kg x 10, 10, 10</div></div></div></div><p class="cap"><b>1. Before the workout,</b> under each lift.</p></div><div class="col"><div class="phone crop" style="height:300px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Workout</div></div><div class="body"><div class="card"><p class="eb">Next workout</p><div class="nm">Push A</div><p class="mut">Monday · 6 exercises</p><div class="row sb"><span class="sm">Bench press</span><span class="mut">85 kg</span></div><div class="row sb"><span class="sm">Squat</span><span class="mut">100 kg</span></div><div class="reason">Squat: same weight, rest was short on 2 sets.</div><div class="row sb"><span class="sm">Row</span><span class="mut">62.5 kg</span></div></div></div></div><p class="cap"><b>2. Next workout card,</b> under the lift.</p></div><div class="col"><div class="phone crop" style="height:250px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Session recap</div></div><div class="body"><div class="card"><p class="eb">Recap</p><p style="font-size:14px">Push A done in 54 min. You rested less than planned on 2 sets.</p><div class="reason">Squat: same weight next time, rest the full 2½ min.</div></div></div></div><p class="cap"><b>3. After the workout,</b> one line in the recap.</p></div></div><p class="note"><b>Better at: you see why a number changed at the moment you need it,</b> before the bar is loaded. More places to keep wording the same.</p></div>
+<div class="optblock"><div class="row-h"><h2>B · Before the workout only</h2></div><p class="note"><b>Better at: less on screen.</b> Only the first frame above. The Next workout card and the recap stay as they are today, with no reason.</p></div>
+<p class="note"><b>To answer:</b> "10b A" or "10b B".</p></section><section class="q"><div class="q-head"><p class="eyebrow">Decisions with no picture</p><h2>Three more answers</h2></div><div class="dec">
+<div class="d"><h3>7 · When the card appears</h3><p><b>Recommend:</b> after the week's last planned session, or Sunday from 17:00 if that session does not happen.</p><p><b>Instead:</b> Monday morning.</p></div>
+<div class="d"><h3>8 · Which answers act on their own</h3><p><b>Recommend:</b> Heavy holds the lift by itself. Days off and shorter sessions apply as typed. Light, pain, swaps and rest changes are offered as one tap.</p><p><b>Instead:</b> everything is offered as a tap and nothing happens by itself.</p></div>
+<div class="d"><h3>9 · Heavy plus a miss lowers the weight</h3><p><b>Recommend:</b> yes. If you say Heavy and also missed reps that week, the lift goes down one step.</p><p><b>Instead:</b> Heavy only ever holds the weight.</p></div></div></section><footer class="page"><p><b>To answer everything:</b> 10a A or B · 10b A or B · 7 recommended or Monday · 8 recommended or all offered · 9 yes or no.</p></footer></div>
+</body></html>
