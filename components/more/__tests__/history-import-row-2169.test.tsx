@@ -53,6 +53,8 @@ const mount = async (userId: string | undefined = 'u1') => {
 }
 
 beforeEach(() => {
+  // The day label drops the year only inside the current one, so the clock is pinned to 2026.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-11T02:00:00Z') })
   native.on = true
   eng.oldest = null
   eng.fetchFails = false
@@ -66,7 +68,7 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
 })
-afterEach(async () => { await act(async () => { root.unmount() }); container.remove() })
+afterEach(async () => { await act(async () => { root.unmount() }); container.remove(); vi.useRealTimers() })
 
 describe('HistoryImportRow', () => {
   it('renders nothing on the web build, where Health Connect does not exist', async () => {

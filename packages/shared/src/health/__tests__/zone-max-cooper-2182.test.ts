@@ -1,7 +1,7 @@
 // #2182 (owner 09-09 and 09-17; Orchestrator design (b), 2026-10-11): the zone ceiling is the owner's
 // 50/50 rule — round((latest Cooper 12-minute peak + age-predicted) / 2) — derived, not stored.
 // The walk's anchor (`targetAnchorMax`) does not move, so its TN-25 fast band does not move.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { zoneMaxFromTests, walkFastBandBpm } from '../hr-zones'
 import { resolveHrProfile } from '../hr-profile'
 import { computeObservedHr } from '../observed-hr'
@@ -27,6 +27,10 @@ describe('zoneMaxFromTests', () => {
 })
 
 describe('resolveHrProfile with a Cooper test', () => {
+  // The age-predicted max falls by one on every birthday, so the clock is pinned to the design's day.
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-11T02:00:00Z') }) })
+  afterAll(() => { vi.useRealTimers() })
+
   const repo = (bpms: number[], tests: unknown[] | Error) => ({
     getUserById: async () => ({ dateOfBirth: DOB }),
     listBodyMetrics: async () => [{ date: '2026-10-01', restingHeartRate: 54 }],
