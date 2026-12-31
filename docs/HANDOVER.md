@@ -23,6 +23,7 @@ by itself, and where each job is described. It does not repeat the other documen
 | **The old app** | Frozen. No new work. It is removed once the owner picks a month and the phone checks are done. |
 | **`main`** | Nothing for the server is waiting to be released. The two changes merged after 1.561.0 are in the phone app and the build checks (#5349, #5357), and the Preview build already has them. |
 | **Open work** | Issue [#5360](https://github.com/nekodas-neko/TrainingAi_Open/issues/5360): every open issue, in order, on one page. |
+| **Phone checks** | [#5326](https://github.com/nekodas-neko/TrainingAi_Open/issues/5326) is the short list the switch from the old app waits for. [#5361](https://github.com/nekodas-neko/TrainingAi_Open/issues/5361) has every phone check still open, in one order. |
 | **Backups** | Weekly, and before every release. Checked on 1 January: the newest one opened and restored in full (133 tables). |
 
 ### What stopped
