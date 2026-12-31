@@ -82,10 +82,11 @@ and the Custom Rules job fails a PR that has them (#2700).
 > or blocked. Check `docs/module-map.md` before writing helpers. A daily-use screen rearrangement
 > needs the owner's yes on a mockup first — stop and report if so. Open a **draft PR** with a
 > `Closes #N` per issue as soon as you start, and push as you go. Test: `pnpm check:rules`,
-> `pnpm test`, `pnpm dev` through every changed route and flow. Then mark it ready, turn on
-> auto-merge — **except** when the PR touches auth, sessions, secrets, money, any data deletion, or a
-> migration that drops, rewrites or re-keys existing data (an additive migration — a new table or a
-> nullable column — merges on green like anything else): then leave auto-merge off and say on the PR that it waits for the owner's yes — and list the **device checks** it needs and what you did **not** exercise. Comment on
+> `pnpm test`, `pnpm dev` through every changed route and flow. Then mark it ready and leave
+> auto-merge off: it merges after a review by someone who did not write it. Say on the PR when it waits
+> for the owner's yes (auth, sessions, secrets, money, any data deletion, or a migration that drops,
+> rewrites or re-keys existing data), list the **device checks** it needs, and what you did **not**
+> exercise. Comment on
 > each issue what was done. Report back the PR number and the device-check list. Never merge by
 > hand, release, touch production data, or edit files outside this worktree.
 

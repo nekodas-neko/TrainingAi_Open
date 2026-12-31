@@ -6,6 +6,7 @@ this file.
 
 | What you need | Where it lives |
 |---|---|
+| **Where things stand, and how to carry on** | [`docs/HANDOVER.md`](docs/HANDOVER.md) |
 | **The rules and how work flows** — issues, batches, PRs, releases, and the code rules | [`CLAUDE.md`](CLAUDE.md) |
 | **Who does what** — the three roles and release-test mode | [`docs/agents/README.md`](docs/agents/README.md) |
 | **The work** — every task, question and finding | GitHub Issues, labelled by `type:`, `area:` and `lane:` ([`.github/labels.yml`](.github/labels.yml)) |

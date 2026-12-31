@@ -1,0 +1,271 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Coach Lift Changes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Geist:wght@400;500;600;700&display=swap">
+<style>
+/* Page chrome follows the viewer's theme. Phone frames are always Preview's dark green theme. */
+:root {
+  --bg: #f3f6f3; --fg: #14211a; --muted: #56675d; --rule: #d5ded8; --pick: #087a35;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
+  --font-app: Geist, "Segoe UI", system-ui, sans-serif;
+  --app-bg: #050c06; --app-card: #09160c; --app-line: #17301d; --app-fg: #eef5ef; --app-mut: #8fa596;
+  --app-brand: #00c84e; --app-brand-soft: #082d15; --app-brand-edge: #065423; --app-ink: #04200d;
+  --app-amber: #f0b429; --app-red: #ff6b6b; --app-sleep: #a79bff; --app-track: #12241a; --app-chip: #0f2415;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #0a110c; --fg: #e4ece6; --muted: #93a59a; --rule: #22302a; --pick: #2fd872; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #0a110c; --fg: #e4ece6; --muted: #93a59a; --rule: #22302a; --pick: #2fd872; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 56px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 40px; }
+header.page { display: grid; gap: 12px; max-width: 72ch; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(28px, 4.2vw, 40px); line-height: 1.1; }
+h2 { font-size: clamp(22px, 3vw, 28px); line-height: 1.2; }
+p { margin: 0; }
+.lede { color: var(--muted); }
+.eyebrow { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.rec { border-left: 3px solid var(--pick); padding: 4px 0 4px 14px; display: grid; gap: 8px; max-width: 72ch; }
+section.q { display: grid; gap: 20px; border-top: 1px solid var(--rule); padding-top: 28px; }
+.q-head { display: grid; gap: 8px; max-width: 72ch; }
+.opts { display: flex; flex-wrap: wrap; gap: 32px 28px; align-items: flex-start; }
+.opt { display: grid; gap: 12px; min-width: 0; width: min(384px, 100%); }
+.note { font-size: 14px; color: var(--muted); }
+.note b { color: var(--fg); }
+ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
+table.dec { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.dec th, table.dec td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
+table.dec th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.scroll { overflow-x: auto; }
+footer.page { border-top: 1px solid var(--rule); padding-top: 20px; color: var(--muted); font-size: 14px; max-width: 72ch; display: grid; gap: 6px; }
+
+/* The phone, 384 px wide, dark. 1 CSS px = 1 dp. */
+.phone { width: 100%; max-width: 384px; border-radius: 28px; overflow: hidden; background: var(--app-bg); border: 1px solid var(--rule);
+  font-family: var(--font-app); color: var(--app-fg); line-height: 1.35; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--app-line); }
+.bar .back { width: 32px; height: 40px; display: grid; place-items: center; color: var(--app-mut); font-size: 22px; }
+.bar .ttl { font-size: 20px; font-weight: 700; }
+.bar .sub { font-size: 12px; color: var(--app-mut); }
+.bar .act { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--app-brand); }
+.body { padding: 14px 16px 18px; display: grid; gap: 12px; }
+.card { background: var(--app-card); border: 1px solid var(--app-line); border-radius: 16px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+.card.tone { border-color: var(--app-brand-edge); background: var(--app-brand-soft); }
+.eb { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--app-mut); }
+.row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.row.sb { justify-content: space-between; }
+.av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; flex: none; color: var(--app-ink); }
+.nm { font-size: 15px; font-weight: 600; }
+.mut { font-size: 12px; color: var(--app-mut); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 3px 8px; background: var(--app-chip); color: var(--app-mut); white-space: nowrap; }
+.chip.ok { color: var(--app-brand); background: rgba(0,200,78,.12); }
+.chip.warn { color: var(--app-amber); background: rgba(240,180,41,.14); }
+.chip.bad { color: var(--app-red); background: rgba(255,107,107,.13); }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: var(--app-track); border-radius: 12px; padding: 8px 10px; display: grid; gap: 2px; min-width: 0; }
+.stat .v { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat .l { font-size: 10px; color: var(--app-mut); text-transform: uppercase; letter-spacing: .06em; }
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--app-track); border-radius: 12px; padding: 3px; }
+.seg span { text-align: center; font-size: 13px; font-weight: 600; padding: 7px 0; border-radius: 9px; color: var(--app-mut); }
+.seg span.on { background: var(--app-card); color: var(--app-fg); box-shadow: inset 0 0 0 1px var(--app-line); }
+.btn { display: grid; place-items: center; height: 44px; border-radius: 12px; font-weight: 600; font-size: 14px; background: var(--app-brand); color: var(--app-ink); }
+.btn.ghost { background: transparent; color: var(--app-fg); box-shadow: inset 0 0 0 1px var(--app-line); }
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 7px 0; border-top: 1px solid var(--app-line); font-variant-numeric: tabular-nums; }
+.li:first-of-type { border-top: 0; }
+.li .r { color: var(--app-mut); white-space: nowrap; }
+.dots { display: flex; gap: 6px; }
+.dots i { flex: 1; height: 28px; border-radius: 8px; background: var(--app-track); display: grid; place-items: end center; font-style: normal; font-size: 10px; color: var(--app-mut); padding-bottom: 3px; }
+.dots i.d { background: rgba(0,200,78,.35); color: var(--app-fg); }
+.dots i.m { background: rgba(240,180,41,.3); color: var(--app-fg); }
+.spark { width: 100%; height: auto; display: block; }
+.spark .ln { fill: none; stroke: var(--app-brand); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.spark .ln2 { fill: none; stroke: var(--app-sleep); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.spark .g { stroke: var(--app-line); stroke-width: 1; }
+.spark text { fill: var(--app-mut); font-size: 9px; font-family: var(--font-app); }
+.check { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font-size: 13px; align-items: start; }
+.check b { color: var(--app-brand); font-weight: 700; }
+.input { height: 44px; border-radius: 12px; background: var(--app-track); display: flex; align-items: center; padding: 0 12px; font-size: 15px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+</style>
+
+<style>
+:root { --app-hero-a:#2d2468; --app-hero-b:#171238; --app-hero-c:#0a0820; --app-glass:rgba(255,255,255,.14); --app-star:rgba(255,255,255,.55);
+  --app-green-green:#0a3d1c; --app-fade:rgba(5,12,6,0); --app-sheet-dim:rgba(0,0,0,.6); --app-undo:#0f2415; }
+.tag { display:inline-block; font-family:var(--font-body); font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--bg); background:var(--pick); padding:2px 8px; border-radius:999px; vertical-align:middle; margin-left:6px; }
+.opt h2 { font-size: clamp(18px,2.4vw,22px); }
+.optblock { display:grid; gap:14px; border-top:1px solid var(--rule); padding-top:20px; }
+.optblock > .row-h { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+.cap { font-size:13px; color:var(--muted); max-width:384px; }
+.cap b { color:var(--fg); }
+.ic { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.ib { width:48px; height:48px; display:grid; place-items:center; color:var(--app-mut); flex:none; }
+.crop { overflow:hidden; position:relative; }
+.crop::after { content:""; position:absolute; left:0; right:0; bottom:0; height:28px; background:linear-gradient(to bottom, var(--app-fade), var(--app-bg)); pointer-events:none; }
+.hint { font-size:12px; color:var(--app-mut); }
+.rows { display:grid; }
+.rw { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 0; border-top:1px solid var(--app-line); font-size:14px; }
+.rw:first-child { border-top:0; }
+.rw .r { color:var(--app-mut); font-size:13px; }
+.sw { width:36px; height:20px; border-radius:999px; background:var(--app-brand); position:relative; flex:none; }
+.sw::after { content:""; position:absolute; top:2px; right:2px; width:16px; height:16px; border-radius:50%; background:var(--app-ink); }
+.sw.off { background:var(--app-track); }
+.sw.off::after { right:auto; left:2px; background:var(--app-mut); }
+.sec { background:var(--app-card); border:1px solid var(--app-line); border-radius:16px; padding:4px 14px; }
+.pbar { display:flex; align-items:center; gap:8px; padding:12px 16px; border-bottom:1px solid var(--app-line); }
+.pbar .ttl { flex:1; min-width:0; font-size:20px; line-height:28px; font-weight:700; }
+.pbar.c { padding:8px 12px; }
+.pbar.c .ttl { font-size:16px; line-height:24px; font-weight:600; }
+.pbar.c.p12 { padding:8px 12px; }
+.pbar.sm .ttl { font-size:17px; }
+.act { width:48px; height:48px; display:grid; place-items:center; color:var(--app-mut); }
+.hero { position:relative; height:260px; overflow:hidden; background:linear-gradient(180deg,var(--app-hero-a),var(--app-hero-b) 60%,var(--app-hero-c)); }
+.hero.short { height:170px; }
+.hero svg.art { position:absolute; inset:0; width:100%; height:100%; }
+.hero .score { position:absolute; left:0; right:0; bottom:28px; text-align:center; }
+.hero.short .score { bottom:16px; }
+.hero .score b { display:block; font-size:44px; line-height:48px; font-weight:700; }
+.hero .score span { font-size:13px; color:var(--app-mut); }
+.hero .chipback { position:absolute; left:12px; top:8px; width:48px; height:48px; border-radius:50%; background:var(--app-glass); display:grid; place-items:center; color:var(--app-fg); }
+.hero.same .chipback { left:16px; top:12px; }
+.hero .lab { position:absolute; top:8px; left:68px; height:48px; display:flex; align-items:center; font-size:14px; }
+.hero.same .lab { left:72px; top:12px; }
+.guide { position:absolute; left:16px; top:12px; width:48px; height:48px; border:1.5px dashed var(--app-amber); border-radius:12px; pointer-events:none; }
+.bkbtn { display:flex; align-items:center; gap:2px; color:var(--app-brand); font-size:14px; font-weight:600; min-height:48px; }
+.scr { padding:16px; display:grid; gap:4px; }
+.big { font-size:20px; line-height:28px; font-weight:700; }
+.nutri { font-size:26px; line-height:26px; font-weight:600; letter-spacing:-.52px; }
+.mt { display:flex; align-items:center; gap:8px; }
+.kc { font-size:30px; font-weight:700; line-height:34px; font-variant-numeric:tabular-nums; }
+.bar2 { height:8px; border-radius:999px; background:var(--app-track); overflow:hidden; }
+.bar2 i { display:block; height:100%; background:var(--app-brand); border-radius:999px; }
+.vs { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.pin { font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--app-mut); display:flex; align-items:center; gap:4px; }
+.side { display:flex; flex-wrap:wrap; gap:28px; align-items:flex-start; }
+.col { display:grid; gap:10px; width:min(384px,100%); min-width:0; }
+.answer { border:1px solid var(--rule); border-radius:14px; padding:14px 16px; max-width:72ch; display:grid; gap:6px; }
+.ver { display:flex; justify-content:space-between; gap:10px; font-size:14px; }
+
+.t3 { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+.t3 span { text-align:center; font-size:13px; font-weight:600; min-height:44px; display:grid; place-items:center; border-radius:12px; background:var(--app-track); color:var(--app-mut); padding:0 4px; }
+.t3 span.on { background:var(--app-brand-soft); color:var(--app-brand); box-shadow:inset 0 0 0 1px var(--app-brand-edge); }
+.t3.t2 { grid-template-columns:repeat(2,1fr); }
+.sheetf { position:relative; background:var(--app-bg); }
+.dimhome { position:absolute; inset:0; padding:16px; display:grid; gap:10px; align-content:start; }
+.dim { position:absolute; inset:0; background:var(--app-sheet-dim); }
+.sheet { position:absolute; left:0; right:0; bottom:0; top:52px; background:var(--app-card); border-radius:22px 22px 0 0; border-top:1px solid var(--app-line); display:flex; flex-direction:column; overflow:hidden; }
+.sheet .hd { display:flex; align-items:center; gap:8px; padding:0 8px 0 16px; }
+.sheet .hd .ttl { flex:1; font-size:16px; line-height:24px; font-weight:600; }
+.sheet .grab { width:48px; height:4px; border-radius:999px; background:var(--app-line); margin:8px auto 4px; }
+.sheet .sc { flex:1; overflow:hidden; padding:4px 16px 0; display:grid; gap:14px; align-content:start; position:relative; }
+.sheet .ft { padding:12px 16px 16px; border-top:1px solid var(--app-line); background:var(--app-card); display:grid; gap:8px; }
+.q3 { display:grid; gap:6px; }
+.q3 .h { font-size:14px; font-weight:600; }
+.line { display:grid; grid-template-columns:18px 1fr; gap:8px; font-size:14px; align-items:start; }
+.line i { width:6px; height:6px; border-radius:50%; background:var(--app-brand); margin-top:8px; }
+.days { display:grid; grid-template-columns:repeat(7,1fr); gap:5px; }
+.days span { text-align:center; font-size:12px; font-weight:600; min-height:40px; display:grid; place-items:center; border-radius:10px; background:var(--app-track); color:var(--app-mut); }
+.days span.on { background:var(--app-brand-soft); color:var(--app-brand); box-shadow:inset 0 0 0 1px var(--app-brand-edge); }
+.sm { font-size:13px; }
+.reason { font-size:12px; line-height:16px; color:var(--app-amber); display:flex; gap:6px; align-items:flex-start; }
+.reason::before { content:""; width:3px; align-self:stretch; border-radius:2px; background:var(--app-amber); flex:none; }
+.ex { background:var(--app-card); border:1px solid var(--app-line); border-radius:16px; padding:12px 14px; display:grid; gap:4px; }
+.ex .n { font-size:15px; font-weight:600; }
+.res { display:grid; gap:0; }
+.res .it { padding:12px 0; border-top:1px solid var(--app-line); display:grid; gap:8px; }
+.res .it:first-child { border-top:0; }
+.res .tp { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.btn.s { height:40px; font-size:13px; }
+.und { display:inline-flex; align-items:center; gap:6px; color:var(--app-brand); font-size:13px; font-weight:600; min-height:40px; padding:0 4px; }
+.donecard { display:flex; gap:12px; align-items:center; }
+.okdot { width:36px; height:36px; border-radius:50%; background:var(--app-brand-soft); color:var(--app-brand); display:grid; place-items:center; box-shadow:inset 0 0 0 1px var(--app-brand-edge); flex:none; }
+.prog { display:flex; gap:4px; }
+.prog i { flex:1; height:4px; border-radius:999px; background:var(--app-track); }
+.prog i.on { background:var(--app-brand); }
+.dec { display:grid; gap:14px; max-width:72ch; }
+.dec .d { border:1px solid var(--rule); border-radius:14px; padding:14px 16px; display:grid; gap:6px; }
+.dec .d h3 { font-size:18px; }
+.dec .d p b { color:var(--fg); }
+
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+<symbol id="i-layout" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+</defs></svg>
+<style>
+.msg{max-width:86%;font-size:14px;line-height:20px;padding:10px 12px;border-radius:16px}
+.msg.u{align-self:flex-end;background:var(--app-brand-soft);border:1px solid var(--app-brand-edge);border-radius:16px 16px 4px 16px}
+.msg.a{align-self:flex-start;background:var(--app-card);border:1px solid var(--app-line);border-radius:16px 16px 16px 4px}
+.chat{display:flex;flex-direction:column;gap:10px}
+.sbtn{min-height:46px;border-radius:12px;background:var(--app-card);border:1px solid var(--app-line);display:flex;align-items:center;gap:10px;padding:0 14px;font-size:14px;font-weight:600;color:var(--app-fg)}
+.sbtn.on{background:var(--app-brand-soft);border-color:var(--app-brand-edge);color:var(--app-brand)}
+.sbtn .ic{color:var(--app-mut)}
+.stack{display:grid;gap:8px}
+.composer{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--app-line);background:var(--app-bg)}
+.composer .in{flex:1;height:44px;border-radius:22px;background:var(--app-track);display:flex;align-items:center;padding:0 16px;font-size:14px;color:var(--app-mut)}
+.composer .go{width:44px;height:44px;border-radius:50%;background:var(--app-track);display:grid;place-items:center;color:var(--app-mut)}
+.ctx{display:flex;align-items:center;gap:10px;background:var(--app-card);border:1px solid var(--app-brand-edge);border-radius:14px;padding:10px 12px}
+.ctx .eb{color:var(--app-brand)}
+.ctx .nm{font-size:14px}
+.thumb{width:40px;height:40px;border-radius:10px;background:var(--app-track);display:grid;place-items:center;color:var(--app-mut);flex:none}
+.exr{background:var(--app-card);border:1px solid var(--app-line);border-radius:16px;padding:10px 6px 10px 12px;display:flex;align-items:center;gap:10px}
+.exr .t{flex:1;min-width:0;display:grid;gap:1px}
+.exr .t .n{font-size:15px;font-weight:600}
+.exr .t .b{font-size:12px;color:var(--app-brand)}
+.exr .t .l{font-size:12px;color:var(--app-mut)}
+.exr .no{font-size:12px;color:var(--app-mut);width:12px;text-align:center}
+.more{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--app-mut);flex:none}
+.more.hl{box-shadow:0 0 0 2px var(--app-brand);color:var(--app-brand)}
+.mi{display:flex;align-items:center;gap:12px;min-height:52px;font-size:15px;font-weight:600;border-top:1px solid var(--app-line)}
+.mi:first-child{border-top:0}
+.mi .ic{color:var(--app-mut)}
+.mi.top .ic,.mi.top{color:var(--app-brand)}
+.mi small{display:block;font-size:12px;font-weight:400;color:var(--app-mut)}
+.sheet.auto{top:auto}
+.adj{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--app-brand);min-height:36px;padding:0 10px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--app-brand-edge)}
+.lr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--app-line)}
+.lr:first-of-type{border-top:0}
+.lr .n{font-size:14px;font-weight:600}
+.cmp{display:grid;gap:2px}
+.cmp .new{font-size:22px;line-height:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.cmp .old{font-size:12px;color:var(--app-mut);font-variant-numeric:tabular-nums}
+.undo{display:inline-flex;align-items:center;gap:6px;color:var(--app-brand);font-weight:600;font-size:14px;min-height:44px;padding:0 12px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--app-brand-edge)}
+.pk{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:0 14px;background:var(--app-card);border:1px solid var(--app-line);border-radius:12px;font-size:14px}
+.pk .lab{display:grid;gap:0}
+.pk .lab small{font-size:11px;color:var(--app-mut)}
+.pk .v{color:var(--app-mut);display:flex;align-items:center;gap:4px;font-size:14px}
+.opt-r{display:flex;align-items:center;justify-content:space-between;min-height:52px;font-size:15px;border-top:1px solid var(--app-line)}
+.opt-r:first-child{border-top:0}
+.opt-r.on{color:var(--app-brand);font-weight:600}
+.opt-r .ck{color:var(--app-brand)}
+.step{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:56px;padding:0 8px 0 14px;background:var(--app-card);border:1px solid var(--app-line);border-radius:12px}
+.step .v{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.step .btnsq{display:flex;gap:6px}
+.step .btnsq i{width:44px;height:44px;border-radius:12px;background:var(--app-track);display:grid;place-items:center;color:var(--app-fg);font-style:normal;font-size:20px;font-weight:600}
+.tin{font-size:10px;color:var(--app-mut)}
+.ring{position:absolute;inset:0;pointer-events:none}
+.where{font-size:12px;color:var(--app-mut);text-align:center}
+.pill-flag{color:var(--app-amber);background:rgba(240,180,41,.14)}
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
+<symbol id="i-coach" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+<symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></symbol>
+<symbol id="i-sl" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></symbol>
+<symbol id="i-hist" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-dumb" viewBox="0 0 24 24"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></symbol>
+<symbol id="i-cr" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+</defs></svg>
+<div class="wrap"><header class="page"><p class="eyebrow">TrainingAi Preview · #3896 · decision 8 · 21 Nov</p><h1>Changing a lift through the Coach</h1>
+<p class="lede">The rest of the plan is decided: a rep range belongs to the lift, it lasts until you change it, and every change shows a preview with Undo. What is left is where you can open the Coach about a lift (8a), which quick buttons it shows (8b) and how you set a rep range in the program editor (8c). Made-up data; real size 384 px, dark.</p>
+<div class="rec"><p><b>Recommendation: 8a A, 8b A, 8c A.</b> Open the Coach from every place you already look at a lift, give it buttons that fit where you came from, and keep the rep range one tap away in the editor.</p><p class="note">The button wording and the places come from the written design for this change. Reply with "8a A, 8b A, 8c A", or say "all recommended".</p></div></header><section class="q"><div class="q-head"><p class="eyebrow">Today</p><h2>The Coach as it is now</h2></div><div class="side"><div class="col"><div class="phone " style="height:520px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Coach</div><span class="ib"><svg class="ic"><use href="#i-hist"/></svg></span></div><div class="body" style="gap:16px;padding-top:28px;justify-items:center;text-align:center"><span style="color:var(--app-sleep)"><svg class="ic" style="width:32px;height:32px"><use href="#i-coach"/></svg></span><div class="big" style="font-size:22px;line-height:28px">What do you want<br>to work on?</div><p class="mut" style="max-width:265px">I can look at your data, explain something, or change your program. Nothing changes without you confirming it.</p><div class="stack" style="width:100%;text-align:left;padding-top:8px"><div class="sbtn"><span>Change my workout</span></div><div class="sbtn"><span>What can I eat instead of rice</span></div><div class="sbtn"><span>What’s lagging?</span></div></div></div></div><p class="cap"><b>The gap.</b> The three buttons are always the same, and the Coach does not know which lift you came from.</p></div></div></section><section class="q"><div class="q-head"><p class="eyebrow">Decision 8a</p><h2>Where you can open the Coach about a lift</h2><p class="lede">Whichever place you tap from, the Coach opens already knowing the lift, so you never have to say which one you mean.</p></div><div class="optblock"><div class="row-h"><h2>A · Four entry points</h2><span class="tag">Recommended</span></div><div class="side"><div class="col"><div class="phone " style="height:500px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Push A</div></div><div class="sheetf" style="position:relative;height:420px"><div class="body" style="padding-top:14px"><div class="exr"><span class="no">1</span><span class="thumb"><svg class="ic"><use href="#i-dumb"/></svg></span><div class="t"><span class="n">Bench press</span><span class="b">3 sets · Heavy</span><span class="l">Last: 80 kg × 8, 8, 7</span></div><span class="more"><svg class="ic"><use href="#i-more"/></svg></span></div><div class="exr"><span class="no">2</span><span class="thumb"><svg class="ic"><use href="#i-dumb"/></svg></span><div class="t"><span class="n">Cable pulldown</span><span class="b">3 sets · Pull</span><span class="l">Last: 50 kg × 8, 7, 6</span></div><span class="more hl"><svg class="ic"><use href="#i-more"/></svg></span></div><div class="exr"><span class="no">3</span><span class="thumb"><svg class="ic"><use href="#i-dumb"/></svg></span><div class="t"><span class="n">Squat</span><span class="b">4 sets · Heavy</span><span class="l">Last: 100 kg × 5, 5, 5</span></div><span class="more"><svg class="ic"><use href="#i-more"/></svg></span></div></div><div class="dim"></div><div class="sheet auto"><div class="grab"></div><div class="hd"><div class="ttl">Cable pulldown</div><span class="ib"><svg class="ic"><use href="#i-x"/></svg></span></div><div class="sc" style="padding-bottom:12px"><div class="rows" style="gap:0"><div class="mi top"><svg class="ic"><use href="#i-coach"/></svg><span>Ask Coach about this lift<small>Opens the Coach on this lift</small></span></div><div class="mi"><svg class="ic"><use href="#i-sl"/></svg><span>More reps, less weight</span></div><div class="mi"><svg class="ic"><use href="#i-swap"/></svg><span>Swap exercise</span></div></div></div></div></div></div><p class="cap"><b>1. The “…” on an exercise row,</b> before and during a workout. The menu leads with “Ask Coach about this lift”, then the two most-used changes.</p></div><div class="col"><div class="phone crop" style="height:330px"><div class="body" style="padding-top:14px;gap:12px"><div class="row sb" style="align-items:flex-start"><div style="display:grid;gap:2px"><span class="mut">Saturday 21 November</span><div class="big">Good morning</div></div></div><div class="card"><div class="row sb"><p class="eb">Today’s workout</p><span class="chip ok">Ready</span></div><div class="nm" style="font-size:17px">Push A</div><p class="mut">6 exercises · about 55 min</p><div class="btns" style="grid-template-columns:1fr auto"><span class="btn">Start workout</span><span class="btn ghost" style="padding:0 14px;gap:6px;display:flex;align-items:center"><svg class="ic" style="width:18px;height:18px"><use href="#i-coach"/></svg> Change today</span></div></div><div class="card"><div class="row sb"><p class="eb">Sleep</p><span class="chip ok">82</span></div><p class="mut">7h 20 asleep</p></div></div></div><p class="cap"><b>2. A small button on the session card</b> next to Start workout. It opens the Coach about today’s session, not one lift.</p></div><div class="col"><div class="phone " style="height:470px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Workout recap</div></div><div class="body"><div class="card"><p class="eb">Your lifts</p><div><div class="lr"><div><div class="n">Bench press</div><span class="mut">3 × 8 · all reps done</span></div></div><div class="lr"><div><div class="n">Cable pulldown</div><span class="mut" style="color:var(--app-amber)">3 × 8 · missed 3 reps</span></div><span class="adj"><svg class="ic" style="width:14px;height:14px"><use href="#i-sl"/></svg> Adjust</span></div><div class="lr"><div><div class="n">Squat</div><span class="mut">4 × 5 · all reps done</span></div></div></div></div><span class="btn">Ask AI Coach</span><div class="btns"><span class="btn ghost">Share</span><span class="btn ghost">Done</span></div></div></div><p class="cap"><b>3. A row on the recap.</b> A small “Adjust” beside each lift, so the lift that missed its reps is one tap away. “Ask AI Coach” stays.</p></div><div class="col"><div class="phone " style="height:330px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Workout recap</div></div><div class="body"><div class="card"><p class="eb">Next workout</p><div class="nm">Pull A</div><div class="lr"><div style="min-width:0"><div class="n">Cable pulldown</div><div class="chips" style="margin-top:4px"><span class="chip">50 kg × 8</span><span class="chip">50 kg × 8</span><span class="chip">50 kg × 8</span></div></div><span class="more hl"><svg class="ic"><use href="#i-more"/></svg></span></div><div class="lr"><div><div class="n">Row</div><div class="chips" style="margin-top:4px"><span class="chip">60 kg × 10</span><span class="chip">60 kg × 10</span></div></div><span class="more"><svg class="ic"><use href="#i-more"/></svg></span></div></div></div></div><p class="cap"><b>4. A row on the Next workout card.</b> A “…” beside each lift, where you see the numbers you want to change.</p></div></div><p class="note"><b>Better at: catching the moment you think it.</b> You see the weight on the row, on the card or in the recap and can act right there. More places to build and keep the same.</p></div><div class="optblock"><div class="row-h"><h2>B · Only the “…” on the exercise row</h2></div><div class="side"><div class="col"><div class="phone " style="height:390px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Push A</div></div><div class="body" style="padding-top:14px"><div class="exr"><span class="no">1</span><span class="thumb"><svg class="ic"><use href="#i-dumb"/></svg></span><div class="t"><span class="n">Bench press</span><span class="b">3 sets · Heavy</span><span class="l">Last: 80 kg × 8, 8, 7</span></div><span class="more"><svg class="ic"><use href="#i-more"/></svg></span></div><div class="exr"><span class="no">2</span><span class="thumb"><svg class="ic"><use href="#i-dumb"/></svg></span><div class="t"><span class="n">Cable pulldown</span><span class="b">3 sets · Pull</span><span class="l">Last: 50 kg × 8, 7, 6</span></div><span class="more hl"><svg class="ic"><use href="#i-more"/></svg></span></div><div class="exr"><span class="no">3</span><span class="thumb"><svg class="ic"><use href="#i-dumb"/></svg></span><div class="t"><span class="n">Squat</span><span class="b">4 sets · Heavy</span><span class="l">Last: 100 kg × 5, 5, 5</span></div><span class="more"><svg class="ic"><use href="#i-more"/></svg></span></div></div></div><p class="cap"><b>One entry.</b> The Home card, the recap and Next workout stay as they are today.</p></div></div><p class="note"><b>Better at: less to build and less on screen.</b> Home and the recap stay as calm as now. The catch: you have to find the lift in a workout list first.</p></div><p class="note"><b>To answer:</b> “8a A” or “8a B”.</p></section><section class="q"><div class="q-head"><p class="eyebrow">Decision 8b</p><h2>The buttons when the Coach opens from a lift</h2><p class="lede">The top line says which lift you are talking about. The buttons under it are the changes people ask for most.</p></div><div class="optblock"><div class="row-h"><h2>A · One tap per change</h2><span class="tag">Recommended</span></div><div class="side"><div class="col"><div class="phone " style="height:600px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Coach</div><span class="ib"><svg class="ic"><use href="#i-hist"/></svg></span></div><div class="body" style="gap:12px;padding-top:12px"><div class="ctx"><span class="thumb" style="background:var(--app-brand-soft);color:var(--app-brand)"><svg class="ic"><use href="#i-dumb"/></svg></span><div style="min-width:0"><p class="eb">About</p><div class="nm">Cable pulldown · next 3 × 8 @ 50 kg</div></div></div><p class="mut" style="padding-top:4px">What do you want to change?</p><div class="stack"><div class="sbtn"><span>Too heavy</span></div><div class="sbtn"><span>Too light</span></div><div class="sbtn"><span>More reps, less weight</span></div><div class="sbtn"><span>Swap this</span></div><div class="sbtn"><span>It hurt</span></div><div class="sbtn"><span>Why this weight?</span></div></div></div><div class="composer"><div class="in">Ask anything</div><span class="go"><svg class="ic"><use href="#i-send"/></svg></span></div></div><p class="cap"><b>Opened from “Cable pulldown”.</b> Six buttons: Too heavy, Too light, More reps, less weight, Swap this, It hurt, and “Why this weight?”.</p></div></div><p class="note"><b>Better at: one tap to the change you want,</b> and it also covers swapping, pain and asking why. Six buttons is more to read than two.</p></div><div class="optblock"><div class="row-h"><h2>B · Two buttons, then a second row</h2></div><div class="side"><div class="col"><div class="phone " style="height:600px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Coach</div><span class="ib"><svg class="ic"><use href="#i-hist"/></svg></span></div><div class="body" style="gap:12px;padding-top:12px"><div class="ctx"><span class="thumb" style="background:var(--app-brand-soft);color:var(--app-brand)"><svg class="ic"><use href="#i-dumb"/></svg></span><div style="min-width:0"><p class="eb">About</p><div class="nm">Cable pulldown · next 3 × 8 @ 50 kg</div></div></div><p class="mut" style="padding-top:4px">What do you want to change?</p><div class="stack"><div class="sbtn on"><span>Change reps</span></div><div class="sbtn"><span>Change weight</span></div></div><p class="mut" style="padding-top:6px">Reps: which way?</p><div class="stack"><div class="sbtn"><span>More reps, less weight</span></div><div class="sbtn"><span>Fewer reps, more weight</span></div><div class="sbtn"><span>Pick my own range</span></div></div></div><div class="composer"><div class="in">Ask anything</div><span class="go"><svg class="ic"><use href="#i-send"/></svg></span></div></div><p class="cap"><b>Same lift.</b> “Change reps” and “Change weight”. Tapping one opens a second row of choices underneath.</p></div></div><p class="note"><b>Better at: a calmer first look.</b> Two choices, then a few more. It always takes two taps, and swap, pain and “why” need typing.</p></div><div class="optblock"><div class="row-h"><h2>When you open the Coach from the tab, with no lift</h2></div><div class="side"><div class="col"><div class="phone " style="height:520px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Coach</div><span class="ib"><svg class="ic"><use href="#i-hist"/></svg></span></div><div class="body" style="gap:16px;padding-top:28px;text-align:center;justify-items:center"><span style="color:var(--app-sleep)"><svg class="ic" style="width:32px;height:32px"><use href="#i-coach"/></svg></span><div class="big" style="font-size:22px;line-height:28px">What do you want<br>to work on?</div><div class="stack" style="width:100%;text-align:left;padding-top:8px"><div class="sbtn"><span>Change an exercise</span></div><div class="sbtn"><span>This felt too heavy / too light</span></div><div class="sbtn"><span>Something hurts</span></div><div class="sbtn"><span>What’s lagging?</span></div></div></div><div class="composer"><div class="in">Ask anything</div><span class="go"><svg class="ic"><use href="#i-send"/></svg></span></div></div><p class="cap"><b>Four general buttons</b> replace today’s three. “What can I eat instead of rice” moves to the food side of the Coach.</p></div></div></div><p class="note"><b>To answer:</b> “8b A” or “8b B”. The general buttons come with either.</p></section><section class="q"><div class="q-head"><p class="eyebrow">Already decided</p><h2>The preview card and Undo</h2><p class="lede">Shown so you see the whole flow. The Coach only suggests the change. The numbers on the card are worked out by the app, never by the Coach, and nothing changes until you tap Apply.</p></div><div class="side"><div class="col"><div class="phone " style="height:600px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Coach</div><span class="ib"><svg class="ic"><use href="#i-hist"/></svg></span></div><div class="body" style="gap:12px;padding-top:12px"><div class="ctx"><span class="thumb" style="background:var(--app-brand-soft);color:var(--app-brand)"><svg class="ic"><use href="#i-dumb"/></svg></span><div style="min-width:0"><p class="eb">About</p><div class="nm">Cable pulldown · next 3 × 8 @ 50 kg</div></div></div><div class="chat"><div class="msg u">More reps, less weight</div><div class="msg a">Here is a version with more reps and a lighter bar.</div></div><div class="card tone" style="gap:12px"><p class="eb" style="color:var(--app-brand)">Change · Cable pulldown</p><div class="cmp"><span class="new">3 × 12 @ 42.5 kg</span><span class="old">was 3 × 8 @ 50 kg</span></div><div class="t3 t2"><span>Just next time</span><span class="on">From now on</span></div><div class="btns"><span class="btn">Apply</span><span class="btn ghost">Cancel</span></div></div></div><div class="composer"><div class="in">Ask anything</div><span class="go"><svg class="ic"><use href="#i-send"/></svg></span></div></div><p class="cap"><b>After tapping “More reps, less weight”.</b> One line from the Coach, the card with old and new numbers, the choice of how long, then Apply or Cancel.</p></div><div class="col"><div class="phone " style="height:600px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Coach</div><span class="ib"><svg class="ic"><use href="#i-hist"/></svg></span></div><div class="body" style="gap:12px;padding-top:12px"><div class="ctx"><span class="thumb" style="background:var(--app-brand-soft);color:var(--app-brand)"><svg class="ic"><use href="#i-dumb"/></svg></span><div style="min-width:0"><p class="eb">About</p><div class="nm">Cable pulldown · next 3 × 8 @ 50 kg</div></div></div><div class="chat"><div class="msg u">More reps, less weight</div><div class="msg a">Here is a version with more reps and a lighter bar.</div></div><div class="card" style="gap:12px"><div class="donecard"><span class="okdot"><svg class="ic"><use href="#i-check"/></svg></span><div style="flex:1;min-width:0"><p class="eb">Changed</p><div class="nm">Cable pulldown: 3 × 12 @ 42.5 kg</div><p class="mut">From now on. Was 3 × 8 @ 50 kg.</p></div></div><div class="row sb"><span class="undo"><svg class="ic" style="width:18px;height:18px"><use href="#i-undo"/></svg> Undo</span><span class="hint" style="max-width:150px;text-align:right">Undo works until your next workout starts.</span></div></div></div><div class="composer"><div class="in">Ask anything</div><span class="go"><svg class="ic"><use href="#i-send"/></svg></span></div></div><p class="cap"><b>After Apply.</b> “Changed”, with Undo until your next workout starts.</p></div></div></section><section class="q"><div class="q-head"><p class="eyebrow">Decision 8c</p><h2>The rep range in the program editor</h2><p class="lede">You agreed the “Progression set” picker becomes “Rep range”. This is how it looks. The range is the same one the Coach sets, so a change in either place shows in the other.</p></div><div class="side"><div class="col"><div class="phone " style="height:350px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Edit Pull A</div></div><div class="body"><div class="card"><div class="row sb"><span class="nm">2. Cable pulldown</span></div><div class="sbtn" style="justify-content:space-between"><span>Cable pulldown</span></div><div class="pk"><div class="lab"><small>Progression set</small><span>Default</span></div><span class="v"><svg class="ic" style="width:16px;height:16px"><use href="#i-cr"/></svg></span></div><div class="pk"><div class="lab"><small>Exercise role</small><span>Secondary</span></div><span class="v"><svg class="ic" style="width:16px;height:16px"><use href="#i-cr"/></svg></span></div></div></div></div><p class="cap"><b>Today.</b> “Progression set” does nothing for the AI plan.</p></div></div><div class="optblock"><div class="row-h"><h2>A · One row that opens a short list</h2><span class="tag">Recommended</span></div><div class="side"><div class="col"><div class="phone " style="height:350px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Edit Pull A</div></div><div class="body"><div class="card"><div class="row sb"><span class="nm">2. Cable pulldown</span></div><div class="sbtn" style="justify-content:space-between"><span>Cable pulldown</span></div><div class="pk" style="border-color:var(--app-brand-edge)"><div class="lab"><small>Rep range</small><span>10 to 12</span></div><span class="v"><svg class="ic" style="width:16px;height:16px"><use href="#i-cr"/></svg></span></div><div class="pk"><div class="lab"><small>Exercise role</small><span>Secondary</span></div><span class="v"><svg class="ic" style="width:16px;height:16px"><use href="#i-cr"/></svg></span></div></div></div></div><p class="cap"><b>The row</b> shows the current range, like the Exercise role row beside it.</p></div><div class="col"><div class="phone "><div class="sheetf" style="height:470px"><div class="dimhome"><div class="card"><p class="eb">Edit Pull A</p></div></div><div class="dim"></div><div class="sheet auto"><div class="grab"></div><div class="hd"><div class="ttl">Rep range</div><span class="ib"><svg class="ic"><use href="#i-x"/></svg></span></div><div class="sc" style="padding-bottom:16px;gap:6px"><p class="mut">Cable pulldown. Applies in every session this lift is in.</p><div><div class="opt-r">5 to 8</div><div class="opt-r">8 to 10</div><div class="opt-r on">10 to 12<span class="ck"><svg class="ic"><use href="#i-check"/></svg></span></div><div class="opt-r">12 to 15</div><div class="opt-r" style="color:var(--app-mut)">Use the program’s default</div></div></div></div></div></div><p class="cap"><b>The list.</b> Four common ranges and “Use the program’s default”. One tap picks and closes.</p></div></div><p class="note"><b>Better at: speed and no bad ranges.</b> One tap, and the choices are always sensible. You cannot pick something like 3 to 30 by accident.</p></div><div class="optblock"><div class="row-h"><h2>B · Two steppers, from and to</h2></div><div class="side"><div class="col"><div class="phone " style="height:470px"><div class="pbar c"><span class="ib"><svg class="ic"><use href="#i-back"/></svg></span><div class="ttl">Edit Pull A</div></div><div class="body"><div class="card"><div class="row sb"><span class="nm">2. Cable pulldown</span></div><div class="sbtn" style="justify-content:space-between"><span>Cable pulldown</span></div><p class="eb" style="padding-top:4px">Rep range</p><div class="step"><span class="mut">From</span><span class="v">10 reps</span><span class="btnsq"><i>−</i><i>+</i></span></div><div class="step"><span class="mut">To</span><span class="v">12 reps</span><span class="btnsq"><i>−</i><i>+</i></span></div><p class="hint">At least 2 reps apart.</p><div class="pk"><div class="lab"><small>Exercise role</small><span>Secondary</span></div><span class="v"><svg class="ic" style="width:16px;height:16px"><use href="#i-cr"/></svg></span></div></div></div></div><p class="cap"><b>Two steppers</b> for the low and high number.</p></div></div><p class="note"><b>Better at: any range you like,</b> such as 6 to 9. Several taps to get to a common range, and it is easy to set an odd one.</p></div><p class="note"><b>To answer:</b> “8c A” or “8c B”.</p></section><footer class="page"><p><b>To answer everything:</b> 8a A or B · 8b A or B · 8c A or B. Or say “all recommended” for 8a A, 8b A, 8c A.</p></footer></div>
+</body></html>

@@ -1,5 +1,9 @@
 # The agents
 
+**These roles ended with the Claude plan on 1 January 2027** ([`../HANDOVER.md`](../HANDOVER.md)). They are
+kept because the split still works: one coordinates and reviews, one builds, one tests on the phone.
+The model table and the usage gate below belonged to that plan; ignore them with any other tool.
+
 **Three roles and one mode**, from 2026-10-05 (release train,
 [spec §5](../superpowers/specs/2026-10-05-release-train-design.md)). They replace seven; the old
 contract, prompts and batons are archived in [`../archive/agents-2026-10-05/`](../archive/agents-2026-10-05/README.md).
@@ -192,9 +196,9 @@ arrives labelled `needs: owner-review`; an agent removes that label only after t
    batches what is ready. Read-only helpers may propose; only the Orchestrator applies, and a bug or
    an owner-signed decision is never parked.
 4. The **Implementer** takes the oldest open batch (`node scripts/queue.js --next-batch`) and builds
-   it as one PR; **BugFix** takes single small fixes labelled `agent: bugfix`. Either opens a draft PR with `Closes #N` when they start (that is the claim), and turn on
-   auto-merge when it is ready.
-5. The **Orchestrator** merges agent PRs on green CI. **Every Tuesday** (on demand while the native app lands, with the owner's yes) it prepares the release —
+   it as one PR; **BugFix** takes single small fixes labelled `agent: bugfix`. Either opens a draft PR with `Closes #N` when they start (that is the claim), and marks
+   it ready for review when it is done. Auto-merge stays off.
+5. The **Orchestrator** merges agent PRs on green CI and an independent review. **Every Tuesday** (on demand while the native app lands, with the owner's yes) it prepares the release —
    everything merged since the last one — gives the owner the summary, and runs it on "approve". The
    GitHub Release it creates lists every PR it carried; that is the record of what shipped. The Implementer's
    **release-test mode** tests the candidate first. Between cutting a candidate and releasing it,
@@ -269,3 +273,5 @@ Use Sonnet 5.5 at medium effort for this chat; give each thread the model its la
 
 It keeps going until stopped. **Unattended alternative:** `node scripts/agent-runner.mjs` runs one
 headless session per batch instead (no device pass; accept the folder-trust prompt once first).
+**It starts the `claude` command and stops working when that plan ends.** For another tool, change the
+`spawn(...)` line in that file to the tool's own headless command; the prompt text stays as it is.

@@ -31,14 +31,14 @@ The scripts are `scripts/db-backup-verified.sh`, `scripts/db-restore.sh` and the
 3. In GitHub → Settings → Environments → `release`, add two **secrets**:
    - `BACKUP_PASSPHRASE`, set to the password from step 1;
    - `BACKUP_DATABASE_URL`, set to the value from step 2.
-4. Tell the Orchestrator. It runs a backup and then a restore check to prove both work.
+4. Prove both work: run **Database backup**, then **Database restore** with `target` = `check`.
 
 Until then, a release fails at its backup step. Run Release with `skip_backup` ticked to deploy
 without one.
 
-### Restoring (the Orchestrator does this)
+### Restoring (the owner, or someone with the owner's yes)
 
-`.github/workflows/db-restore.yml`, run from Actions or with
+**Actions** → **Database restore** → **Run workflow** (`.github/workflows/db-restore.yml`), or
 `gh api -X POST repos/<owner>/<repo>/actions/workflows/db-restore.yml/dispatches`:
 
 - **`target: check`** (the default) opens a backup and restores it into a throwaway database on
@@ -111,7 +111,13 @@ the real passphrase and restores it, which is the only proof that the backups an
 work. It changes nothing. It does **not** run the step that replaces a live database; the restore
 test in CI does. Record it here:
 
-- **Last drill:** 13 Oct 2026, run 38483337809.
+- **Last drill:** 1 January 2027, run 53053936297: the backup from 1.561.0 opened and restored in full
+  (133 tables). **Next: by the end of March 2027.** Put it in a calendar; nothing reminds anyone.
+- Before that: 13 Oct 2026, run 38483337809.
+
+**The weekly backup can stop by itself.** GitHub switches off a public repository's scheduled
+workflows after 60 days with no activity, and emails about it. Then: Actions → Database backup →
+**Enable workflow**.
 
 ## Railway's built-in backups
 

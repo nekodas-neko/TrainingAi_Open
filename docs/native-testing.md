@@ -355,8 +355,9 @@ are weekly, on Tuesday" in [`CLAUDE.md`](../CLAUDE.md) and [`owner-manual.md`](o
 - **Label native backend changes the app needs right away `hotfix`.** The Orchestrator ships them
   the same day they merge. #2773's Android sign-in fix goes in the first one.
 - **After each deploy**, the Orchestrator checks `/api/status`, `error_events` and Railway's 5xx
-  responses within the hour. Rollback means redeploying the previous Railway deployment. The native
-  migrations only add tables, so going back is safe.
+  responses within the hour. Rollback is the Release workflow with `rollback_to` set to
+  the previous tag ([`owner-manual.md`](owner-manual.md#production-is-broken-right-now)); read the
+  limits there first.
 - **The first release on this cadence** ships the changes already merged since v1.489.0, on their
   own, before any native hotfix. If something breaks, that keeps the cause clear. #2794's device
   check still gates it.

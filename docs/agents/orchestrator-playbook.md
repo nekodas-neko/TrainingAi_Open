@@ -1,8 +1,8 @@
 # The Orchestrator's playbook: how the work actually runs
 
 **Who this is for.** Whoever coordinates this repository next. That may be a person, or an AI agent
-other than the one that wrote this. The owner plans to end the current AI plan after December 2026,
-so nothing here assumes a particular vendor's tools. Where a step used a vendor-specific tool, the
+other than the one that wrote this. The AI plan it was written on ended on 1 January 2027
+([`../HANDOVER.md`](../HANDOVER.md) is the first page to read), so nothing here assumes a particular vendor's tools. Where a step used a vendor-specific tool, the
 plain equivalent is named beside it.
 
 **How it relates to the other docs.**
@@ -32,7 +32,7 @@ word.
    is recorded on the issue, and the work it unblocks is batched.
 4. **Keep two to four builders busy**, each on one batch (section 3).
 5. **Review every builder PR independently**, merge what passes (sections 4 and 5).
-6. **Groom once a day** (section 9).
+6. **Groom once a week** (section 9).
 7. **Write each outcome on its issue or PR.** That is the only state that survives (section 11).
 
 A check-in every one to two hours is enough. Builders take 20 to 90 minutes per batch, and reviews
@@ -210,6 +210,18 @@ Write the report to a file, and post a summary on the PR.
 - **Doc claims stronger than the code.** In #4175, the lock-order doc said "always ends consumed",
   and a reviewer reproduced a case where it did not.
 
+**Hard limits for a reviewer** (put them in every review brief):
+- Start any server or build with a clean environment: `env -i PATH="$PATH" HOME="$HOME"` plus only what
+  it needs. The machine may hold real keys, and the app uses them when it starts.
+- Never run `mobile/scripts/web-screens.mjs`: it starts `pnpm dev` when nothing listens on port 3000.
+- Leave `claude-ro-readonly-role.test.ts` out while anything else uses that Postgres. It drops and
+  recreates a role every database there shares. A plain `pnpm test` with a database runs it, and so does
+  `release-test.sh`, so run those alone.
+- Never run `git config` or `git stash` in a worktree: both change the shared repository.
+- Run each new test on `main` too, in a second worktree, and say which failed there. A new test that
+  passes without the change proves nothing.
+- At most five nits, kept apart from the faults.
+
 ---
 
 ## 5. Merging
@@ -310,6 +322,11 @@ steps.
 4. Log the release on #3226, close the release issue, and pass on any owner step. For example, after
    #4182 ships, the owner removes `HEALTH_CONNECT_INGEST_SECRET` in Railway.
 
+**Rehearse when several pull requests wait behind a release.** Merge them locally, in the planned order,
+onto the release commit, run the full release test on the result and note its tree hash
+(`git rev-parse HEAD^{tree}`). If `main` has the same tree hash after the real merges, the next release
+needs only the version change checked.
+
 **Rollback:** run the Release workflow with `rollback_to=v<previous>`. A failed migration means a
 failed release: the code depends on the column.
 
@@ -324,6 +341,10 @@ Orchestrator's environment and is never printed. It queries the **`claude_ro` vi
   The one exception is `error_event_counts`, below.
 - `error_events` prunes at 30 days.
 - `public.*` tables are refused.
+
+The same value is the `CLAUDE_DB_QUERY_SECRET` variable on Railway's app service. The owner replaces it
+there after the hand-over and gives the new one to whoever reads production next, through a password
+manager. Without it, the owner sees the same two lists under More → Admin → Errors and Feedback.
 
 The helper is `scripts/orchestrator/prod-read.sh "<SELECT …>"`. Leave a few seconds between
 queries. The traps are in [`../session-start-reads.md`](../session-start-reads.md).
@@ -347,7 +368,10 @@ Public repo rule: post counts only on GitHub, never health values or personal de
 
 ---
 
-## 9. Grooming, daily
+## 9. Grooming, weekly
+
+Daily until 30 December 2026, weekly since: the list was down to about a hundred issues, each with a
+milestone.
 
 The duty is in the contract. The working version:
 1. **Scope.** Every open issue created or updated since the last pass, plus a rotating slice of the
@@ -399,8 +423,8 @@ Orchestrator should keep it as a pinned issue, "Orchestrator log", one comment p
 the issue and PR comments alone, which already hold every outcome.
 
 **Scheduled work.** Two kinds ran:
-- a daily grooming prompt at about 20:00 UTC;
-- one-off check-ins one to two hours out while builders ran.
+- a grooming prompt, daily and then weekly;
+- check-ins one to six hours apart: `scripts/orchestrator/check-in.sh` is what they ran.
 
 With another tool, any scheduler that can start the agent with a stored prompt works. The grooming
 prompt's text is section 9.
@@ -413,6 +437,10 @@ prompt's text is section 9.
 | `post.py comment <n> <file.md>` | Comments on issue or PR `<n>` from a markdown file |
 | `wait-pr.sh <pr>:<old-sha>` (also `NEWABOVE=<n>`) | Waits until the PR's head moves off `<old-sha>` and its checks finish, or a new PR above `<n>` finishes its checks. Prints READY plus any check that is not green. |
 | `wait-green.sh <pr>…` | Waits until one of the PRs is green on its current head, stable for two polls |
+| `premerge.sh <pr>` | Run before every merge. Prints the head sha and every issue the merge would close, and stops on a stray "fixes #N" |
+| `check-in.sh [<since>]` | One look at what changed and what broke: `main`, issues, phone results, scheduled runs, server faults, AI calls, in-app reports |
+| `release-test.sh <sha>` | The release test without a phone, on exactly that commit. About 15 minutes |
+| `shift-clock.mjs` | Moves the clock forward while tests run, to find tests that will break later ([`../HANDOVER.md`](../HANDOVER.md#finding-tests-that-will-break-later)) |
 | `prod-read.sh "<SELECT …>"` | One read-only production query, printed as TSV. Needs `CLAUDE_DB_QUERY_SECRET` in the environment. |
 
 `post.py` appends an attribution footer to GitHub comments, as this project's comment convention
@@ -431,13 +459,13 @@ carry one.
 
 ## 12. First day for a new Orchestrator
 
-1. Read `CLAUDE.md`, [`README.md`](README.md) and this file.
-2. Read the newest comments on #2354 (the Implementer's long-run list), #3226 (the release log) and
+1. Read [`../HANDOVER.md`](../HANDOVER.md), `CLAUDE.md`, [`README.md`](README.md) and this file.
+2. Read #5360 (all the open work, in order), the newest comments on #5326 (the phone list), #3226 (the release log) and
    any open `chore: Release` issue.
 3. List the open PRs. For each, record whose it is, what CI says, and whether it has had its review
    rounds.
 4. List the open `Batch:` milestones by priority; `node scripts/queue.js` shows the queue.
 5. List the open `type: question` issues labelled `needs: owner`. Those are the owner's.
 6. Check production (section 8) and the newest `error_events`.
-7. Post one comment on #2354 and one in chat saying who you are, what you found, and what you will do
+7. Tell the owner, in chat and on #5360, who you are, what you found, and what you will do
    first.

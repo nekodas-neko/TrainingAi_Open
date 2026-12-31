@@ -87,7 +87,7 @@
   description: Waiting on another issue — say which in the body ("Blocked by #N")
 - name: 'later'
   color: 'ededed'
-  description: 'Parked idea, closed and listed on #5110. Reopen and remove this to queue it'
+  description: 'Parked. An idea is closed and listed on #5110; a small bug may stay open'
 
 # --- who picks it up (owner request, 2026-10-05: triage assigns to BugFix or the Implementer) ---
 - name: 'agent: bugfix'
