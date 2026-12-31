@@ -43,7 +43,7 @@ function harness(values = new Map<string, string>()) {
 async function started() {
   const h = harness();
   const f = loggingFixture();
-  let now = 1_800_000_000_000;
+  let now = Date.now();
   const store = new WorkoutJournalStore(h.storage, f.connection, f.uuid, () => now);
   await store.initialize();
   const id = (await store.start(f.session, programId))!;
