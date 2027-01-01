@@ -1512,7 +1512,8 @@ SELECT
   t.cycle_anchor_at,
   t.training_goal,
   t.auto_apply_prescriptions,
-  t.deleted_at
+  t.deleted_at,
+  t.block_weeks
 FROM public.programs t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 

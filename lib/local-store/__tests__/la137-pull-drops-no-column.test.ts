@@ -61,6 +61,8 @@ const FIXED: Record<string, Record<string, unknown>> = {
   exercise_logs: { effort_vs_plan: 1 },
   // #4154: the same three-way answer per set, and it is stored with its source or not at all.
   set_logs: { effort_vs_plan: 1, effort_source: 'tapped' },
+  // #5365: a block length is 4 to 14 weeks; the generic number (3) would break its CHECK.
+  programs: { block_weeks: 8 },
 }
 
 describe.skipIf(!canRun)('a sync pull drops no column applyDelta writes (LA-137)', () => {
