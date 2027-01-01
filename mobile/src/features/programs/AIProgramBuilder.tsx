@@ -496,7 +496,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           <AppText variant="caption" tone="muted">
             {inputs.blockWeeks === null
               ? 'Each phase lasts until your lifts show you’re ready, up to these limits.'
-              : 'After the deload, the next block starts at Build from the weights you’ve reached.'}
+              : `${inputs.blockWeeks > 10 ? 'Build and Intensify can end early when your lifts are ready. ' : ''}After the deload, the next block starts at Build from the weights you’ve reached.`}
           </AppText>
         </>
       )}
