@@ -6,7 +6,7 @@
 // same partial-day trap as the Oura `wornHours` mistake. It was live until measured.
 //
 // Runs only against a real local dev Postgres — skips cleanly in CI without DATABASE_URL.
-import { describe, it, expect, assert, beforeAll, beforeEach, afterAll } from 'vitest'
+import { describe, it, expect, assert, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { shiftDateStr, ageFromDob } from '@trainingai/shared/date-utils'
 import { mifflinStJeorBmr } from '@trainingai/shared/nutrition/goal-recommendation'
 import { SEDENTARY_MULTIPLIER } from '@trainingai/shared/health/energy-baseline'
@@ -25,6 +25,9 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
   let foodItemId: string
 
   beforeAll(async () => {
+    // The service takes the age from the clock. Left on the real one, the fixture turned a year older
+    // on every 1 January, and the two-decimal factors below are close enough to a rounding edge to move.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T02:00:00Z`) })
     const { getPool } = await import('@/lib/data/postgres/client')
     const { getRepository } = await import('@/lib/data')
     ;({ computeEnergyBalance } = await import('@/lib/health/energy-balance-service'))
@@ -61,6 +64,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
   })
 
   afterAll(async () => {
+    vi.useRealTimers()
     if (!canRun) return
     await pool.query(`DELETE FROM supplement_logs WHERE user_id = $1`, [TEST_USER_ID])
     await pool.query(`DELETE FROM supplements WHERE user_id = $1`, [TEST_USER_ID])
