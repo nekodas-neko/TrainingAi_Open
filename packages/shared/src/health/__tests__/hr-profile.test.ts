@@ -2,9 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { resolveHrProfile, hasHrSource, maxHrIsUnread } from '../hr-profile'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { computeObservedHr } from '../observed-hr'
+import { todayInTz } from '@trainingai/shared/date-utils'
 
-// A 40-year-old → 220 − 40 = 180 age-predicted.
-const DOB = '1986-01-01'
+// A 40-year-old, whatever year this runs in → 220 − 40 = 180 age-predicted.
+const DOB = `${Number(todayInTz('Australia/Brisbane').slice(0, 4)) - 40}-01-01`
 
 function repoWith({ bpms, dob = DOB, rhr }: { bpms: number[]; dob?: string | null; rhr?: number[] }) {
   return {
