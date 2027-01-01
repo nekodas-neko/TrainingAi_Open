@@ -34,16 +34,21 @@ import { ProgramDraftSchema, programPayload } from './editor-model';
 import {
   BUILDER_MUSCLES,
   BuilderInputSchema,
+  DEFAULT_BLOCK_WEEKS,
   GenerateProgramResponseSchema,
   allMusclesChosen,
+  blockLengthOptions,
   builderSteps,
   generatedDraft,
   estimateRequestBody,
+  fittedPhaseCycles,
+  generateRequest,
   reviewedProgram,
   sortedWeekDays,
   startingOneRmExercises,
   toggleAllMuscles,
 } from './builder-model';
+import { BlockWeeks } from './BlockWeeks';
 import { ProgramSessionList } from './ProgramSessionList';
 
 const schema = z.object({
@@ -70,6 +75,7 @@ const titles = [
   'Phase structure',
   'Program length',
   'Training schedule',
+  'Block length',
 ];
 export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSaved: () => void }) {
   const programs = useWorkoutResource(programSpec);
@@ -100,6 +106,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
       progressionMode: 'ai' as const,
       phaseStructureName: 'AI Dynamic',
       totalWeeks: 12,
+      blockWeeks: DEFAULT_BLOCK_WEEKS,
       scheduleType: 'rotation' as const,
       rotationRestAfterN: 3,
       weeklyDays: [0, 2, 4],
@@ -133,10 +140,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
         throw new Error('Choose a name, equipment and muscle focus.');
       }
       const result = GenerateProgramResponseSchema.parse(
-        await draft.resources.write('POST', '/api/generate-program', {
-          ...inputs,
-          weeklyDays: sortedWeekDays(inputs.weeklyDays),
-        }, [], undefined, () => alive.current),
+        await draft.resources.write('POST', '/api/generate-program', generateRequest(inputs), [], undefined, () => alive.current),
       );
       const next = {
         ...value,
@@ -146,9 +150,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
         step: 99,
         chat: [],
         clonedPhaseSetId: null,
-        phaseCycles: Object.fromEntries(
-          result.program.phases.map((phase, index) => [String(index), phase.durationCycles]),
-        ),
+        phaseCycles: fittedPhaseCycles(result.program.phases, inputs.totalWeeks),
       };
       await draft.resources.saveDraft('ai-program-builder', next);
       draft.setValue(next);
@@ -181,9 +183,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
         generated: result.program,
         review: generatedDraft(result.program, inputs, randomUUID),
         clonedPhaseSetId: null,
-        phaseCycles: Object.fromEntries(
-          result.program.phases.map((phase, index) => [String(index), phase.durationCycles]),
-        ),
+        phaseCycles: fittedPhaseCycles(result.program.phases, inputs.totalWeeks),
         chat: [
           ...value.chat,
           { role: 'user' as const, content: message.trim() },
@@ -309,9 +309,9 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
       {value.step !== 99 && (
         <>
           <StepProgress
-            steps={steps.map((step) => ({
+            steps={steps.map((step, index) => ({
               id: String(step),
-              label: String(step),
+              label: String(index + 1),
               state:
                 step === value.step
                   ? ('current' as const)
@@ -477,6 +477,27 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
                   : sortedWeekDays([...inputs.weeklyDays, day]),
               })} />
           )}
+        </>
+      )}
+      {value.step === 11 && (
+        <>
+          <Stack direction="row" wrap>
+            {blockLengthOptions(inputs.blockWeeks).map(({ weeks, label }) => (
+              <AppButton
+                key={label}
+                title={label}
+                variant={inputs.blockWeeks === weeks ? 'primary' : 'surface'}
+                accessibilityState={{ selected: inputs.blockWeeks === weeks }}
+                onPress={() => input({ blockWeeks: weeks })}
+              />
+            ))}
+          </Stack>
+          <BlockWeeks weeks={inputs.blockWeeks} />
+          <AppText variant="caption" tone="muted">
+            {inputs.blockWeeks === null
+              ? 'Each phase lasts until your lifts show you’re ready, up to these limits.'
+              : `${inputs.blockWeeks > 10 ? 'Build and Intensify can end early when your lifts are ready. ' : ''}After the deload, the next block starts at Build from the weights you’ve reached.`}
+          </AppText>
         </>
       )}
       {injuries.data?.some((injury) => !injury.resolvedDate) && value.step !== 99 && (

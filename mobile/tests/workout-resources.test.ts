@@ -288,8 +288,8 @@ test('full and per-exercise overrides restore server-provided styles without alt
   assert.equal(missing.exercises[0].deloaded, true);
 });
 
-test('builder skips the same questions as the web and preserves exercise IDs across save retries', () => {
-  assert.deepEqual(builderSteps('ai'), [1, 2, 3, 4, 5, 6, 7]);
+test('builder skips the questions an approach has no use for and preserves exercise IDs across save retries', () => {
+  assert.deepEqual(builderSteps('ai'), [1, 2, 3, 4, 5, 6, 7, 11]);
   assert.deepEqual(builderSteps('linear'), [1, 2, 3, 4, 5, 6, 7, 9, 10]);
   let sequence = 1;
   const inputs = {
@@ -302,6 +302,7 @@ test('builder skips the same questions as the web and preserves exercise IDs acr
     progressionMode: 'phase' as const,
     phaseStructureName: 'Strength',
     totalWeeks: 12,
+    blockWeeks: null,
     scheduleType: 'rotation' as const,
     rotationRestAfterN: 3,
     weeklyDays: [0, 2, 4],

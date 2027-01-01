@@ -1,9 +1,17 @@
 import { z } from 'zod';
 import { GeneratedProgramSchema } from '@trainingai/shared/validation/generated-program';
 import { mostUsedStyleId } from '@trainingai/shared/workout/default-style';
+import {
+  BLOCK_WEEKS_MAX,
+  BLOCK_WEEKS_MIN,
+  blockPhaseWeeks,
+  fitPhaseCycles,
+} from '@trainingai/shared/ai-periodization/block-length';
 import type { ProgramDraft } from './editor-model';
 import type { LibraryExercise, SavedStyle } from '../workouts/data/models';
 
+/** What the builder starts on (owner, 1 Jan 2027, #5365). */
+export const DEFAULT_BLOCK_WEEKS = 8;
 export const BuilderInputSchema = z.object({
   programName: z.string(),
   equipment: z.array(z.string()),
@@ -14,6 +22,14 @@ export const BuilderInputSchema = z.object({
   progressionMode: z.enum(['linear', 'phase', 'ai']),
   phaseStructureName: z.string(),
   totalWeeks: z.number().int().min(4).max(52),
+  /** AI training only: the block length in training weeks, or null for automatic. A draft saved before it has none. */
+  blockWeeks: z
+    .number()
+    .int()
+    .min(BLOCK_WEEKS_MIN)
+    .max(BLOCK_WEEKS_MAX)
+    .nullable()
+    .default(DEFAULT_BLOCK_WEEKS),
   scheduleType: z.enum(['rotation', 'weekly']),
   rotationRestAfterN: z.number().int().min(1).max(7),
   weeklyDays: z.array(z.number().int().min(0).max(6)),
@@ -66,10 +82,43 @@ export function toggleAllMuscles(chosen: readonly string[]): string[] {
 }
 export function builderSteps(mode: BuilderInputs['progressionMode']) {
   return mode === 'ai'
-    ? [1, 2, 3, 4, 5, 6, 7]
+    ? [1, 2, 3, 4, 5, 6, 7, 11]
     : mode === 'linear'
       ? [1, 2, 3, 4, 5, 6, 7, 9, 10]
       : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+}
+/** The lengths offered, plus the one already chosen when it is another. */
+export function blockLengthOptions(chosen: number | null | undefined) {
+  const weeks = [6, 8, 10, 12];
+  if (chosen != null && !weeks.includes(chosen)) weeks.push(chosen);
+  return [
+    ...weeks.sort((a, b) => a - b).map((n) => ({ weeks: n, label: `${n} weeks` })),
+    { weeks: null, label: 'Automatic' },
+  ];
+}
+/** The block's phases in order with their weeks; with no length, the most each one can run. */
+export function blockPhases(weeks: number | null | undefined) {
+  const total = blockPhaseWeeks(weeks) ? weeks! : BLOCK_WEEKS_MAX;
+  const split = blockPhaseWeeks(total)!;
+  const order = ['accumulation', 'intensification', 'realisation', 'deload'] as const;
+  return { total, phases: order.map((phase) => ({ phase, weeks: split[phase] })) };
+}
+/** What `/api/generate-program` is asked. The block length is the program's own and is saved with it. */
+export function generateRequest({ blockWeeks, ...inputs }: BuilderInputs) {
+  return {
+    ...inputs,
+    ...(inputs.progressionMode === 'ai' ? { totalWeeks: blockWeeks ?? BLOCK_WEEKS_MAX } : {}),
+    weeklyDays: sortedWeekDays(inputs.weeklyDays),
+  };
+}
+/** Each phase's cycles, by its place, with the phase set fitted to the length asked for (#5366). */
+export function fittedPhaseCycles(
+  phases: GeneratedProgram['phases'],
+  totalWeeks: number,
+): Record<string, number> {
+  return Object.fromEntries(
+    fitPhaseCycles(phases, totalWeeks).map((cycles, index) => [String(index), cycles]),
+  );
 }
 export function reviewedProgram(
   original: GeneratedProgram,
@@ -149,7 +198,10 @@ export function generatedDraft(
           : 'automatic',
     phaseSetId: inputs.progressionMode === 'phase' ? program.phaseSetId || null : null,
     sessionsPerCycle: sessions.length,
-    totalWeeks: inputs.totalWeeks,
+    // An AI-planned program repeats its blocks, so it has a block length and no end.
+    ...(inputs.progressionMode === 'ai'
+      ? { totalWeeks: null, blockWeeks: inputs.blockWeeks }
+      : { totalWeeks: inputs.totalWeeks }),
     trainingGoal: inputs.goal,
     autoApplyPrescriptions: false,
     schedule:

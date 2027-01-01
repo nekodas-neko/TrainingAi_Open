@@ -33,6 +33,8 @@ function editable(value: unknown): Program {
   }
   return {
     ...fields,
+    // #5365: the server leaves an automatic block length out. Null says the same, and clears one.
+    blockWeeks: fields.blockWeeks ?? null,
     schedule: days,
     sessions: (sessions ?? []).map(({ programId: _, exercises, ...session }) => ({
       ...session,
