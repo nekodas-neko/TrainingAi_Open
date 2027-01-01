@@ -18,10 +18,10 @@ by itself, and where each job is described. It does not repeat the other documen
 
 | | |
 |---|---|
-| **Live server** | 1.561.0, released 30 December 2026. It works with nobody touching it. |
+| **Live server** | 1.562.0, released 1 January 2027. It works with nobody touching it. |
 | **The app** | TrainingAi Preview (`mobile/`). This is the product. The newest build is always at [native-preview-latest](https://github.com/nekodas-neko/TrainingAi_Open/releases/tag/native-preview-latest). |
 | **The old app** | Frozen. No new work. It is removed once the owner picks a month and the phone checks are done. |
-| **`main`** | Nothing for the server is waiting to be released. What merged after 1.561.0 is in the phone app, the build checks, tests and documents (#5349, #5357, #5359), and the Preview build already has it. |
+| **`main`** | Nothing for the server is waiting to be released. What merged after 1.562.0 is the phone half of the program builder's block length (#5371), and the Preview build has it. |
 | **Open work** | Issue [#5360](https://github.com/nekodas-neko/TrainingAi_Open/issues/5360): every open issue, in order, on one page. |
 | **Phone checks** | [#5326](https://github.com/nekodas-neko/TrainingAi_Open/issues/5326) is the short list the switch from the old app waits for. [#5361](https://github.com/nekodas-neko/TrainingAi_Open/issues/5361) has every phone check still open, in one order. |
 | **Backups** | Weekly, and before every release. Checked on 1 January: the newest one opened and restored in full (133 tables). |
@@ -60,7 +60,7 @@ The app keeps working. These need you, in this order:
    steps, once:
    - Railway may start a build of unreleased code. Open **Deployments**, find the one that says
      Building, **⋯ → Cancel**.
-   - Make the change live: **Actions** → **Release** → **Run workflow**, `rollback_to` = `v1.561.0`
+   - Make the change live: **Actions** → **Release** → **Run workflow**, `rollback_to` = `v1.562.0`
      (the version that is live), everything else blank. **Until that run is green, the old values
      still work.** [Why](owner-manual.md#changing-a-railway-variable-cancel-the-build-it-starts).
 2. **Keep Railway and the Gemini balance paid.** Without Railway nothing syncs. Without Gemini the
@@ -89,7 +89,9 @@ Do not uninstall to get past it.
 
 ### Before you roll back
 
-- **Below 1.561.0, which is any rollback today:** first end the programs-only friend links, or the older
+- **To 1.561.0:** nothing to do first. A program with a block length goes back to automatic phases, and
+  the phone app can't save an AI-planned program until a server from 1.562.0 on is back.
+- **Below 1.561.0:** first end the programs-only friend links, or the older
   version treats a friend who accepted only your programs as someone you train. It is one statement, in
   [the owner's manual, Part 5](owner-manual.md#production-is-broken-right-now). Railway → `prod_DB` → **Data**
   has a place to run it, and it works while the app is down. Run it once more after the rollback.
