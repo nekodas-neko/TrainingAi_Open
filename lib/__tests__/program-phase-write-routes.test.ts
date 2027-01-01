@@ -148,6 +148,14 @@ describe('POST /api/phase-sets/clone', () => {
     expect(await res.json()).toEqual({ id: 'new-1', name: 'My block' })
   })
 
+  it('keeps the style secondary lifts use in each phase (#5366)', async () => {
+    const source = sourceSet()
+    listPhaseSets.mockResolvedValue([{ ...source, phases: (source.phases as Row[]).map((p, i) => (i === 0 ? { ...p, secondaryStyleId: 's-9' } : p)) }])
+    await clone({ phaseSetId: SET, programName: 'x', includeBaseline: true })
+    const phases = createOwnedPhaseSetClone.mock.calls[0][3] as Row[]
+    expect(phases.map(p => p.secondaryStyleId)).toEqual([undefined, 's-9', undefined])
+  })
+
   it('falls back to the set’s own name when it has no template lineage', async () => {
     listPhaseSets.mockResolvedValue([sourceSet({ templateBaseName: null })])
     await clone({ phaseSetId: SET, programName: 'x' })
