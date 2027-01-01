@@ -398,8 +398,9 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
       const phaseSets = await repo.listPhaseSets(userId)
       const goalPhaseSetName = GOAL_PHASE_SET_MAP[inputs.goal]
       phaseSet =
-        phaseSets.find(ps => ps.name === goalPhaseSetName) ??
+        // #5366: the one they chose, then the goal's. Left alone, the builder sends a name no set has.
         (inputs.phaseStructureName ? phaseSets.find(ps => ps.name === inputs.phaseStructureName) : undefined) ??
+        phaseSets.find(ps => ps.name === goalPhaseSetName) ??
         phaseSets.find(ps => ps.isDefault) ??
         phaseSets[0]
       if (!phaseSet) {

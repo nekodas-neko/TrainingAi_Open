@@ -180,6 +180,7 @@ async function programsWithChildren(db: Db, pRows: (typeof s.programs.$inferSele
       sessionsPerCycle: p.sessionsPerCycle ?? undefined,
       earlyDeloadWeekStart: p.earlyDeloadWeekStart ?? undefined,
       totalWeeks: p.totalWeeks ?? undefined,
+      blockWeeks: p.blockWeeks ?? undefined,
       trainingGoal: p.trainingGoal ?? 'strength',
       autoApplyPrescriptions: p.autoApplyPrescriptions ?? false,
     }
@@ -234,6 +235,8 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
           phaseSetId: program.phaseSetId ?? null,
           sessionsPerCycle: program.sessionsPerCycle ?? null,
           totalWeeks: program.totalWeeks ?? null,
+          // #5365: left out by a copy of the app that does not know it: kept.
+          ...(program.blockWeeks !== undefined ? { blockWeeks: program.blockWeeks } : {}),
           trainingGoal: program.trainingGoal ?? 'strength',
           autoApplyPrescriptions: program.autoApplyPrescriptions ?? false,
           // #5196: coming back to automatic, the anchor from last time is stale. Dropped here, where the
@@ -267,6 +270,7 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
           phaseSetId: program.phaseSetId ?? null,
           sessionsPerCycle: program.sessionsPerCycle ?? null,
           totalWeeks: program.totalWeeks ?? null,
+          blockWeeks: program.blockWeeks ?? null,
           trainingGoal: program.trainingGoal ?? 'strength',
           autoApplyPrescriptions: program.autoApplyPrescriptions ?? false,
         })
@@ -982,13 +986,14 @@ export async function updateProgramPhaseSettings(
   db: Db,
   programId: string,
   userId: string,
-  settings: { phaseMode?: 'manual' | 'automatic' | 'ai_dynamic'; startedAt?: string | null; sessionsPerCycle?: number | null; phaseSetId?: string | null },
+  settings: { phaseMode?: 'manual' | 'automatic' | 'ai_dynamic'; startedAt?: string | null; sessionsPerCycle?: number | null; phaseSetId?: string | null; blockWeeks?: number | null },
 ): Promise<void> {
   const set: Record<string, unknown> = {}
   if (settings.phaseMode !== undefined) set.phaseMode = settings.phaseMode
   if ('startedAt' in settings) set.startedAt = settings.startedAt ?? null
   if ('sessionsPerCycle' in settings) set.sessionsPerCycle = settings.sessionsPerCycle ?? null
   if ('phaseSetId' in settings) set.phaseSetId = settings.phaseSetId ?? null
+  if ('blockWeeks' in settings) set.blockWeeks = settings.blockWeeks ?? null
 
   // A program entering automatic phase mode (the first time, or back from another mode,
   // #5196) has its block-cycle reference point anchored from its training history. An
@@ -1017,6 +1022,7 @@ export async function updateProgramPhaseSettings(
   const changed = [
     settings.phaseMode !== undefined ? sql`${s.programs.phaseMode} IS DISTINCT FROM ${settings.phaseMode}` : null,
     'phaseSetId' in settings ? sql`${s.programs.phaseSetId} IS DISTINCT FROM ${settings.phaseSetId ?? null}::uuid` : null,
+    'blockWeeks' in settings ? sql`${s.programs.blockWeeks} IS DISTINCT FROM ${settings.blockWeeks ?? null}::int` : null,
     'sessionsPerCycle' in settings ? sql`${s.programs.sessionsPerCycle} IS DISTINCT FROM ${settings.sessionsPerCycle ?? null}::int` : null,
   ].filter(part => part != null)
   if (changed.length) {

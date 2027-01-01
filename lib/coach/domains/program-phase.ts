@@ -37,6 +37,8 @@ interface PhaseState {
   programName: string
   phaseSetId: string | null
   sessionsPerCycle: number | null
+  /** #5365: the chosen block length. Not a patch field: a new phase set replaces it, and undo puts it back. */
+  blockWeeks: number | null
   phaseMode: string
   /** The cycle anchor the app's own writer sets (#4308). Not a patch field; kept for undo. */
   startedAt: string | null
@@ -57,6 +59,7 @@ async function loadState(db: Db, userId: string, programId?: string): Promise<Ph
       name: s.programs.name,
       phaseSetId: s.programs.phaseSetId,
       sessionsPerCycle: s.programs.sessionsPerCycle,
+      blockWeeks: s.programs.blockWeeks,
       phaseMode: s.programs.phaseMode,
       startedAt: s.programs.startedAt,
       cycleAnchorAt: s.programs.cycleAnchorAt,
@@ -88,6 +91,7 @@ async function loadState(db: Db, userId: string, programId?: string): Promise<Ph
     programName: promptSafeLine(program.name),
     phaseSetId: program.phaseSetId,
     sessionsPerCycle: program.sessionsPerCycle,
+    blockWeeks: program.blockWeeks,
     phaseMode: program.phaseMode,
     startedAt: program.startedAt ?? null,
     cycleAnchorAt: program.cycleAnchorAt ? program.cycleAnchorAt.toISOString() : null,
@@ -174,6 +178,9 @@ export const programPhaseHandler: DomainHandler = {
       const from = await phaseSetName(db, userId, setChange.from as string | null)
       const to = await phaseSetName(db, userId, setChange.to as string | null)
       consequences.push({ kind: 'info', text: `Periodisation model ${from} → ${to}` })
+      if (state.blockWeeks != null && state.phaseMode === 'ai_dynamic') {
+        consequences.push({ kind: 'info', text: `Replaces your ${state.blockWeeks}-week block length with that model’s own phases` })
+      }
     }
 
     if (state.exerciseCount > 0) {
@@ -219,6 +226,8 @@ export const programPhaseHandler: DomainHandler = {
       const beforeState: Record<string, unknown> = {}
       for (const c of accepted) beforeState[c.field] = (state as unknown as Record<string, unknown>)[c.field] ?? null
 
+      if (setChange && state.blockWeeks != null) beforeState.blockWeeks = state.blockWeeks
+
       // Through the app's own writer, so entering `automatic` anchors the cycle exactly as the program
       // screen does. Scoped by user inside it, like every write on this table.
       const modeChange = accepted.find(c => c.field === 'phaseMode')
@@ -227,7 +236,8 @@ export const programPhaseHandler: DomainHandler = {
       await updateProgramPhaseSettings(t, state.programId, userId, {
         phaseMode: mode,
         ...(cycleChange ? { sessionsPerCycle: cycleChange.to as number | null } : {}),
-        ...(setChange ? { phaseSetId: setChange.to as string | null } : {}),
+        // #5365: a chosen block length comes before the phase set, so a new set would otherwise do nothing.
+        ...(setChange ? { phaseSetId: setChange.to as string | null, blockWeeks: null } : {}),
       })
       // The template route's rule: a different phase set on an automatic program changes the block
       // length, so the old anchor puts the person at the wrong point in the new cycle.
@@ -272,6 +282,8 @@ export const programPhaseHandler: DomainHandler = {
         delete fields.cycleAnchorAt
       }
     }
+    // #5365: a block length chosen since the change is newer than the one it replaced.
+    if (fields.blockWeeks != null && (await loadState(db, userId, targetId))?.blockWeeks != null) delete fields.blockWeeks
     const set: Record<string, unknown> = {}
     for (const [field, value] of Object.entries(fields)) {
       // `cycleAnchorAt` is stored in `beforeState` as an ISO string; the column wants a Date.

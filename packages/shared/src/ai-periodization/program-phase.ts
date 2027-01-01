@@ -1,4 +1,5 @@
 import { phaseLongLabel } from './status-labels'
+import { blockPhaseWeeks } from './block-length'
 import { isBusyError } from '@trainingai/shared/errors'
 import { toAestDay, weekStartForDay, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { DELOAD_FLOOR, type ProgramDeloadCheck } from '@trainingai/shared/ai-periodization/phase-guards'
@@ -81,6 +82,8 @@ export function phaseWindowsFromSet(
 export interface ProgramCycleShape {
   sessionsPerCycle?: number | null
   sessions?: ReadonlyArray<unknown>
+  /** #5365: the block length the person chose, in training weeks. */
+  blockWeeks?: number | null
 }
 
 /** The window of one phase: the phase set's when it carries one, else the built-in cap. */
@@ -671,6 +674,9 @@ export function staleTypeMoveOffer(r: Pick<SessionPeriodization, 'phase' | 'pres
 export async function loadPhaseWindows(
   repo: Pick<ProgramPhaseRepo, 'listProgramPhases'>, userId: string, programId: string, shape?: ProgramCycleShape | null,
 ): Promise<PhaseWindows> {
+  // #5365: a block length the person chose comes before the phase set, which an AI program may still carry.
+  const chosen = blockPhaseWeeks(shape?.blockWeeks)
+  if (chosen) return chosen
   if (typeof repo.listProgramPhases !== 'function') return {}
   try {
     const phases = await repo.listProgramPhases(userId, programId)

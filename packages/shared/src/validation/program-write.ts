@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { BLOCK_WEEKS_MAX, BLOCK_WEEKS_MIN } from '@trainingai/shared/ai-periodization/block-length'
 
 // LA-74 — the program half of the pair whose style half shipped 2026-09-07
 // (`validation/progression-style.ts`). `POST /api/workout-templates` spread `body.program` straight
@@ -120,6 +121,8 @@ export const ProgramWriteSchema = z.object({
   sessionsPerCycle: z.number().int().min(0).max(MAX_CYCLE_SESSIONS).nullish(),
   earlyDeloadWeekStart: z.string().nullish(),
   totalWeeks: z.number().int().min(0).max(MAX_TOTAL_WEEKS).nullish(),
+  // Left out keeps what is stored, so a copy of the app from before #5365 does not clear it. Null clears it.
+  blockWeeks: z.number().int().min(BLOCK_WEEKS_MIN).max(BLOCK_WEEKS_MAX).nullish(),
   trainingGoal: z.string().optional(),
   autoApplyPrescriptions: z.boolean().optional(),
 }).strict()

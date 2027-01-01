@@ -147,6 +147,14 @@ describe.skipIf(!canRun)('a year on an AI-planned program', () => {
     }
   }, 120_000 + SEEDS * 120_000)
 
+  it('holds the same rules on a chosen block of 8 weeks, and reaches its deload in it (#5365)', async () => {
+    // Too few days for the built-in windows to get there: 13 weeks come before their deload.
+    const result = await runSeed(env, FIRST, { days: 90, blockWeeks: 8 })
+    expect(result.violations.map(v => v.code)).toEqual([])
+    expect(result.counts['deload workouts'] ?? 0).toBeGreaterThan(0)
+    expect(hoisted.reached).toEqual([])
+  }, 240_000)
+
   // #5210. The issue's sequence: a deload for its one training week, then Build.
   it('ends a deload after its week when the plan that moved the program into it is still stored', async () => {
     const { planFromTheMove } = await import('./ai-plan-year/shortest')
