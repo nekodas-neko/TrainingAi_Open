@@ -134,6 +134,8 @@ export const programs = pgTable('programs', {
   earlyDeloadWeekStart:     date('early_deload_week_start', { mode: 'string' }),
   phaseSetId:               uuid('phase_set_id'),  // FK to phase_sets added after that table is defined
   totalWeeks:               integer('total_weeks'),
+  // #5365: training weeks in one block of an AI-planned program; null is automatic.
+  blockWeeks:               integer('block_weeks'),
   trainingGoal:             text('training_goal').notNull().default('strength'),
   // 'strength' | 'hypertrophy' | 'power' | 'endurance'
   autoApplyPrescriptions:   boolean('auto_apply_prescriptions').notNull().default(false),
