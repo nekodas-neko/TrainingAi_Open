@@ -6,6 +6,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.562.0",
+    date: "2027-01-01",
+    changes: [
+      "AI program builder: the phase structure you pick is now the one used. Before, your training goal's own structure replaced it.",
+      "Programs: changing a phase's length while building a program no longer drops the style set for your secondary lifts.",
+      "Automatic programs: the server can now hold a block length, such as 8 weeks, and splits the phases to fit. The Preview app gets the choice in the build after this release. Programs you already have do not change.",
+      "TrainingAi Preview, program builder: Muscle focus has Select all and Clear all. New Preview build.",
+      "TrainingAi Preview, friends: you can send a training program to a friend once they agree. It arrives switched off. New Preview build.",
+    ],
+  },
+  {
     version: "1.561.0",
     date: "2026-12-30",
     changes: [
