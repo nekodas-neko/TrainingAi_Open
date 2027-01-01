@@ -1,7 +1,10 @@
 // #4579 — the warm route's program deload read falls back to the type's own count when lost. That is unchanged and the
 // route answers a status, not figures, so there is nothing to mark: the answer is the healthy one and the loss is reported
 // once. Made-up account; every read is a stub; generation is replaced so no model is reachable.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+
+// The stored plan below is made on 9 December and expires a month later: the test runs inside that month.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T02:00:00Z') })
 
 const SESSION = '00000000-0000-4000-8000-000000004579'
 const reported = vi.hoisted(() => ({ calls: [] as unknown[][] }))
@@ -37,6 +40,7 @@ const warm = async () => {
 }
 
 describe('the warm route names a lost program deload read in the error log (#4579)', () => {
+  afterAll(() => { vi.useRealTimers() })
   beforeEach(() => { failing = false; reported.calls = []; resetLostReadReports() })
   it('healthy reports nothing; lost answers the same and reports once', async () => {
     const healthy = await warm()

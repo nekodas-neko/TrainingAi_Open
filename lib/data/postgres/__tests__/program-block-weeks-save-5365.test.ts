@@ -88,6 +88,14 @@ describe.skipIf(!canRun)('a program’s block length (#5365)', () => {
     expect(await stored()).toBe(8)
   })
 
+  it('is left alone on a program that is not AI-planned, which does not read it', async () => {
+    const id = await make({ blockWeeks: 8, phaseMode: 'manual' })
+    const { h, db, patchFor, change } = await coach()
+    expect((await h.preview(db, USER, patchFor(id))).consequences.map(c => c.text).join()).not.toContain('block length')
+    expect((await h.apply(db, USER, patchFor(id), [change])).ok).toBe(true)
+    expect(await stored()).toBe(8)
+  })
+
   it('chosen again after that change is not overwritten by its undo', async () => {
     const id = await make({ blockWeeks: 8 })
     const { h, db, patchFor, change } = await coach()

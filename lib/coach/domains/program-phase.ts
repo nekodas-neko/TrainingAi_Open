@@ -20,6 +20,11 @@ function setsCycleOfAutomatic(changes: CoachPatch['changes'], state: PhaseState)
   return mode === 'automatic' && changes.some(c => c.field === 'sessionsPerCycle')
 }
 
+/** Whether the program is AI-planned once the patch is applied, the only kind a block length is read for (#5365). */
+function blockLengthInUse(changes: CoachPatch['changes'], state: PhaseState): boolean {
+  return (changes.find(c => c.field === 'phaseMode')?.to ?? state.phaseMode) === 'ai_dynamic'
+}
+
 /** Key in `beforeState` holding the anchor this change wrote; never a column. */
 const ANCHOR_AFTER = '_anchorAfter'
 
@@ -178,7 +183,7 @@ export const programPhaseHandler: DomainHandler = {
       const from = await phaseSetName(db, userId, setChange.from as string | null)
       const to = await phaseSetName(db, userId, setChange.to as string | null)
       consequences.push({ kind: 'info', text: `Periodisation model ${from} → ${to}` })
-      if (state.blockWeeks != null && state.phaseMode === 'ai_dynamic') {
+      if (state.blockWeeks != null && blockLengthInUse(patch.changes, state)) {
         consequences.push({ kind: 'info', text: `Replaces your ${state.blockWeeks}-week block length with that model’s own phases` })
       }
     }
@@ -226,7 +231,8 @@ export const programPhaseHandler: DomainHandler = {
       const beforeState: Record<string, unknown> = {}
       for (const c of accepted) beforeState[c.field] = (state as unknown as Record<string, unknown>)[c.field] ?? null
 
-      if (setChange && state.blockWeeks != null) beforeState.blockWeeks = state.blockWeeks
+      const replacesLength = !!setChange && state.blockWeeks != null && blockLengthInUse(accepted, state)
+      if (replacesLength) beforeState.blockWeeks = state.blockWeeks
 
       // Through the app's own writer, so entering `automatic` anchors the cycle exactly as the program
       // screen does. Scoped by user inside it, like every write on this table.
@@ -236,8 +242,9 @@ export const programPhaseHandler: DomainHandler = {
       await updateProgramPhaseSettings(t, state.programId, userId, {
         phaseMode: mode,
         ...(cycleChange ? { sessionsPerCycle: cycleChange.to as number | null } : {}),
+        ...(setChange ? { phaseSetId: setChange.to as string | null } : {}),
         // #5365: a chosen block length comes before the phase set, so a new set would otherwise do nothing.
-        ...(setChange ? { phaseSetId: setChange.to as string | null, blockWeeks: null } : {}),
+        ...(replacesLength ? { blockWeeks: null } : {}),
       })
       // The template route's rule: a different phase set on an automatic program changes the block
       // length, so the old anchor puts the person at the wrong point in the new cycle.
