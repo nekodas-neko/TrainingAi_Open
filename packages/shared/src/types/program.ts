@@ -209,6 +209,8 @@ export interface Program {
   sessionsPerCycle?: number
   earlyDeloadWeekStart?: string
   totalWeeks?: number
+  /** #5365: training weeks in one block of an AI-planned program. Absent is automatic; null saves that. */
+  blockWeeks?: number | null
   trainingGoal: string
   autoApplyPrescriptions: boolean
 }

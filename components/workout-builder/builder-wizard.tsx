@@ -33,6 +33,8 @@ const MUSCLE_GROUPS = [
   'Quads', 'Hamstrings', 'Glutes', 'Calves', 'Core',
 ]
 
+/** The choice is kept since #5366, so the one marked first is the general one, not the return from time off. */
+const DEFAULT_PHASE_STRUCTURE = 'Phase-Based Progression'
 const PHASE_STRUCTURES = [
   { name: 'Baselining',              description: '8 weeks to re-establish your 1RMs after time off',                            recommendedWeeks: 8  },
   { name: 'Phase-Based Progression', description: '4 weeks Build → 3 weeks strength → 2 weeks Peak → 1 week Deload',     recommendedWeeks: 11 },
@@ -495,7 +497,7 @@ export default function BuilderWizard({ onClose, onSaved, registerCloseGuard, us
                   onClick={() => setInputs(prev => ({
                     ...prev,
                     progressionMode: opt.value,
-                    phaseStructureName: opt.value === 'linear' ? 'Linear Progression' : opt.value === 'ai' ? 'AI Dynamic' : (PHASE_STRUCTURES.find(ps => ps.name === prev.phaseStructureName) ? prev.phaseStructureName : PHASE_STRUCTURES[0].name),
+                    phaseStructureName: opt.value === 'linear' ? 'Linear Progression' : opt.value === 'ai' ? 'AI Dynamic' : (PHASE_STRUCTURES.find(ps => ps.name === prev.phaseStructureName) ? prev.phaseStructureName : DEFAULT_PHASE_STRUCTURE),
                     totalWeeks: (opt.value === 'linear' || opt.value === 'ai') ? 12 : (PHASE_STRUCTURES.find(ps => ps.name === prev.phaseStructureName)?.recommendedWeeks ?? 11),
                   }))}
                   className={cn(
