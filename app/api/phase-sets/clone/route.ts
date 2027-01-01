@@ -42,11 +42,12 @@ export async function POST(req: NextRequest) {
     durationCycles: body.overrides[p.position] ?? p.durationCycles,
     phaseType:      p.phaseType,
     primaryStyleId: p.primaryStyleId,
+    secondaryStyleId: p.secondaryStyleId,
   }))
 
   if (body.includeBaseline) {
     clonedPhases = [
-      { position: 0, name: 'Baseline', durationCycles: 1, phaseType: 'baseline', primaryStyleId: undefined },
+      { position: 0, name: 'Baseline', durationCycles: 1, phaseType: 'baseline', primaryStyleId: undefined, secondaryStyleId: undefined },
       ...clonedPhases,
     ]
   }

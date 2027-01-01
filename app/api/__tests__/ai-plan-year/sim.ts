@@ -149,7 +149,7 @@ interface Upload {
   due: number
 }
 
-export interface SimOptions { days?: number; trace?: boolean }
+export interface SimOptions { days?: number; trace?: boolean; blockWeeks?: number }
 
 export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Promise<RunResult> {
   const r = rng(seed)
@@ -215,7 +215,7 @@ export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Pr
     })
     const saved = await repo.saveProgram(userId, {
       id: '', userId, name: 'Made-up plan', isActive: true, createdAt: new Date(clock), updatedAt: new Date(clock),
-      totalWeeks: 52, trainingGoal: goal,
+      totalWeeks: 52, trainingGoal: goal, ...(opts.blockWeeks ? { blockWeeks: opts.blockWeeks } : {}),
       sessions: types.map(t => ({ ...t, exercises: t.exercises.map(e => ({ ...e, styleId: style.id })) })),
     } as never)
     await repo.updateProgramPhaseSettings(saved.id, userId, { phaseMode: 'ai_dynamic' })
