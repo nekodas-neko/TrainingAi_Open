@@ -18,6 +18,7 @@ const inputs = {
   progressionMode: 'phase' as const,
   phaseStructureName: 'Strength',
   totalWeeks: 12,
+  blockWeeks: null,
   scheduleType: 'weekly' as const,
   rotationRestAfterN: 3,
   // Tapped Friday, Monday, Wednesday.

@@ -22,6 +22,7 @@ import { PROGRAM_CHANGED_ELSEWHERE } from '../workouts/data/program-merge.ts';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { PROGRAM_WORDS, ProgramDraftSchema, programDraft, programPayload, type PressedSave } from './editor-model';
+import { blockLengthOptions } from './builder-model';
 import { ProgramSessionList } from './ProgramSessionList';
 import { scheduleModeLine } from './schedule-copy';
 import { ProgramPhaseRow } from './ProgramPhaseRow';
@@ -229,6 +230,17 @@ export function ProgramEditor({
                   'endurance',
                 ].map((goal) => ({ value: goal, label: capitalize(goal) }))}
                 onChange={(trainingGoal) => draft.setValue({ ...value, trainingGoal })}
+              />
+              <Picker
+                label="Block length"
+                value={String(value.blockWeeks ?? '')}
+                options={blockLengthOptions(value.blockWeeks).map(({ weeks, label }) => ({
+                  value: String(weeks ?? ''),
+                  label,
+                }))}
+                onChange={(weeks) =>
+                  draft.setValue({ ...value, blockWeeks: weeks ? Number(weeks) : null })
+                }
               />
               {/* No auto-apply switch: an AI-planned program applies every plan itself (#4088). */}
               {active && program?.phaseMode === 'ai_dynamic' && (
