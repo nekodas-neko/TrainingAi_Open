@@ -18,7 +18,9 @@
 // PURE: no I/O. The saved foods are passed in, already scoped to the signed-in user.
 
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
+import { macroKcal } from '../atwater'
 import { text } from '../food-item-identity'
+import { ATWATER_DEVIATION_LIMIT } from '../scan-totals'
 import { FDC_SR_LEGACY_ROWS } from './fdc-sr-legacy'
 import { isStateDependentFoodName } from './state-dependent'
 import type { FoodReferenceRow } from './types'
@@ -149,6 +151,18 @@ export function resolveIngredientDensity(name: string, ctx: ResolveContext = {})
   }
 }
 
+/**
+ * #5276. Whether the model repair would cut a saved food's calories to its macros, by either way the
+ * limit is measured (`settleAlcohol` has the two): a beer, or a label with no macros filled in. Only
+ * such a food is marked `statedEnergy`; any other counts and logs exactly as it did. The bundled table
+ * holds no drink, so its rows are not asked.
+ */
+function losesCaloriesToRepair(d: IngredientDensity): boolean {
+  const fromMacros = macroKcal({ proteinG: d.proteinPer100g, carbsG: d.carbsPer100g, fatG: d.fatPer100g })
+  return d.source === 'saved-food' && d.caloriesPer100g > 0
+    && Math.abs(d.caloriesPer100g - fromMacros) > ATWATER_DEVIATION_LIMIT * Math.min(d.caloriesPer100g, fromMacros)
+}
+
 export interface AppliedDensities {
   ingredients: NutritionIngredient[]
   /** How many ingredients took their numbers from code. */
@@ -169,7 +183,7 @@ export function applyReferenceDensities(
   const out = ingredients.map(ing => {
     const d = resolveIngredientDensity(ing.name, ctx)
     // Rebuilt rather than spread, so a stale `estimated` from an earlier pass cannot survive a match.
-    // `statedEnergy` goes too: this list is a model's, and it keeps the model repair (#5270).
+    // `statedEnergy` goes too: this list is a model's, and only code's own figures can bring it back.
     const { estimated: _stale, statedEnergy: _stated, ...rest } = ing
     if (!d) return { ...rest, estimated: true }
     matched++
@@ -179,9 +193,38 @@ export function applyReferenceDensities(
       proteinPer100g: d.proteinPer100g,
       carbsPer100g: d.carbsPer100g,
       fatPer100g: d.fatPer100g,
+      ...(losesCaloriesToRepair(d) ? { statedEnergy: true } : {}),
     }
   })
   return { ingredients: out, matched, total: ingredients.length }
+}
+
+/**
+ * #5276. A rewritten meal's ingredients, with the saved foods the change did not touch put back. The
+ * model returns the whole list again, so a saved beer it left alone came back with the model's figures
+ * and no mark. One whose name is still the same takes back the figures the meal held for it; its weight
+ * is the model's. Decided by name alone, never by what the model says it changed. Two held foods of one
+ * name with different figures are left as they came, as `resolveIngredientDensity` leaves them.
+ */
+export function keepHeldSavedFoods(
+  rewritten: readonly NutritionIngredient[],
+  held: readonly NutritionIngredient[],
+): NutritionIngredient[] {
+  return rewritten.map(ing => {
+    const same = held.filter(h => text(h.name) === text(ing.name))
+    const figures = (h: NutritionIngredient) =>
+      [h.caloriesPer100g, h.proteinPer100g, h.carbsPer100g, h.fatPer100g].join('|')
+    if (same.length === 0 || !same.every(h => h.statedEnergy && figures(h) === figures(same[0]))) return ing
+    const { estimated: _model, ...rest } = ing
+    return {
+      ...rest,
+      caloriesPer100g: same[0].caloriesPer100g,
+      proteinPer100g: same[0].proteinPer100g,
+      carbsPer100g: same[0].carbsPer100g,
+      fatPer100g: same[0].fatPer100g,
+      statedEnergy: true,
+    }
+  })
 }
 
 export type MatchConfidence = 'high' | 'medium' | 'low'

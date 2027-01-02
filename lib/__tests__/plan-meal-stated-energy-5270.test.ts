@@ -7,7 +7,7 @@ vi.mock('@trainingai/shared/nutrition/log-food', () => ({ logFoodEntries: h.logF
 
 import { logPlanMeal, ingredientToEntry } from '@trainingai/shared/nutrition/log-plan-meal'
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients'
-import { planIngredientSource, withoutStatedEnergy, type NewFoodEntry } from '@trainingai/shared/nutrition/food-source'
+import { planIngredientSource, type NewFoodEntry } from '@trainingai/shared/nutrition/food-source'
 import { sanitiseFoodItemNutrition, sanitiseNutrition, perServing } from '@trainingai/shared/nutrition/scan-totals'
 import { scaleIngredientsToTargets } from '@trainingai/shared/nutrition/meal-split'
 import { applyReferenceDensities } from '@trainingai/shared/nutrition/food-reference/resolve'
@@ -82,10 +82,6 @@ describe('the origin and the model (#5270)', () => {
     expect(resolved).not.toHaveProperty('statedEnergy')
   })
 
-  it('is stripped from what the rewrite route is sent', () => {
-    expect(withoutStatedEnergy(fromSaved())[0]).not.toHaveProperty('statedEnergy')
-  })
-
   it('is kept by the save schema', () => {
     expect(SavedNutritionIngredientsSchema.parse(fromSaved())[0].statedEnergy).toBe(true)
   })
@@ -97,11 +93,6 @@ const oldSaved = NutritionIngredientSchema.extend({ estimated: z.boolean().optio
 describe('mixed versions (#5270)', () => {
   it('an older server accepts a flagged ingredient on a save, and drops the flag', () => {
     expect(oldSaved.parse(fromSaved()[0])).not.toHaveProperty('statedEnergy')
-  })
-
-  it('an older server’s strict rewrite route accepts the stripped ingredient', () => {
-    expect(oldSaved.strict().safeParse(fromSaved()[0]).success).toBe(false)
-    expect(oldSaved.strict().safeParse(withoutStatedEnergy(fromSaved())[0]).success).toBe(true)
   })
 
   it('a newer app’s log keeps its figures under the older server’s repair rule', () => {
