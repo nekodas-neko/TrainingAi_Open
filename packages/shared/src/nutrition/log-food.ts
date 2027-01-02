@@ -9,6 +9,7 @@ import { DEFAULT_TZ } from '../date-utils'
 import {
   ingredientsToEntries, logsOneFoodPerIngredient, scannedFoodSource, type NewFoodEntry,
 } from './food-source'
+import { sanitiseFoodItemNutrition } from './scan-totals'
 
 export * from './food-source'
 
@@ -38,6 +39,23 @@ export function scanResultToEntries(result: NutritionScanResult, quantity: numbe
     source: scannedFoodSource(result, result.ingredients),
     quantityMultiplier: quantity,
   }]
+}
+
+/**
+ * #5332. A new food with the figures the server will store for it (`sanitiseFoodItemNutrition`), as
+ * `create-food-item.ts` does. Written as given, the phone showed a figure the server had replaced until
+ * the next pull. A food already in the library keeps its own.
+ */
+function asStored(entry: NewFoodEntry): NewFoodEntry {
+  if (entry.foodItemId) return entry
+  const { servingSizeG, calories, proteinG, carbsG, fatG, fiberG, sugarG, sodiumMg, satFatG } = entry
+  const r = sanitiseFoodItemNutrition(
+    { servingSizeG, calories, proteinG, carbsG, fatG, fiberG, sugarG, sodiumMg, satFatG }, entry.source,
+  )
+  return {
+    ...entry, servingSizeG: r.servingSizeG!, calories: r.calories!, proteinG: r.proteinG!, carbsG: r.carbsG!,
+    fatG: r.fatG!, fiberG: r.fiberG, sugarG: r.sugarG, sodiumMg: r.sodiumMg, satFatG: r.satFatG,
+  }
 }
 
 async function createFoodItem(entry: NewFoodEntry): Promise<string> {
@@ -134,13 +152,14 @@ function toWithItem(entry: NewFoodEntry, log: LogShape): FoodLogWithItem {
  * own name and the group is minted here.
  */
 export async function logFoodEntries(
-  entries: NewFoodEntry[],
+  given: NewFoodEntry[],
   date: string,
   mealTypeId: string,
   userId?: string,
   tz: string = DEFAULT_TZ,
   groupName?: string | null,
 ): Promise<FoodLogWithItem[]> {
+  const entries = given.map(asStored)
   const store = userId ? getLocalStore(userId) : null
   const now = new Date().toISOString()
   const optimistic: FoodLogWithItem[] = []

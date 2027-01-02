@@ -11,7 +11,6 @@ import { MealMacroBars, DayMacroTotals } from './meal-macro-bars'
 import { MealSourceBadge } from './meal-source-badge'
 import { libraryMealForSlot, usedSavedMealIds } from '@trainingai/shared/nutrition/library-swap'
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients'
-import { withoutStatedEnergy } from '@trainingai/shared/nutrition/food-source'
 import type { MealTypeWindow } from '@trainingai/shared/nutrition/library-match'
 import type { MealType, SavedMeal } from '@trainingai/shared/types/nutrition'
 import { useCachedValue } from '@/lib/hooks/use-cached-value'
@@ -76,7 +75,7 @@ export function MealPlanReviewStep({ draft, onDraftChange, saveToLibrary, onTogg
           avoidNames: variant.meals.map(m => m.name),
           ...(opts ? {
             instruction: opts.instruction,
-            currentMeal: { name: meal.name, ingredients: withoutStatedEnergy(meal.ingredients) },
+            currentMeal: { name: meal.name, ingredients: meal.ingredients },
           } : {}),
         }),
       })

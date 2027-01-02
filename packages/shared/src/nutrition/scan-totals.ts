@@ -72,7 +72,8 @@ export function sumIngredients(ingredients: NutritionIngredient[]): {
     : atwater
   const calories = statedKcal + checkedKcal
   return {
-    servingSizeG: Math.round(servingSizeG),
+    // #5354. A meal under 0.5 g is 1 g, never 0: a save reads 0 as missing and stores 100 g.
+    servingSizeG: servingSizeG > 0 ? Math.max(1, Math.round(servingSizeG)) : 0,
     calories: Math.round(calories),
     proteinG: Math.round(proteinG * 10) / 10,
     carbsG: Math.round(carbsG * 10) / 10,

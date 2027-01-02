@@ -8,7 +8,6 @@ import {
   VEG_STAPLES,
 } from '@trainingai/shared/nutrition/grocery-catalogue';
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients';
-import { withoutStatedEnergy } from '@trainingai/shared/nutrition/food-source';
 import { planMealTotals } from '@trainingai/shared/nutrition/food-source';
 import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit';
 import { heldIngredientsSchema, withWeight } from '../../nutrition/data/estimated-ingredient';
@@ -401,7 +400,7 @@ export function MealPlansSheet({
             timingRole: meal.timingRole,
             suggestedTime: meal.suggestedTime,
             ...(instruction
-              ? { instruction, currentMeal: { name: meal.name, ingredients: withoutStatedEnergy(meal.ingredients) } }
+              ? { instruction, currentMeal: { name: meal.name, ingredients: meal.ingredients } }
               : {}),
           }),
         );
@@ -1262,7 +1261,7 @@ export function MealPlansSheet({
                           ...(instruction.trim()
                             ? {
                                 instruction: instruction.trim(),
-                                currentMeal: { name: m.name, ingredients: withoutStatedEnergy(m.ingredients) },
+                                currentMeal: { name: m.name, ingredients: m.ingredients },
                               }
                             : { avoidNames: edit.plan.variants[0].meals.map((x) => x.name) }),
                         },
