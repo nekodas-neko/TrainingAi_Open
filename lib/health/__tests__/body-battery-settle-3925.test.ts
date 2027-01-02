@@ -371,6 +371,20 @@ describe.skipIf(!canRun)('settling finished Body Battery days (#3925)', () => {
       expect(await settle.settleBodyBatteryDays(repo, U)).toEqual([])
     })
 
+    it('makes no row from the made-up start of 50: a nap, or a readiness row with no score', async () => {
+      const napDay = daysAgo(2), noScore = daysAgo(3)
+      await seedDay(U, napDay)
+      await pool.query(
+        `INSERT INTO sleep_sessions (user_id, date, sleep_start, sleep_end, duration_hours) VALUES ($1, $2, $3, $4, 0.5)`,
+        [U, napDay, at(napDay, 14), at(napDay, 14.5)])
+      await seedDay(U, noScore)
+      await pool.query(`INSERT INTO oura_daily_derived (user_id, day, readiness_score) VALUES ($1, $2, NULL)`, [U, noScore])
+      expect(await due()).toEqual([napDay])
+      await settle.settleBodyBatteryDays(repo, U)
+      expect(await storedRow(U, napDay)).toBeUndefined()
+      expect((await whole(U, napDay)).anchorSource).toBe('default')
+    })
+
     it('leaves a day alone for an hour when its heart rate is all from the night', async () => {
       const day = daysAgo(2)
       await addHr(U, day, 1, 5, 50)
