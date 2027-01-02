@@ -14,7 +14,7 @@
  *   · **`phase-sets/clone` proves ownership by CONSTRUCTION**, not by a check. The source is found
  *     inside `listPhaseSets(userId)`, so someone else's phase set is simply not in the list and the
  *     answer is 404 — no branch to forget, and no id oracle either.
- *   · **The `overrides` map is keyed on the SOURCE position**, which stops being the cloned position
+ *   · **The `overrides` map is keyed on the place in the builder's list**, which stops being the cloned position
  *     the moment `includeBaseline` shifts everything by one. Reading the shifted position instead
  *     would silently apply each override to the wrong phase.
  *   · **The deload week is the user's today**, and the timezone is threaded to the repository as
@@ -164,20 +164,30 @@ describe('POST /api/phase-sets/clone', () => {
 
   it('applies each override to the phase it was keyed on, even once baseline shifts the positions', async () => {
     // **The case the whole route turns on.** `includeBaseline` shifts every cloned position by one,
-    // but the override map is keyed on the SOURCE position — so reading the shifted number would
+    // but the override map is keyed on the place in the builder's list (#5372), so reading the shifted number would
     // apply each override to its neighbour. Without the shift in play, both readings agree and the
     // rule goes untested, which is why this case sets `includeBaseline` and an override together.
-    await clone({ phaseSetId: SET, programName: 'x', includeBaseline: true, overrides: { 1: 9 } })
+    await clone({ phaseSetId: SET, programName: 'x', includeBaseline: true, overrides: { 0: 9 } })
     expect(createOwnedPhaseSetClone.mock.calls[0][3]).toEqual([
       { position: 0, name: 'Baseline',         durationCycles: 1, phaseType: 'baseline',         primaryStyleId: undefined },
-      // 9, not 4 — the override for source position 1, now sitting at position 2.
+      // 9, not 4 — the override for the first phase, now sitting at position 2.
       { position: 1 + 1, name: 'Accumulation', durationCycles: 9, phaseType: 'accumulation',     primaryStyleId: 's-1' },
       { position: 2 + 1, name: 'Intensification', durationCycles: 3, phaseType: 'intensification', primaryStyleId: 's-2' },
     ])
   })
 
+  it('numbers the lengths without Accessory, wherever the set keeps it (#5372)', async () => {
+    const phase = (position: number, name: string, phaseType: string) => ({ position, name, phaseType, durationCycles: 2 })
+    listPhaseSets.mockResolvedValue([sourceSet({
+      phases: [phase(0, 'Extras', 'accessory'), phase(1, 'Build', 'normal'), phase(2, 'More extras', 'accessory'), phase(3, 'Deload', 'deload')],
+    })])
+    await clone({ phaseSetId: SET, programName: 'x', overrides: { 0: 5, 1: 1 } })
+    const phases = createOwnedPhaseSetClone.mock.calls[0][3] as Row[]
+    expect(phases.map(p => [p.position, p.name, p.durationCycles])).toEqual([[0, 'Extras', 2], [1, 'Build', 5], [2, 'More extras', 2], [3, 'Deload', 1]])
+  })
+
   it('overrides without a baseline leave the positions alone', async () => {
-    await clone({ phaseSetId: SET, programName: 'x', overrides: { 2: 7 } })
+    await clone({ phaseSetId: SET, programName: 'x', overrides: { 1: 7 } })
     const phases = createOwnedPhaseSetClone.mock.calls[0][3] as Row[]
     expect(phases.map(p => [p.position, p.durationCycles])).toEqual([[1, 4], [2, 7]])
   })
