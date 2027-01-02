@@ -4,7 +4,8 @@
  * The live route stores today on each read, so a day that has ended holds whatever the app last read,
  * often a morning. Behind the readiness read (where the Activity score is finalised) and behind every
  * route that brings health data in, each finished day of the look-back is recomputed from the whole
- * day with the same step the owner's re-derive job runs, and again when data for it arrives later.
+ * day with the same step the owner's re-derive job runs, and again when data for it arrives later. A day
+ * nobody opened the app on has no row; it gets its first one here (#5358).
  * `listBodyBatteryDaysToSettle` says which days are due, from `computed_at`, and in what order.
  *
  * Every pass ends the day at midnight in the person's STORED timezone, never a caller's: two zones
@@ -24,7 +25,8 @@ export const BODY_BATTERY_SETTLE_DAYS = ACTIVITY_FINALISE_DAYS
 export const BODY_BATTERY_SETTLE_PER_PASS = 3
 /** A settled day is worked out again at most this often, however often its inputs are re-stamped. */
 const RECHECK_AFTER_MS = 60 * 60_000
-/** A day that failed is left this long, so it is not retried on every read and cannot hold a slot. */
+/** A day that failed, or had nothing to store, is left this long, so it is not retried on every read and
+ *  cannot hold a slot. */
 const RETRY_AFTER_MS = 60 * 60_000
 
 const failedAt = new Map<string, number>()
@@ -44,12 +46,13 @@ export async function settleBodyBatteryDays(repo: WorkoutRepository, userId: str
   for (const date of due) {
     const key = `${userId}:${date}`
     try {
-      const [stored] = await repo.getBodyBatteryHistory(userId, date, date)
-      if (!stored) continue
+      const [stored = null] = await repo.getBodyBatteryHistory(userId, date, date)
       const { action, degraded } = await rescoreStoredBodyBatteryDay({ repo, userId, tz, date, stored, dryRun: false })
       if (action === 'lost-read') {
         failedAt.set(key, Date.now())
         reportWithheldOnce(userId, date, 'body-battery', degraded!)
+      } else if (action === 'nothing-to-store') {
+        failedAt.set(key, Date.now())
       } else {
         failedAt.delete(key)
       }

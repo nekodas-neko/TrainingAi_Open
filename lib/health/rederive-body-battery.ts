@@ -108,7 +108,7 @@ async function buildReport(input: RederiveBodyBatteryInput, start: string, end: 
       }
       days.push({
         date: d,
-        action,
+        action: action === 'nothing-to-store' ? 'no-row' : action, // only a day with no row; those are skipped above
         stored: { endValue: stored.endValue, modelVersion: stored.modelVersion },
         recomputed: {
           endValue: snapshot.endValue, charged: snapshot.totalCharged,

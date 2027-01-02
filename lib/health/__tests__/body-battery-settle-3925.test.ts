@@ -85,7 +85,7 @@ describe.skipIf(!canRun)('settling finished Body Battery days (#3925)', () => {
 
   async function clear() {
     const ids = USERS.map(u => u[0])
-    for (const t of ['body_battery_daily', 'oura_heartrate', 'workout_sessions', 'sleep_sessions', 'body_metrics']) {
+    for (const t of ['body_battery_daily', 'oura_daily_derived', 'oura_heartrate', 'workout_sessions', 'sleep_sessions', 'body_metrics']) {
       await pool.query(`DELETE FROM ${t} WHERE user_id = ANY($1::uuid[])`, [ids])
     }
   }
@@ -330,6 +330,95 @@ describe.skipIf(!canRun)('settling finished Body Battery days (#3925)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe('a day the app was never opened on (#5358)', () => {
+    const addNight = (date: string) => pool.query(
+      `INSERT INTO sleep_sessions (user_id, date, sleep_start, sleep_end, duration_hours, deep_sleep_hours, rem_sleep_hours, light_sleep_hours, efficiency)
+       VALUES ($1, $2, $3, $4, 7, 1.3, 1.5, 4.2, 90)`, [U, date, at(date, -1), at(date, 6)])
+    const addReadiness = (date: string, score: number) => pool.query(
+      `INSERT INTO oura_daily_derived (user_id, day, readiness_score) VALUES ($1, $2, $3)`, [U, date, score])
+    const due = () => repo.listBodyBatteryDaysToSettle(U, TZ, daysAgo(7), daysAgo(0), new Date())
+
+    it('gets its row from the whole day, starting from its readiness, and is then settled', async () => {
+      const day = daysAgo(2)
+      await seedDay(U, day)
+      await addReadiness(day, 71)
+      expect(await settle.settleBodyBatteryDays(repo, U)).toEqual([day])
+      const row = await storedRow(U, day)
+      expect(row).toMatchObject({ anchor: 71, anchorSource: 'readiness' })
+      expect(row!.hrSampleCount).toBeGreaterThan(0)
+      expect(row).toEqual(await whole(U, day))
+      expect(await settle.settleBodyBatteryDays(repo, U)).toEqual([])
+    })
+
+    it('starts from the night when there is no readiness', async () => {
+      const day = daysAgo(2)
+      await seedDay(U, day)
+      await addNight(day)
+      await settle.settleBodyBatteryDays(repo, U)
+      expect(await storedRow(U, day)).toMatchObject({ anchorSource: 'sleep' })
+    })
+
+    it('stays without a row when there is no heart rate, or nothing to start from', async () => {
+      await addNight(daysAgo(2))          // a night only
+      await seedDay(U, daysAgo(3))        // heart rate only
+      await addReadiness(daysAgo(4), 60)  // a score only
+      await seedDay(U, daysAgo(5))        // heart rate and a deleted night
+      await addNight(daysAgo(5))
+      await pool.query(`UPDATE sleep_sessions SET deleted_at = now() WHERE user_id = $1 AND date = $2`, [U, daysAgo(5)])
+      expect(await due()).toEqual([])
+      expect(await settle.settleBodyBatteryDays(repo, U)).toEqual([])
+    })
+
+    it('makes no row from the made-up start of 50: a nap, or a readiness row with no score', async () => {
+      const napDay = daysAgo(2), noScore = daysAgo(3)
+      await seedDay(U, napDay)
+      await pool.query(
+        `INSERT INTO sleep_sessions (user_id, date, sleep_start, sleep_end, duration_hours) VALUES ($1, $2, $3, $4, 0.5)`,
+        [U, napDay, at(napDay, 14), at(napDay, 14.5)])
+      await seedDay(U, noScore)
+      await pool.query(`INSERT INTO oura_daily_derived (user_id, day, readiness_score) VALUES ($1, $2, NULL)`, [U, noScore])
+      expect(await due()).toEqual([napDay])
+      await settle.settleBodyBatteryDays(repo, U)
+      expect(await storedRow(U, napDay)).toBeUndefined()
+      expect((await whole(U, napDay)).anchorSource).toBe('default')
+    })
+
+    it('leaves a day alone for an hour when its heart rate is all from the night', async () => {
+      const day = daysAgo(2)
+      await addHr(U, day, 1, 5, 50)
+      await addNight(day)
+      expect(await settle.settleBodyBatteryDays(repo, U)).toEqual([day])
+      expect(await storedRow(U, day)).toBeUndefined()
+      expect(await settle.settleBodyBatteryDays(repo, U)).toEqual([])
+      expect(await later(() => settle.settleBodyBatteryDays(repo, U))).toEqual([day])
+    })
+
+    it('leaves today, other people and days before the look-back alone', async () => {
+      for (const d of [daysAgo(0), daysAgo(8)]) { await seedDay(U, d); await addReadiness(d, 70) }
+      await seedDay(JOB, daysAgo(2))
+      await pool.query(`INSERT INTO oura_daily_derived (user_id, day, readiness_score) VALUES ($1, $2, 70)`, [JOB, daysAgo(2)])
+      expect(await settle.settleBodyBatteryDays(repo, U)).toEqual([])
+      expect(await storedRow(JOB, daysAgo(2))).toBeUndefined()
+    })
+
+    it('stores nothing when the recompute lost a read', async () => {
+      const day = daysAgo(2)
+      await seedDay(U, day)
+      await addReadiness(day, 70)
+      const broken = withMethod('getUserGoals', () => Promise.reject(new Error('made up')))
+      expect(await settle.settleBodyBatteryDays(broken, U)).toEqual([day])
+      expect(await storedRow(U, day)).toBeUndefined()
+    })
+
+    it('takes its place among the days never settled, newest first, three at a time', async () => {
+      for (const n of [1, 2, 3, 4]) { await seedDay(U, daysAgo(n)); await addReadiness(daysAgo(n), 70) }
+      await storeAsReadAt(U, daysAgo(2), 9)
+      expect(await due()).toEqual([1, 2, 3, 4].map(n => daysAgo(n)))
+      expect(await settle.settleBodyBatteryDays(repo, U)).toEqual([1, 2, 3].map(n => daysAgo(n)))
+      expect(await settle.settleBodyBatteryDays(repo, U)).toEqual([daysAgo(4)])
+    })
   })
 
   it('takes never-settled days first, then the least recently worked out', async () => {
