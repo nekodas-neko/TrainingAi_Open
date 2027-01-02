@@ -136,6 +136,8 @@ export const programs = pgTable('programs', {
   totalWeeks:               integer('total_weeks'),
   // #5365: training weeks in one block of an AI-planned program; null is automatic.
   blockWeeks:               integer('block_weeks'),
+  // #5320: when a block was last started by hand; null is never.
+  blockStartedAt:           timestamp('block_started_at', { withTimezone: true }),
   trainingGoal:             text('training_goal').notNull().default('strength'),
   // 'strength' | 'hypertrophy' | 'power' | 'endurance'
   autoApplyPrescriptions:   boolean('auto_apply_prescriptions').notNull().default(false),
