@@ -3221,61 +3221,6 @@ export async function getSetHrStatsSince(db: Db, userId: string, since: Date, li
   return rows.map(toSetHrStatsRow)
 }
 
-/** Every stored per-set row's HRR60 inputs — the work-list for the `hrr1_bpm` backfill (#2457),
- *  grouped by session by the caller so each session's HR window is fetched once. Oldest first.
- *  `setEndMs` is the set log's current `set_end_ms` (#3238), so the backfill anchors as the writer does. */
-export async function listSetHrStatsForHrr1Backfill(db: Db, userId: string) {
-  return db
-    .select({
-      setLogId: s.setHrStats.setLogId, workoutSessionId: s.setHrStats.workoutSessionId,
-      loggedAt: s.setHrStats.loggedAt, setEndMs: s.setLogs.setEndMs, hrr1Bpm: s.setHrStats.hrr1Bpm, restAdequate: s.setHrStats.restAdequate,
-      drop30s: s.setHrStats.drop30s, drop60s: s.setHrStats.drop60s, drop90s: s.setHrStats.drop90s, drop120s: s.setHrStats.drop120s,
-    })
-    .from(s.setHrStats)
-    .innerJoin(s.setLogs, eq(s.setHrStats.setLogId, s.setLogs.id))
-    // #3822: a deleted set is never read again, so re-measuring it is wasted work. No path restores one.
-    .where(and(eq(s.setHrStats.userId, userId), setHrStatsIsLive))
-    .orderBy(asc(s.setHrStats.loggedAt), asc(s.setHrStats.setLogId))
-}
-
-/**
- * Write re-measured `hrr1_bpm` / `rest_adequate` and the drop curve onto stored rows (#2457, #2601),
- * null included — a direct
- * SET, not the COALESCE upsert, because clearing a stale verdict is the purpose. One transaction:
- * every row is matched on its id AND the caller's user, and if the number of rows written differs
- * from the number asked for, the whole write rolls back and this throws. Returns the count written.
- */
-export type SetHrr1Write = {
-  setLogId: string; hrr1Bpm: number | null; restAdequate: boolean | null
-  drop30s: number | null; drop60s: number | null; drop90s: number | null; drop120s: number | null
-}
-
-export async function writeSetHrr1(
-  db: Db, userId: string,
-  updates: readonly SetHrr1Write[],
-): Promise<number> {
-  if (!updates.length) return 0
-  return db.transaction(async tx => {
-    await lockAccountRow(tx as never, userId) // #5124
-    let written = 0
-    for (const u of updates) {
-      const res = await tx.update(s.setHrStats)
-        .set({
-          hrr1Bpm: u.hrr1Bpm, restAdequate: u.restAdequate,
-          // #2601: the drop curve under the same dense rule, null included.
-          drop30s: u.drop30s, drop60s: u.drop60s, drop90s: u.drop90s, drop120s: u.drop120s,
-        })
-        .where(and(eq(s.setHrStats.setLogId, u.setLogId), eq(s.setHrStats.userId, userId)))
-        .returning({ id: s.setHrStats.setLogId })
-      written += res.length
-    }
-    if (written !== updates.length) {
-      throw new Error(`writeSetHrr1: wrote ${written} rows, expected ${updates.length}; rolled back`)
-    }
-    return written
-  })
-}
-
 /** Completed sessions (inside retention) that have logged sets but no *usable* per-set snapshot yet
  *  — the set-stats backfill work-list, oldest-first (drains the ones nearest the 180d prune edge
  *  first).

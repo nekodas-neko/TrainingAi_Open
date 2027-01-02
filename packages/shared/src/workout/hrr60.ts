@@ -1,6 +1,6 @@
 // HRR60 — the heart-rate drop in the 60 s after a set, measured only where the series can see it.
 // The one implementation behind `set_hr_stats.hrr1_bpm` (#2457, step 1 of #2299 v2), used by the
-// per-set writer (`computeSetHrStats`) and the historical backfill alike.
+// per-set writer (`computeSetHrStats`).
 //
 // The rule the owner signed (#2299 v2, 2026-10-06): a value exists only when BOTH anchors — the
 // set's end and end + 60 s — have a reading within 3 s, and no gap longer than 5 s lies between
@@ -43,8 +43,7 @@ function nearestWithin(sorted: SourcedReading[], targetMs: number, tolMs: number
 }
 
 /** The instant a set's rest is measured from: the timed set end, else the time it was logged. The ONE
- *  anchor — the live writer (`computeSetHrStats`) and the `backfill-set-hrr1` job both read it, so a
- *  timed set cannot get one HRR60 from the writer and another from the backfill (#3238). */
+ *  anchor, so a timed set is measured from its end and not from when it was logged (#3238). */
 export function setRestAnchorMs(setEndMs: number | null | undefined, loggedAt: Date | null | undefined): number | null {
   return setEndMs ?? loggedAt?.getTime() ?? null
 }

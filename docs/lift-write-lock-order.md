@@ -65,7 +65,7 @@ moods, records, meals and food, friendships, activities, the derived ring days, 
 plans, and the rest. A writer can cycle with it when it holds one of those rows and then needs either the
 `users` row (any insert of a foreign key to it) or a row the cascade has already passed.
 
-**The rule: a multi-statement account write takes `lockAccountRow` (or `lockAccountRowOn` on a raw client)
+**The rule: a multi-statement account write takes `lockAccountRow`
 before its first row.** `FOR KEY SHARE` conflicts only with a deletion, a key change and `FOR UPDATE` on that
 row (the preference save), so two writers never wait for each other on it. The answer it returns is ignored: a
 write that loses to a deletion goes on and ends as it did before. It waits at most `lockWait`; a miss is
@@ -93,10 +93,9 @@ cycle: they had no row the cascade could meet. Test a new writer against a fille
 | `saveThreadState` (existing thread), `saveThreadDelta` | account → thread → messages | cycle |
 | `applyHealthConnectBatch`, `applyAppleHealthBatch`, `rebuildHealthConnect`, `rebuildAppleHealth` (the rebuilds under the Oura sleep-write user lock, taken first, as the Oura ingest takes it, #5235) | projection lock → account → records | cycle |
 | `createNativeRefreshToken`, rotate, regrant | token family lock → account → token rows | cycle. The family lock stays first, as in `setAccountActive` |
-| `upsertOuraCloudSleepPeriods`, `writeSetHrr1`, `replaceOuraDailySummary`, `replaceDaytimeStressBuckets` | account → ring rows | cycle |
+| `upsertOuraCloudSleepPeriods`, `replaceOuraDailySummary`, `replaceDaytimeStressBuckets` | account → ring rows | cycle |
 | `upsertBodyMetrics` with steps (#5238) | account → day rows, written twice | cycle. It stops when the account is gone |
 | `deleteExerciseLogWithRepo` | account → log, sets, records | cycle |
-| `applyOneRmRewrite` (styleless 1RM rewrite) | account → logs, sets | cycle |
 | `mergeLookAlikeFoods` (`applyGroup`) | account → foods, logs, saved meals | cycle |
 | `setPartialNight` | one locking statement | no cycle: nothing is held while it waits |
 | `deleteManualSleepNight` | sleep row → derived day | no cycle: the cascade's own order |
@@ -118,7 +117,7 @@ cycle: they had no row the cascade could meet. Test a new writer against a fille
 | `requestTrainee` | one insert naming both users, or one row | no cycle |
 | `skipSupersededExerciseLogPush`, `editExerciseLog`, `deleteWorkoutSession`, `saveProgressionStyle` | workout or style rows | no cycle reproduced |
 | `linkIdentity`, `linkOAuthAccount`, `upsertUser`, `updateUserPassword`, `endSignInsBefore`, `createAssistantKey`, `setAccountActive`, `switchOff`, `setUserAdmin` | the `users` row or a token family lock first | no cycle |
-| `insertOuraCloudBatteryReadings`, `recomputeHrr1Best`, `addMissingDaytimeStressBuckets` | one table, or inserts only | no cycle |
+| `insertOuraCloudBatteryReadings`, `addMissingDaytimeStressBuckets` | one table, or inserts only | no cycle |
 | Coach apply, Undo, weekly check-in, injuries | as in the table above | already take the account first (#4435) |
 | `scripts` one-off history clean (#3802) | workouts first | not run: a fixed list of ids on one account, and the cascade queues behind it at `workout_sessions` |
 

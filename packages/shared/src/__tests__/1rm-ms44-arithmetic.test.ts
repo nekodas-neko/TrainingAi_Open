@@ -12,7 +12,6 @@ import {
   amrapScaleFactor, withPrescribedBars, bodyweightRepMax, repMaxFromAmrapOneRm, runningEstimate1RM,
   type RMStyleSet,
 } from '../1rm'
-import { planStylelessOneRmRederive, medianStylelessMovePct } from '../workout/styleless-one-rm-rederive'
 
 const baseline: Record<string, number> = JSON.parse(
   readFileSync(join(__dirname, '__fixtures__', '1rm-main-baseline.json'), 'utf8'),
@@ -253,32 +252,5 @@ describe('days moved on a synthetic history (every point is a main-pinned grid v
       styleless: stylelessMoves.length,
       bodyweight: moved.length - styledMoves.length - stylelessMoves.length,
     }).toEqual({ logsMoved: 14, daysMoved: 14, styled: 10, styleless: 3, bodyweight: 1 })
-  })
-})
-
-describe('issue 2357: the styleless re-derive plan', () => {
-  const log = (id: string, est: number, sets: [number, number][]) => ({
-    exerciseLogId: id, exerciseName: 'Curl', loggedAt: new Date('2026-09-10T00:00:00Z'), estimated1rm: est, target80: est * 0.8,
-    sets: sets.map(([w, r], i) => ({ setLogId: `${id}-${i}`, weightKg: w, reps: r, intensityPct: null })),
-  })
-  it('raises a discounted log to the undiscounted value, with target and intensities', () => {
-    const plan = planStylelessOneRmRederive([log('a', 39.5, [[32.5, 8], [32.5, 8]])])
-    expect(plan.changes).toHaveLength(1)
-    expect(plan.changes[0].after).toEqual({ estimated1rm: 40.75, target80: 32.5 })
-    expect(plan.changes[0].sets.map(s => s.intensityPct)).toEqual([79.8, 79.8])
-    expect(medianStylelessMovePct(plan.changes)).toBe(3.2)
-  })
-  it('is upward only: a lower re-derive is reported and never planned', () => {
-    const plan = planStylelessOneRmRederive([log('b', 90, [[50, 5]])])
-    expect(plan.changes).toEqual([])
-    expect(plan.wouldLower).toEqual([expect.objectContaining({ exerciseLogId: 'b', stored: 90, rederived: 57.25 })])
-  })
-  it('is idempotent: a re-derived log is unchanged on the next pass', () => {
-    const first = planStylelessOneRmRederive([log('a', 39.5, [[32.5, 8]])])
-    const second = planStylelessOneRmRederive([log('a', first.changes[0].after.estimated1rm, [[32.5, 8]])])
-    expect(second).toEqual({ changes: [], unchanged: 1, wouldLower: [] })
-  })
-  it('a log with no live sets is left alone', () => {
-    expect(planStylelessOneRmRederive([log('c', 50, [])]).unchanged).toBe(1)
   })
 })
