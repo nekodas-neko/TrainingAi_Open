@@ -53,7 +53,7 @@ export const PhaseSetWriteBody = z.object({
 export const PhaseSetCloneBody = z.object({
   phaseSetId: z.string().uuid(),
   programName: z.string().trim().min(1).max(MAX_PHASE_NAME_CHARS),
-  // position → durationCycles. JSON object keys are strings, so the key is validated as digits
+  // Place in the builder's list (`builderPhases`) → durationCycles. JSON object keys are strings, so the key is validated as digits
   // rather than as a number.
   overrides: z.record(z.string().regex(/^\d+$/), z.number().int().min(0).max(MAX_DURATION_CYCLES)).default({}),
   includeBaseline: z.boolean().optional(),

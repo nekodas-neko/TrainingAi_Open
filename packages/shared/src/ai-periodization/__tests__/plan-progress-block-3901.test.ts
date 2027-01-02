@@ -379,6 +379,13 @@ describe('the block after a break (#5136)', () => {
     expect(lines).toEqual(['Prescribed reps hit: 100%.'])
   })
 
+  it('an unfinished workout that ran past midnight is from before the break with all its sets (#5327)', async () => {
+    const pastMidnight = { ...missed('2026-06-02'), loggedAt: at('2026-06-03T00:10:00') }
+    expect(await blockOn('2026-06-16', [pastMidnight], [], ['2026-06-02'])).toEqual(nothing)
+    const lines = await blockOn('2026-06-18', [pastMidnight, full('2026-06-16')], ['2026-06-16'], ['2026-06-02'])
+    expect(lines).toEqual(['Prescribed reps hit: 100%.'])
+  })
+
   it('one with logged sets ends a break, one only opened does not (#5315)', async () => {
     const logs = [missed('2026-06-02'), full('2026-06-09')]
     expect(await blockOn('2026-06-18', logs, ['2026-06-02'], ['2026-06-09'])).toEqual(both('70%'))

@@ -29,6 +29,7 @@ import {
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { logError } from '@/lib/observability/log-error'
+import { builderPhases } from '@trainingai/shared/workout/builder-phases'
 
 // #4630: `equipment` and `musclesToFocus` hold short labels ("barbell", "Upper chest"), so each item is
 // capped at `MAX_LABEL_CHARS` and each list at `MAX_LABELS`, far above anything the builder sends. The
@@ -415,9 +416,7 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
       phaseStructureName: inputs.progressionMode === 'linear' ? 'Linear Progression' : inputs.progressionMode === 'ai' ? 'AI Dynamic' : phaseSet!.name,
       phaseSetId: inputs.progressionMode === 'phase' ? phaseSet!.id : '',
       phases: inputs.progressionMode === 'phase'
-        ? phaseSet!.phases
-            .filter(p => p.phaseType !== 'accessory')
-            .sort((a, b) => a.position - b.position)
+        ? builderPhases(phaseSet!.phases)
             .map(p => ({
               name: p.name,
               durationCycles: p.durationCycles,

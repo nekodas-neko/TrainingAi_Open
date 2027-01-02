@@ -30,8 +30,23 @@ test('a lost phase-clone response is recovered before the queued program save', 
         position: 0,
         primaryStyleId: id(71),
       },
+      {
+        name: 'Deload',
+        phaseType: 'deload',
+        durationCycles: 1,
+        position: 2,
+        primaryStyleId: null,
+      },
     ],
   };
+  // #5372: Accessory sits between them, and the lengths are numbered without it.
+  phase.phases.splice(1, 0, {
+    name: 'Extras',
+    phaseType: 'accessory',
+    durationCycles: 2,
+    position: 1,
+    primaryStyleId: null,
+  });
   const phases: unknown[] = [phase];
   let saved: SavedProgram | null = null;
   const connection = {
@@ -58,7 +73,9 @@ test('a lost phase-clone response is recovered before the queued program save', 
               position: 0,
               primaryStyleId: null,
             },
-            { ...phase.phases[0], position: 1 },
+            { ...phase.phases[0], position: 1, durationCycles: 5 },
+            { ...phase.phases[1], position: 2 },
+            { ...phase.phases[2], position: 3, durationCycles: 3 },
           ],
         });
         throw new Error('response lost');
@@ -83,7 +100,7 @@ test('a lost phase-clone response is recovered before the queued program save', 
         phaseSetId: id(70),
         programName: 'Saved plan',
         includeBaseline: true,
-        overrides: {},
+        overrides: { 0: 5, 1: 3 },
       },
     },
   );
