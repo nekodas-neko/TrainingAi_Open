@@ -119,9 +119,11 @@ export async function markBodyBatterySettled(db: Db, userId: string, date: strin
 const INPUT_COMMIT_MARGIN_MINUTES = 2
 
 /**
- * #3925: the stored days in `[from, before)` that are due, in the order to take them.
+ * #3925: the days in `[from, before)` that are due, in the order to take them.
  *
- * First those never settled (last worked out before the local day ended), newest first. Then settled
+ * First those never settled (last worked out before the local day ended), newest first. #5358: that
+ * includes a day with no row at all, because nobody opened a screen that stores one, when it has heart
+ * rate and something to start from (that day's readiness, or a sleep). Then settled
  * days, least recently worked out first: last worked out before `recheckBefore`, with heart rate, a
  * workout (a deletion included), a sleep, the day's body metrics, a logged activity or the source's
  * daily row written since. The order and `recheckBefore` matter because a routine health sync
@@ -132,7 +134,12 @@ export async function listBodyBatteryDaysToSettle(
 ): Promise<string[]> {
   const res = await db.execute<{ date: string }>(sql`
     SELECT d.date::text AS date
-    FROM body_battery_daily d
+    FROM (
+      SELECT ${userId}::uuid AS user_id, g.day::date AS date, b.id IS NULL AS missing,
+             COALESCE(b.computed_at, '-infinity'::timestamptz) AS computed_at
+      FROM generate_series(${from}::date::timestamp, ${before}::date::timestamp - interval '1 day', interval '1 day') g(day)
+      LEFT JOIN body_battery_daily b ON b.user_id = ${userId}::uuid AND b.date = g.day::date
+    ) d
     CROSS JOIN LATERAL (
       SELECT d.date::timestamp AT TIME ZONE ${tz}::text AS day_start,
              (d.date + 1)::timestamp AT TIME ZONE ${tz}::text AS day_end
@@ -151,8 +158,13 @@ export async function listBodyBatteryDaysToSettle(
         (SELECT max(od.synced_at) FROM oura_daily od WHERE od.user_id = d.user_id AND od.date = d.date)
       ) AS newest
     ) i
-    WHERE d.user_id = ${userId}
-      AND d.date >= ${from}::date AND d.date < ${before}::date
+    WHERE (NOT d.missing OR (
+        EXISTS (SELECT 1 FROM oura_heartrate h
+          WHERE h.user_id = d.user_id AND h.timestamp >= w.day_start AND h.timestamp < w.day_end)
+        AND (EXISTS (SELECT 1 FROM oura_daily_derived r
+              WHERE r.user_id = d.user_id AND r.day = d.date AND r.readiness_score IS NOT NULL)
+          OR EXISTS (SELECT 1 FROM sleep_sessions ss
+              WHERE ss.user_id = d.user_id AND ss.date = d.date AND ss.deleted_at IS NULL))))
       AND (d.computed_at < w.day_end
         OR (d.computed_at < ${recheckBefore.toISOString()}::timestamptz
           AND i.newest > d.computed_at - make_interval(mins => ${INPUT_COMMIT_MARGIN_MINUTES})))
