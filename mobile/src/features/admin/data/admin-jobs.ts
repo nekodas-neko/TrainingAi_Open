@@ -3,11 +3,11 @@ import { isCalendarDate } from '@trainingai/shared/date-utils';
 import { isDateInput } from './admin-content';
 
 /**
- * The data jobs still live after the owner's calls on #2862 (26 Oct): the four fix jobs (#2357,
- * #2760, the #2601 pair), the two re-scores that were left to a dry run first, and the derived-score
+ * The data jobs still live after the owner's calls on #2862 (26 Oct): the two re-scores that were left to a dry run first, and the derived-score
  * backfill (#2860 needs it). Not here, on purpose: the Body Battery re-derive (#2409), the stress
  * backfill (#2236), baseline phase tagging (#2460) and the temperature-baseline re-derive, which the
- * owner dropped; and the ring archive and Pack. The two HR snapshot backfills came in with a count
+ * owner dropped; the ring archive and Pack; and the four one-off fix jobs (#2357, #2760, the #2601
+ * pair), removed after they ran on production. The two HR snapshot backfills came in with a count
  * preview (#3882): they have no dry run, so their route answers a read-only GET count instead.
  */
 export type JobRange = 'none' | 'required' | 'optional';
@@ -33,46 +33,6 @@ export type AdminJob = {
 };
 
 export const adminJobs: readonly AdminJob[] = [
-  {
-    id: 'rederive-styleless-one-rm',
-    title: 'Re-derive styleless 1RMs',
-    issue: '#2357',
-    path: '/api/admin/rederive-styleless-one-rm',
-    range: 'none',
-    what: 'Styleless working sets lose the AMRAP discount. Raises each affected log’s stored 1RM, target 80% and set intensities. Upward only: a log that would go down is listed and left alone. Personal bests are not rewritten.',
-    expect: 'wouldWrite should be about 118 logs (about +3% each). A real run writes up to 500 per call; run again while remaining is above 0.',
-    movesPastScores: true,
-  },
-  {
-    id: 'reencode-bodyweight-one-rm',
-    title: 'Re-encode bodyweight 1RMs',
-    issue: '#2760',
-    path: '/api/admin/reencode-bodyweight-one-rm',
-    range: 'none',
-    what: 'Puts stored bodyweight 1RMs onto the smooth AMRAP discount. Upward only; personal bests are not rewritten.',
-    expect: 'wouldWrite should be about 25 of the 32 stored bodyweight values. Run it beside the styleless re-derive.',
-    movesPastScores: true,
-  },
-  {
-    id: 'backfill-set-hrr1',
-    title: 'Backfill set HRR1',
-    issue: '#2601',
-    path: '/api/admin/backfill-set-hrr1',
-    range: 'none',
-    what: 'Re-measures every stored set’s HRR1 from dense heart rate and rewrites its rest verdict, null included. Overwrites stored verdicts.',
-    expect: 'Read drop60sCleared against the 63 ring sets, and the verdict transitions. Run this one first, then Recompute best HRR1.',
-    movesPastScores: true,
-  },
-  {
-    id: 'recompute-hrr1-best',
-    title: 'Recompute best HRR1',
-    issue: '#2601',
-    path: '/api/admin/recompute-hrr1-best',
-    range: 'none',
-    what: 'Rewrites each workout’s best HRR1 as the highest of its sets’ HRR1, null where there is none.',
-    expect: 'toNull should be about 25 ring-only sessions. Run after Backfill set HRR1.',
-    movesPastScores: true,
-  },
   {
     id: 'backfill-heart-health',
     title: 'Re-score heart-health days',

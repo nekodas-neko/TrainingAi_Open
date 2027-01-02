@@ -214,7 +214,7 @@ describe('the list of older unwrapped write handlers', () => {
       files: Object.keys(list).length,
       handlers: lines.length,
       digest: createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16),
-    }).toEqual({ files: 156, handlers: 181, digest: 'caae92481b33f41d' })
+    }).toEqual({ files: 154, handlers: 179, digest: '0cbe53270b5af648' })
   })
 })
 

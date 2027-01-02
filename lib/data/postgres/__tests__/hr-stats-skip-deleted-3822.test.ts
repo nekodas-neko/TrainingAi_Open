@@ -62,7 +62,6 @@ describe.skipIf(!canRun)('#3822 HR snapshot readers skip deleted workouts, exerc
        VALUES ($1,$5,1,100,3), ($2,$5,2,100,3), ($3,$6,1,100,3), ($4,$7,1,100,3)`,
       [SL_LIVE, SL_DEAD, SL_UNDER_DEAD_EL, SL_UNDER_DEAD_WS, EL_LIVE, EL_DEAD, EL_IN_DEAD_WS])
 
-    // Distinct HRR60s so the session max shows which sets fed it.
     await repo.upsertSetHrStats(U, WS_LIVE, [
       mkRow(SL_LIVE, EL_LIVE, 1, 20), mkRow(SL_DEAD, EL_LIVE, 2, 50), mkRow(SL_UNDER_DEAD_EL, EL_DEAD, 1, 60),
     ])
@@ -105,10 +104,6 @@ describe.skipIf(!canRun)('#3822 HR snapshot readers skip deleted workouts, exerc
     for (const d of DEAD_SETS) expect(ids).not.toContain(d)
   })
 
-  it('listSetHrStatsForHrr1Backfill: the live set only', async () => {
-    expect((await repo.listSetHrStatsForHrr1Backfill(U)).map(r => r.setLogId)).toEqual([SL_LIVE])
-  })
-
   it('getWorkoutHrStats (recap): the live session reads, the deleted one is null', async () => {
     expect((await repo.getWorkoutHrStats(U, WS_LIVE))?.avgBpm).toBe(140)
     expect(await repo.getWorkoutHrStats(U, WS_DEAD)).toBeNull()
@@ -117,13 +112,5 @@ describe.skipIf(!canRun)('#3822 HR snapshot readers skip deleted workouts, exerc
   it('getAvgBpmBySession (workout calories): a deleted session has no average even when asked by id', async () => {
     const m = await repo.getAvgBpmBySession(U, [WS_LIVE, WS_DEAD])
     expect([...m.keys()]).toEqual([WS_LIVE])
-  })
-
-  it('recomputeHrr1Best: the live session best comes from its live set alone; the deleted session is not planned', async () => {
-    const { recomputeHrr1Best } = await import('@/lib/workout/recompute-hrr1-best')
-    const res = await recomputeHrr1Best({ userId: U, tz: 'Australia/Brisbane', dryRun: true })
-    if (!res.ok) throw new Error(res.error)
-    expect(res.report.sample.map(c => [c.workoutSessionId, c.before, c.after])).toEqual([[WS_LIVE, 60, 20]])
-    expect(res.report.summary.sessionsExamined).toBe(1)
   })
 })

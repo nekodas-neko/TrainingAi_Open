@@ -23,7 +23,8 @@ test('every job points at a route that exists and takes dryRun', () => {
 });
 
 test('jobs the owner retired on #2862 are not offered', () => {
-  const retired = ['rederive-body-battery', 'rederive-baselines', 'stress-backfill', 'baseline-phase-tag', 'app-load-report', 'vacuum', 'pack'];
+  const retired = ['rederive-body-battery', 'rederive-baselines', 'stress-backfill', 'baseline-phase-tag', 'app-load-report', 'vacuum', 'pack',
+    'backfill-set-hrr1', 'recompute-hrr1-best', 'rederive-styleless-one-rm', 'reencode-bodyweight-one-rm'];
   for (const job of adminJobs)
     for (const r of retired) assert.ok(!job.path.includes(r), `${job.path} / ${r}`);
 });

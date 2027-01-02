@@ -107,14 +107,6 @@ const accountRowOn = (client: PlainClient, userId: string) =>
   client.query(`SELECT id FROM users WHERE id = $1 FOR KEY SHARE`, [userId])
 
 /**
- * #5124: `lockAccountRow` for a transaction run with plain queries on a `pg` client. Same row, same lock
- * mode, same bound.
- */
-export async function lockAccountRowOn(client: PlainClient, userId: string): Promise<boolean> {
-  return withBoundedLockWaitOn(client, async () => (await accountRowOn(client, userId)).rows.length > 0)
-}
-
-/**
  * #5206: the account row, then one workout row `FOR UPDATE`, for the two writers that decide what a
  * workout is from its exercises: its finish and the delete of one of them. `FOR UPDATE` is the mode that
  * conflicts with the `FOR KEY SHARE` a set upload takes (`lockAccountThenWorkout`), so the three wait for

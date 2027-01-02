@@ -1,7 +1,6 @@
 // #2457 / #2299 v2: HRR60 exists only where the series is dense enough to see the minute after a set.
 import { describe, it, expect } from 'vitest'
 import { deriveHrr60, deriveHrrAt, personalHrr60Bar, restAdequateFromHrr60, withHrr60Recovery, setRestAnchorMs, HRR60_BAR_MIN_SETS } from '../hrr60'
-import { planHrr1Backfill, summariseHrr1Changes, measureHrr60 } from '../hrr1-backfill'
 import { computeSetHrStats, type RichSetMarker } from '../set-hr-stats'
 
 const END = 1_000_000
@@ -68,56 +67,6 @@ describe('restAdequateFromHrr60', () => {
   })
 })
 
-describe('planHrr1Backfill', () => {
-  const NO_DROPS = { drop30s: null, drop60s: null, drop90s: null, drop120s: null }
-  const row = (id: string, offsetMs: number, before: { hrr1Bpm: number | null; restAdequate: boolean | null; drop30s?: number | null; drop60s?: number | null }) =>
-    ({ setLogId: id, loggedAt: new Date(END + offsetMs), setEndMs: null, ...NO_DROPS, ...before })
-
-  it('fills a measurable row, clears a stale ring verdict, and leaves a settled row alone', () => {
-    const readings = [...strap(), at(600_000, 90, 'ble'), at(900_000, 85, 'ble')]
-    const changes = planHrr1Backfill([
-      row('strap', 0, { hrr1Bpm: null, restAdequate: false }),        // old rule said cross; dense says 60
-      row('ring', 600_000, { hrr1Bpm: null, restAdequate: false }),   // ring-only: verdict must clear
-      row('done', 0, { hrr1Bpm: 60, restAdequate: true }),            // already right
-      row('none', 2_000_000, { hrr1Bpm: null, restAdequate: null }),  // no series, nothing to change
-    ], readings)
-    expect(changes.map(c => [c.setLogId, c.after])).toEqual([
-      ['strap', { hrr1Bpm: 60, restAdequate: true, ...NO_DROPS }],
-      ['ring', { hrr1Bpm: null, restAdequate: null, ...NO_DROPS }],
-    ])
-    expect(summariseHrr1Changes(changes)).toEqual({
-      rowsChanged: 2, gainedHrr1: 1, drop60sCleared: 0,
-      verdictTransitions: { 'inadequate -> adequate': 1, 'inadequate -> none': 1 },
-    })
-  })
-
-  it('a row with no logged_at is re-measured as null', () => {
-    const changes = planHrr1Backfill([{ setLogId: 'x', loggedAt: null, setEndMs: null, hrr1Bpm: null, restAdequate: true, ...NO_DROPS }], strap())
-    expect(changes[0].after).toEqual({ hrr1Bpm: null, restAdequate: null, ...NO_DROPS })
-  })
-
-  // #2601: the stored drop curve goes through the same dense rule. A ring set's drop clears; a
-  // strap set's takes the dense value; an offset the row never had stays empty.
-  it('gates each stored drop on the dense rule, and keeps a null a null', () => {
-    const readings = [...strap(0, 60), at(600_000, 90, 'ble'), at(630_000, 90, 'ble'), at(660_000, 90, 'ble')]
-    const changes = planHrr1Backfill([
-      row('strap', 0, { hrr1Bpm: 60, restAdequate: true, drop30s: 28, drop60s: 59 }),
-      row('ring', 600_000, { hrr1Bpm: null, restAdequate: null, drop30s: 0, drop60s: 0 }),
-    ], readings)
-    expect(changes.map(c => [c.setLogId, c.after.drop30s, c.after.drop60s, c.after.drop90s])).toEqual([
-      ['strap', 30, 60, null],
-      ['ring', null, null, null],
-    ])
-    expect(summariseHrr1Changes(changes).drop60sCleared).toBe(1)
-  })
-
-  it('decides the verdict against the bar it is given', () => {
-    // HRR60 is 60 here; a bar of 61 makes it a cross.
-    const [c] = planHrr1Backfill([row('s', 0, { hrr1Bpm: 60, restAdequate: true })], strap(), () => 61)
-    expect(c.after.restAdequate).toBe(false)
-  })
-})
-
 describe('deriveHrrAt (#2601)', () => {
   it('is HRR60 at 60 s, and the same rule at any offset', () => {
     const s = strap(0, 120)
@@ -158,42 +107,28 @@ describe('withHrr60Recovery — the live recap (#2299 step 2)', () => {
   })
 })
 
-// #3238: the backfill and the live writer anchor a set's rest on the same instant.
-describe('backfill and live writer share the set-end anchor (#3238)', () => {
-  const NO_DROPS = { drop30s: null, drop60s: null, drop90s: null, drop120s: null }
+// #3238: the live writer anchors a set's rest on the timed set end.
+describe('the live writer anchors on the set end (#3238)', () => {
   const marker = (setEndMs: number | null, loggedAtMs: number): RichSetMarker => ({
     setLogId: 's', exerciseLogId: 'e', exerciseId: 'x', exerciseName: 'Squat', phaseType: 'peak', setNumber: 1,
     intensityPct: 80, plannedPct: 80, plannedReps: 5, restTakenSec: 90, plannedRestSec: 90,
     setStartMs: setEndMs == null ? null : setEndMs - 30_000, setEndMs, loggedAt: new Date(loggedAtMs),
   })
   const live = (m: RichSetMarker) => computeSetHrStats(strap(), [m], { maxHr: 190, restingHr: 60 })[0].hrr1Bpm
-  const backfill = (m: RichSetMarker) => {
-    const stored = { setLogId: m.setLogId, loggedAt: m.loggedAt, setEndMs: m.setEndMs, hrr1Bpm: null, restAdequate: null, ...NO_DROPS }
-    return { measured: measureHrr60(stored, strap()), planned: planHrr1Backfill([stored], strap())[0]?.after.hrr1Bpm ?? null }
-  }
 
-  it('timed set whose set_end_ms differs from logged_at: same hrr1_bpm from both', () => {
+  it('timed set whose set_end_ms differs from logged_at: measured from the set end', () => {
     const m = marker(END, END + 20_000) // the strap series is only dense from the real set end
     expect(live(m)).toBe(60)
-    expect(backfill(m)).toEqual({ measured: 60, planned: 60 })
   })
 
-  it('untimed set: both fall back to logged_at', () => {
+  it('untimed set: falls back to logged_at', () => {
     const m = marker(null, END)
     expect(live(m)).toBe(60)
-    expect(backfill(m)).toEqual({ measured: 60, planned: 60 })
   })
 
   it('setRestAnchorMs prefers the timed end, then logged_at, then null', () => {
     expect(setRestAnchorMs(5, new Date(9))).toBe(5)
     expect(setRestAnchorMs(null, new Date(9))).toBe(9)
     expect(setRestAnchorMs(undefined, null)).toBeNull()
-  })
-})
-
-describe('planHrr1Backfill with no readings', () => {
-  it('changes nothing: a missing series does not clear stored values', () => {
-    const stored = { setLogId: 'x', loggedAt: new Date(END), setEndMs: END, hrr1Bpm: 60, restAdequate: true, drop30s: 30, drop60s: 60, drop90s: 90, drop120s: 120 }
-    expect(planHrr1Backfill([stored], [])).toEqual([])
   })
 })

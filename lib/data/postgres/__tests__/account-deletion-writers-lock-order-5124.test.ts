@@ -157,7 +157,6 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
   function defineCases(mods: {
     threads: typeof import('@/lib/coach/threads')
     edits: typeof import('@/lib/workout/exercise-log-edits-core')
-    rederive: typeof import('@/lib/workout/rederive-styleless-one-rm')
     merge: typeof import('@/lib/nutrition/merge-look-alike-foods')
     oura: typeof import('@/lib/data/postgres/slices/oura')
   }) {
@@ -309,21 +308,10 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
       const u = await account(); await insert('oura_daily_summary', { user_id: u, date: TODAY })
       return [u, () => repo.replaceOuraDailySummary(u, [{ date: TODAY }] as never)]
     }
-    cases['per-set heart rate recovery'] = async () => {
-      const u = await account(); const w = await workout(u)
-      const second = (await insert('set_logs', { exercise_log_id: w.l, set_number: 2, weight_kg: 1, reps: 1 })).id as string
-      for (const [n, id] of [w.s, second].entries()) await insert('set_hr_stats', { set_log_id: id, user_id: u, workout_session_id: w.w, exercise_name: 'Q5124 Lift', set_number: n + 1 })
-      const update = (setLogId: string) => ({ setLogId, hrr1Bpm: 1, restAdequate: true, drop30s: 1, drop60s: 1, drop90s: 1, drop120s: 1 })
-      return [u, () => repo.writeSetHrr1(u, [update(second), update(w.s)])]
-    }
     cases['deleting an exercise log'] = async () => {
       const u = await account(); const w = await workout(u)
       await insert('personal_records', { user_id: u, exercise_name: 'Q5124 Lift', estimated_1rm: 100 })
       return [u, () => mods.edits.deleteExerciseLogWithRepo(repo, u, w.l)]
-    }
-    cases['the styleless 1RM rewrite'] = async () => {
-      const u = await account(); const a = await workout(u); const b = await workout(u)
-      return [u, () => mods.rederive.applyOneRmRewrite(u, [b, a].map(x => ({ exerciseLogId: x.l, before: { estimated1rm: 100 }, after: { estimated1rm: 110, target80: 88 }, sets: [{ setLogId: x.s, intensityPct: 80 }] })) as never)]
     }
     cases['merging look-alike foods'] = async () => {
       const u = await account(); const mt = await mealType(u, 'a')
@@ -517,7 +505,7 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
     'a Health Connect batch that moves a record to another day', 'an Apple Health batch of deletions',
     'a native health rebuild that adds a night', 'a repeat native sign-in', 'a sign-in token rotation',
     'a sign-in token regrant', 'Oura Cloud sleep periods', 'a day of daytime stress', 'the ring daily summary rebuild',
-    'per-set heart rate recovery', 'deleting an exercise log', 'the styleless 1RM rewrite', 'merging look-alike foods',
+    'deleting an exercise log', 'merging look-alike foods',
   ]
   defineFullCases()
 
@@ -558,7 +546,6 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
     defineCases({
       threads: await import('@/lib/coach/threads'),
       edits: await import('@/lib/workout/exercise-log-edits-core'),
-      rederive: await import('@/lib/workout/rederive-styleless-one-rm'),
       merge: await import('@/lib/nutrition/merge-look-alike-foods'),
       oura: await import('@/lib/data/postgres/slices/oura'),
     })

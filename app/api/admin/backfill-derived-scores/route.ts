@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Fail closed on the write: only an explicit `dryRun=false` commits, and a value that is neither
-  // true nor false is a 400 (#4932), exactly as `reencode-bodyweight-one-rm` and `rederive-styleless-one-rm`.
+  // true nor false is a 400 (#4932).
   const rawDryRun = q.get('dryRun')
   if (rawDryRun != null && rawDryRun !== 'true' && rawDryRun !== 'false') {
     return NextResponse.json({ error: '`dryRun` must be true or false' }, { status: 400 })
