@@ -4,6 +4,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withBuilderLengths } from '@trainingai/shared/workout/builder-phases'
 import { PhaseSetCloneBody } from '@trainingai/shared/validation/phase-set'
 import { logError } from '@/lib/observability/log-error'
 import { rateLimit } from '@/lib/rate-limit'
@@ -36,10 +37,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Phase set not found' }, { status: 404 })
   }
 
-  let clonedPhases = source.phases.map(p => ({
+  let clonedPhases = withBuilderLengths(source.phases, body.overrides).map(p => ({
     position:       body.includeBaseline ? p.position + 1 : p.position,
     name:           p.name,
-    durationCycles: body.overrides[p.position] ?? p.durationCycles,
+    durationCycles: p.durationCycles,
     phaseType:      p.phaseType,
     primaryStyleId: p.primaryStyleId,
     secondaryStyleId: p.secondaryStyleId,

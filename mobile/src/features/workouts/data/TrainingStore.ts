@@ -3,6 +3,7 @@ import { ProgramWriteSchema } from '@trainingai/shared/validation/program-write'
 import { InjuryCreateSchema } from '@trainingai/shared/validation/injury';
 import { PhaseSetCloneBody } from '@trainingai/shared/validation/phase-set';
 import { buildOwnedPhaseSetName } from '@trainingai/shared/phase-set-naming';
+import { withBuilderLengths } from '@trainingai/shared/workout/builder-phases';
 import { DEFAULT_TZ, toAestDay } from '@trainingai/shared/date-utils';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
@@ -734,10 +735,10 @@ export class TrainingStore {
       typeof source.templateBaseName === 'string' ? source.templateBaseName : source.name,
       command.clone.programName,
     );
-    const phases = source.phases.map((phase) => ({
+    const phases = withBuilderLengths(source.phases, command.clone.overrides).map((phase) => ({
       name: phase.name,
       phaseType: phase.phaseType,
-      durationCycles: command.clone!.overrides[String(phase.position)] ?? phase.durationCycles,
+      durationCycles: phase.durationCycles,
       primaryStyleId: phase.primaryStyleId ?? null,
     }));
     if (command.clone.includeBaseline) {
