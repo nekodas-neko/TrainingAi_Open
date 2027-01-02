@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import type { Pool } from 'pg'
 import { spawnSync } from 'child_process'
+import { randomUUID } from 'crypto'
 import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { migrationTestLock } from './migration-test-lock'
@@ -78,6 +79,38 @@ describe.skipIf(!canRun)('claude_ro views file against the database (BF-214)', (
       '  CLAUDE_RO_OWNER_USER_ID=<uuid> node scripts/generate-claude-ro-views.js > lib/data/postgres/claude-ro-views.sql',
     ).toBe(true)
   }, 40_000)
+
+  it('applies each view’s own filter before the caller’s (#5362)', async () => {
+    const other = randomUUID()
+    const c = await pool.connect()
+    try {
+      const without = await c.query(
+        `SELECT relname FROM pg_class WHERE relnamespace = 'claude_ro'::regnamespace AND relkind = 'v'
+            AND NOT coalesce(reloptions, '{}') @> ARRAY['security_barrier=true'] ORDER BY 1`)
+      expect(without.rows.map(r => r.relname)).toEqual([])
+
+      // A cheap function in the caller's WHERE is otherwise run first, on rows the view then drops.
+      await c.query('BEGIN')
+      // A full read of the table: an index would leave the other row unread either way.
+      await c.query(`SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off`)
+      await c.query(`SELECT set_config('app.claude_ro_owner', $1, true)`, [randomUUID()])
+      await c.query(`INSERT INTO users (id, email, password_hash) VALUES ($1, $2, 'x')`, [other, `ro-${other}@example.com`])
+      await c.query(`CREATE FUNCTION pg_temp.peek(v text) RETURNS boolean LANGUAGE plpgsql COST 0.0000001 AS
+        $f$ BEGIN PERFORM set_config('t5362.seen', current_setting('t5362.seen', true) || v, true); RETURN true; END $f$`)
+      const seen = async () => {
+        await c.query(`SELECT set_config('t5362.seen', '', true)`)
+        const rows = await c.query('SELECT id FROM claude_ro.users WHERE pg_temp.peek(id::text)')
+        expect(rows.rowCount).toBe(0)
+        return ((await c.query(`SELECT current_setting('t5362.seen') AS v`)).rows[0].v as string).includes(other)
+      }
+      expect(await seen()).toBe(false)
+      await c.query('ALTER VIEW claude_ro.users RESET (security_barrier)')
+      expect(await seen(), 'without the option the function sees the row, so this test can fail').toBe(true)
+    } finally {
+      await c.query('ROLLBACK')
+      c.release()
+    }
+  })
 
   it('rebuilds only when the file changed, and records that it did', async () => {
     const marker = claudeRoViewsMarker(viewsSql())
