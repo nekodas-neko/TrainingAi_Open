@@ -53,6 +53,16 @@ export interface PlanProgressLift {
   repCeiling?: number | null
 }
 
+/**
+ * `lastDay` is the last local day before the break (`lastDayBeforeTrainingBreak`) and `workoutIds` the
+ * workouts of that day or earlier. Both are needed (#5327): a set logged after midnight is dated a day later
+ * than its unfinished workout, and the list does not hold a workout begun before the read starts.
+ */
+export interface BeforeBreak {
+  lastDay: string
+  workoutIds: ReadonlySet<string>
+}
+
 export interface PlanProgressInput {
   /** The program's phase (`syncProgramPhase`'s answer). */
   view: ProgramPhaseView
@@ -65,9 +75,9 @@ export interface PlanProgressInput {
   logs: readonly SessionReadLog[]
   /** Include accessories (D3: primary and secondary by default). */
   includeAccessories?: boolean
-  /** #5136: the last local day before a break (`lastDayBeforeBreak`). Reps hit and effort answers then
-   *  read only what was logged after it. Only the prompt's tracking block passes it. */
-  repsAndEffortAfterDay?: string | null
+  /** #5136: what was trained before a break. Reps hit and effort answers leave it out. Only the prompt's
+   *  tracking block passes it. */
+  beforeBreak?: BeforeBreak | null
   /** The bar the NEXT prescription gives each lift, by exercise name, for "what changes next time". */
   nextBars?: ReadonlyMap<string, number>
   /** Sets and reps of the same stored prescription, by lift name. */
@@ -122,7 +132,7 @@ export interface PlanAdherence {
   weeks: PlanWeek[]
   /** Reps done ÷ reps the plan asked, over every planned set; null when no set carries a planned figure. */
   repsHitShare: number | null
-  /** #5136: true when the phase has logs of the program and `repsAndEffortAfterDay` left all of them out. */
+  /** #5136: true when the phase has logs of the program and `beforeBreak` left all of them out. */
   nothingLoggedSinceBreak?: boolean
   /** Sets whose rest before them was a full rest (`REST_FULL_RATIO`) ÷ sets with a measured rest; null when none. */
   restKeptShare: number | null
@@ -287,7 +297,7 @@ function typesTrainedIn(sessions: readonly SessionKey[], week: string, types: Re
 
 export function planAdherence(
   view: ProgramPhaseView, logs: readonly SessionReadLog[], sessionTypeIds: readonly string[],
-  tz: string, stepFor: (name: string) => number, repsAndEffortAfterDay?: string | null,
+  tz: string, stepFor: (name: string) => number, beforeBreak?: BeforeBreak | null,
 ): PlanAdherence {
   const since = view.phaseStartedAt
   const blockLogs = since ? logs.filter(l => inPhase(l, since)) : []
@@ -321,8 +331,8 @@ export function planAdherence(
   const thisWeekDone = typesTrainedIn(sessions, view.currentWeek, typeSet).size
 
   // #5136: after a break, old missed reps and effort answers are no evidence; every other figure keeps them.
-  const evidenceLogs = repsAndEffortAfterDay
-    ? programLogs.filter(l => toAestDay(l.loggedAt, tz) > repsAndEffortAfterDay)
+  const evidenceLogs = beforeBreak
+    ? programLogs.filter(l => toAestDay(l.loggedAt, tz) > beforeBreak.lastDay && !beforeBreak.workoutIds.has(l.workoutSessionId))
     : programLogs
 
   // Reps and rest, from the planned sets and the set-by-set classes the session read already makes.
@@ -463,7 +473,7 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
   const stepFor = (name: string) => stepOf.get(name) ?? 0
   return {
     timeline: planTimeline(view, now, tz),
-    adherence: planAdherence(view, logs, input.sessionTypeIds, tz, stepFor, input.repsAndEffortAfterDay),
+    adherence: planAdherence(view, logs, input.sessionTypeIds, tz, stepFor, input.beforeBreak),
     lifts: shown.map(l => liftProgress(l, logs, view.phaseStartedAt, tz)),
     nextTime: nextTimeChanges(shown, logs, view.phaseStartedAt, input.nextBars, input.nextSets),
   }

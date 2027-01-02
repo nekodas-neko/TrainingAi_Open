@@ -128,12 +128,16 @@ export async function loadPlanProgress(
     }
   }
 
+  const lastDay = workouts && lastDayBeforeTrainingBreak(
+    workouts, new Set((logs ?? []).filter(l => l.sets.length > 0).map(l => l.workoutSessionId)), today, tz)
+
   return readPlanProgress({
     view, tz, now,
-    repsAndEffortAfterDay: workouts
-      ? lastDayBeforeTrainingBreak(
-        workouts, new Set((logs ?? []).filter(l => l.sets.length > 0).map(l => l.workoutSessionId)), today, tz)
-      : null,
+    // A workout belongs to the day it ended, or started when it never did, as in `signals.ts` (#5327).
+    beforeBreak: lastDay ? {
+      lastDay,
+      workoutIds: new Set(workouts.filter(w => toAestDay(w.completedAt ?? w.startedAt, tz) <= lastDay).map(w => w.id)),
+    } : null,
     sessionTypeIds: program.sessions.map(s => s.id),
     lifts,
     logs: logs ?? [],

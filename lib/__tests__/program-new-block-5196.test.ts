@@ -238,6 +238,50 @@ describe.skipIf(!canRun)('starting a new block (#5196)', () => {
     expect(Object.fromEntries((await repo.getProgramPhaseState(U, p.id)).sessionCounts)).toEqual({ [p.sessions[1]]: 1 })
   })
 
+  describe('the start worked out from history again (#5320)', () => {
+    const counts = async (id: string) => Object.fromEntries((await repo.getProgramPhaseState(U, id)).sessionCounts)
+    /** Two sessions, Build 2 and Deload 1 (a 6-workout block), 10 workouts trained, then a new block by hand. */
+    const startedByHand = async () => {
+      const p = await make.program({ set: await make.phaseSet([['Build', 'normal', 2], ['Deload', 'deload', 1]]) })
+      for (let day = 15; day >= 6; day--) await make.workout(p.sessions[day % 2], day % 2 ? 'Pull' : 'Push', day)
+      const at = noon(5)
+      expect(await repo.startNewBlock(U, p.id, null, at)).toBe(true)
+      return { ...p, at }
+    }
+
+    it('keeps a block started by hand, with nothing trained in it and part-way through', async () => {
+      const p = await startedByHand()
+      await repo.autoRecalibrateCycleAnchor(U, p.id)
+      expect(await counts(p.id)).toEqual({})
+      expect(await anchorOf(p.id)).toBe(p.at.toISOString())
+      await make.workout(p.sessions[0], 'Push', 4)
+      await make.workout(p.sessions[1], 'Pull', 3)
+      await make.workout(p.sessions[0], 'Push', 2)
+      await repo.autoRecalibrateCycleAnchor(U, p.id)
+      expect(await counts(p.id)).toEqual({ [p.sessions[0]]: 2, [p.sessions[1]]: 1 })
+      expect(await anchorOf(p.id)).toBe(p.at.toISOString())
+    })
+
+    it('counts whole blocks from that start, not from the program’s first workout', async () => {
+      const p = await startedByHand()
+      // 7 since the tap: one block of 6 and one more. Counted from the first workout, 17 would leave 5.
+      for (const [i, hour] of [0, 1, 2, 3, 4, 5, 6].entries()) {
+        const id = await make.workout(p.sessions[i % 2], i % 2 ? 'Pull' : 'Push', 1)
+        await pool.query(`UPDATE workout_sessions SET started_at = started_at + $2 * interval '1 hour' WHERE id = $1`, [id, hour])
+      }
+      await repo.autoRecalibrateCycleAnchor(U, p.id)
+      expect(await counts(p.id)).toEqual({ [p.sessions[0]]: 1 })
+    })
+
+    it('keeps it when the program leaves automatic and comes back, and when its phase set changes', async () => {
+      const p = await startedByHand()
+      await make.workout(p.sessions[0], 'Push', 4)
+      await repo.updateProgramPhaseSettings(p.id, U, { phaseMode: 'manual' })
+      await repo.updateProgramPhaseSettings(p.id, U, { phaseMode: 'automatic', phaseSetId: set })
+      expect(await counts(p.id)).toEqual({ [p.sessions[0]]: 1 })
+    })
+  })
+
   describe('logged sets', () => {
     let core: typeof import('@trainingai/shared/workout/log-exercise-core')
     beforeAll(async () => { core = await import('@trainingai/shared/workout/log-exercise-core') })

@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import { earlyDeloadApplies, EarlyDeloadNotAvailableError } from '@trainingai/shared/phase-engine'
 import { NotFoundError, ProgramChangedError, UserFacingError } from '@trainingai/shared/errors'
-import { eq, and, inArray, gte, lt, asc, desc, sql, isNull, isNotNull, ne } from 'drizzle-orm'
+import { eq, and, inArray, gt, gte, lt, asc, desc, sql, isNull, isNotNull, ne } from 'drizzle-orm'
 import type { getDb } from '../client'
 import * as s from '../schema'
 import type {
@@ -42,6 +42,8 @@ function rowToPhase(r: typeof s.programPhases.$inferSelect): ProgramPhase {
  * "Recalculate cycle position", and the anchor set on entering automatic mode. The same model of a block the
  * screens use (#5196): each session counts its own workouts, so a block is every session once per phase cycle,
  * and only this program's workouts count. The anchor leaves the newest `count % block` of them after it.
+ * #5320: a block started by hand is where the counting begins, so only the workouts since then are counted
+ * and the anchor is never before it.
  */
 async function cycleAnchorFromHistory(db: Db, userId: string, programId: string, phaseSetId: string | null): Promise<Date> {
   if (!phaseSetId) return new Date()
@@ -52,6 +54,10 @@ async function cycleAnchorFromHistory(db: Db, userId: string, programId: string,
   const { live, removedIds } = await programSessionsForCount(db, programId)
   const blockLength = live.length * totalCycles
   if (blockLength <= 0) return new Date()
+  const [{ startedByHand } = { startedByHand: null }] = await db
+    .select({ startedByHand: s.programs.blockStartedAt })
+    .from(s.programs)
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
 
   const rows = await db
     .select({
@@ -66,11 +72,13 @@ async function cycleAnchorFromHistory(db: Db, userId: string, programId: string,
       isNull(s.workoutSessions.deletedAt),
       sql.raw(notEmptiedWorkoutSql()),
       sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
+      startedByHand ? gt(s.workoutSessions.startedAt, startedByHand) : undefined,
     ))
     .orderBy(desc(s.workoutSessions.startedAt))
   const own = rows.filter(r => programSessionFor(r, live, removedIds))
 
   const n = own.length % blockLength
+  if (startedByHand && own.length === n) return startedByHand
   if (n === 0) return new Date()
   if (own.length > n) return own[n].startedAt
   return new Date(own[own.length - 1].startedAt.getTime() - 1000)
@@ -1245,7 +1253,7 @@ export async function getCycleAnchor(db: Db, userId: string, programId: string):
 }
 
 /**
- * #5196: starts an automatic program's block again from `at`. Only the anchor moves: workouts, weights and
+ * #5196: starts an automatic program's block again from `at`, and remembers it (#5320). Only the anchor moves: workouts, weights and
  * records stay. Written only while the anchor is still the one the caller saw, so a double tap, a retry or a
  * second phone cannot move it twice. False when nothing was written.
  */
@@ -1253,7 +1261,7 @@ export async function startNewBlock(
   db: Db, userId: string, programId: string, seenAnchor: string | null, at: Date,
 ): Promise<boolean> {
   const rows = await db.update(s.programs)
-    .set({ cycleAnchorAt: at })
+    .set({ cycleAnchorAt: at, blockStartedAt: at })
     .where(and(
       eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt),
       eq(s.programs.phaseMode, 'automatic'),
