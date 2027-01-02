@@ -72,7 +72,8 @@ export function sumIngredients(ingredients: NutritionIngredient[]): {
     : atwater
   const calories = statedKcal + checkedKcal
   return {
-    servingSizeG: Math.round(servingSizeG),
+    // #5354. A meal under 0.5 g is 1 g, never 0: a save reads 0 as missing and stores 100 g.
+    servingSizeG: servingSizeG > 0 ? Math.max(1, Math.round(servingSizeG)) : 0,
     calories: Math.round(calories),
     proteinG: Math.round(proteinG * 10) / 10,
     carbsG: Math.round(carbsG * 10) / 10,
@@ -279,7 +280,9 @@ export function sanitiseNutrition(r: RawNutrition, { statedEnergy = false } = {}
   // If fat alone (×9) exceeds total calories by >20%, fat was hallucinated — recalculate.
   // Not for a database label: the calories warning shows the mismatch and no model made the fat up.
   if (!statedEnergy && fat * KCAL_PER_G.fat > calories * 1.2 && protein * KCAL_PER_G.protein + carbs * KCAL_PER_G.carbs < calories) {
-    fat = Math.max(0, Math.round((calories - protein * KCAL_PER_G.protein - carbs * KCAL_PER_G.carbs) / KCAL_PER_G.fat))
+    // To 0.1 g, as it is stored. To a whole gram, a food of a few kcal came out further off its calories
+    // than it went in, and the server's second pass then changed them (#5332).
+    fat = Math.max(0, tenth((calories - protein * KCAL_PER_G.protein - carbs * KCAL_PER_G.carbs) / KCAL_PER_G.fat))
     satFat = clamp(satFat, 0, fat)
   }
 

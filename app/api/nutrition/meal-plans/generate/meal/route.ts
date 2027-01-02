@@ -18,6 +18,7 @@ import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { MealSchema } from '@trainingai/shared/nutrition/model-output-schemas'
 import { resolveModelIngredients } from '@/lib/nutrition/ingredient-densities'
 import { mealTargetsText } from '@/lib/nutrition/meal-targets-text'
+import { keepHeldSavedFoods } from '@trainingai/shared/nutrition/food-reference/resolve'
 
 // Same shape as the plan route plus one meal's ingredients. 256 KB is generous.
 const MAX_BODY_BYTES = 256 * 1024
@@ -48,7 +49,7 @@ const IngredientInputSchema = z.object({
   // sends a meal's ingredients back as it holds them. Accepted so that round trip is not a 400;
   // never read.
   estimated: z.boolean().optional(),
-  // #5270. Likewise: a client holding a plan meal may send it. Never read.
+  // #5276. The figures are the person's own saved food's; `keepHeldSavedFoods` puts them back.
   statedEnergy: z.boolean().optional(),
 }).strict()
 
@@ -198,9 +199,10 @@ export async function POST(req: Request) {
   // which is the common case for a rewrite that swapped a dense ingredient for a lighter one.
   // #3749. Code's per-100 g numbers wherever it knows the food, before portioning on them.
   const resolved = await resolveModelIngredients(userId, meal.ingredients)
+  const settled = rewriting ? keepHeldSavedFoods(resolved.ingredients, input.currentMeal!.ingredients) : resolved.ingredients
   const ingredients = await scaleWithTopUp(
     // #4630: an ingredient the allergy, avoid or excluded list rules out is dropped in code.
-    withoutRestrictedFoods(resolved.ingredients, foodRestrictions(restrictions, input.excludedFoods)),
+    withoutRestrictedFoods(settled, foodRestrictions(restrictions, input.excludedFoods)),
     {
       calories: input.targetCalories,
       proteinG: input.targetProteinG, carbsG: input.targetCarbsG, fatG: input.targetFatG,

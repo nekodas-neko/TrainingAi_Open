@@ -229,6 +229,23 @@ describe('the same food gets the same numbers everywhere', () => {
     expect(per100(body.ingredients.find(i => i.name === 'banana')!)).toEqual(tableNumbers('banana'))
     expect(body.ingredients.find(i => i.name === 'odd thing')!.estimated).toBe(true)
   })
+
+  it('a change that leaves a saved drink alone keeps its figures and its mark (#5276)', async () => {
+    const stout = { name: 'Brand Q5276 stout', weightG: 375, caloriesPer100g: 50, proteinPer100g: 0.5, carbsPer100g: 4, fatPer100g: 0, statedEnergy: true }
+    const send = (body: object) => {
+      model.reply = () => ({ name: 'M', notes: '', ingredients: [guess(stout.name, 375), guess('odd thing', 200)] })
+      return post(mealPOST, {
+        targetCalories: 1200, targetProteinG: 60, targetCarbsG: 75, targetFatG: 56, ...body,
+      }) as Promise<{ ingredients: NutritionIngredient[] }>
+    }
+    const edited = (await send({ instruction: 'more greens', currentMeal: { name: 'M', ingredients: [stout] } })).ingredients
+    expect(edited[0]).toMatchObject({ name: stout.name, statedEnergy: true })
+    expect(per100(edited[0])).toEqual(per100(stout))
+    expect(edited[1].estimated).toBe(true)
+    // A new suggestion is the model's own, whatever meal came with it.
+    const fresh = (await send({ currentMeal: { name: 'M', ingredients: [stout] } })).ingredients
+    expect(per100(fresh[0])).toEqual([500, 30, 30, 28])
+  })
 })
 
 describe('top-up by arithmetic first', () => {

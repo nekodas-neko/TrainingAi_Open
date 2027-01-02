@@ -186,17 +186,6 @@ export function scannedFoodSource(food: CheckedFigures, ingredients?: NutritionI
 }
 
 /**
- * #5270. A meal's ingredients as the one-meal rewrite route takes them. The model's reply never
- * carries `statedEnergy`, and a server from before it refuses an ingredient key it does not know.
- */
-export function withoutStatedEnergy<T extends NutritionIngredient>(ingredients: T[]): T[] {
-  return ingredients.map(ing => {
-    const { statedEnergy: _drop, ...rest } = ing
-    return rest as T
-  })
-}
-
-/**
  * A single food entry to log. When `foodItemId` is present the item already
  * exists (e.g. picked from the library) and is not recreated; otherwise a new
  * food item is created from these fields.

@@ -132,7 +132,7 @@ function before(ingredients: NutritionIngredient[]) {
     ? calFromPer100
     : atwater
   return {
-    servingSizeG: Math.round(servingSizeG),
+    servingSizeG: servingSizeG > 0 ? Math.max(1, Math.round(servingSizeG)) : 0, // #5354: under 0.5 g is 1 g
     calories: Math.round(calories),
     proteinG: Math.round(proteinG * 10) / 10,
     carbsG: Math.round(carbsG * 10) / 10,
