@@ -424,6 +424,18 @@ async function main() {
   out.push('END $$;')
   out.push('')
 
+  // #5362: each view limits rows with a WHERE. `security_barrier` makes Postgres apply it before any
+  // condition in the caller's own query, so a function there cannot see another account's row first.
+  // Set on whatever views exist by now, so a new one cannot be left out.
+  out.push('DO $$')
+  out.push('DECLARE v name;')
+  out.push('BEGIN')
+  out.push("  FOR v IN SELECT viewname FROM pg_views WHERE schemaname = 'claude_ro' LOOP")
+  out.push("    EXECUTE format('ALTER VIEW claude_ro.%I SET (security_barrier = true)', v);")
+  out.push('  END LOOP;')
+  out.push('END $$;')
+  out.push('')
+
   // The role is created out-of-band by the owner (it carries a password, which must never live in a
   // committed file). `ensureSchema` applies this file on a cold start whenever its content changes,
   // so the GRANT is guarded: without the guard, a database where the owner has not created the role

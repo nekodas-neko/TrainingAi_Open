@@ -2650,6 +2650,14 @@ BEGIN
 END $$;
 
 DO $$
+DECLARE v name;
+BEGIN
+  FOR v IN SELECT viewname FROM pg_views WHERE schemaname = 'claude_ro' LOOP
+    EXECUTE format('ALTER VIEW claude_ro.%I SET (security_barrier = true)', v);
+  END LOOP;
+END $$;
+
+DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'claude_readonly') THEN
     EXECUTE 'GRANT USAGE ON SCHEMA claude_ro TO claude_readonly';
